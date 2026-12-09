@@ -1,0 +1,3 @@
+pub spec fn is_decimal(s: str) -> bool = s.len > 0 && forall i in 0..s.len: is_digit(s[i])
+pub spec fn decimal_prefix(s: str, n: int) -> int
+pub spec fn decimal_value(s: str) -> int = decimal_prefix(s, s.len)

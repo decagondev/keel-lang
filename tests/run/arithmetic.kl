@@ -1,0 +1,73 @@
+// run: machine arithmetic in C means what keel-arith(7) says, on every compiler and at every
+// optimization level: wrapping, truncating division, the sign of %, casts and shifts.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 0
+// EXPECT-OUT: -128
+// EXPECT-OUT: 4294967295
+// EXPECT-OUT: -3
+// EXPECT-OUT: -1
+// EXPECT-OUT: 3
+// EXPECT-OUT: 1
+// EXPECT-OUT: 2147483648
+// EXPECT-OUT: 255
+// EXPECT-OUT: 4
+// EXPECT-OUT: -9223372036854775808
+// EXPECT-OUT: 9223372036854775807
+// EXPECT-OUT: 18446744073709551615
+// EXPECT-OUT: -4
+// EXPECT-OUT: -2147483648
+// EXPECT-OUT: 9223372036854775807
+// EXPECT-OUT: -2147483648
+// EXPECT-OUT: -4
+use std.io
+
+fn wrap_u8(x: u8) -> u8 = x +% 1
+
+fn wrap_i8(x: i8) -> i8 = x +% 1
+
+fn wrap_sub(x: u32) -> u32 = x -% 1
+
+fn div(a: i32, b: i32) -> i32
+    requires b != 0 && (a != i32.MIN || b != -1)
+= a / b
+
+fn rem(a: i32, b: i32) -> i32
+    requires b != 0 && (a != i32.MIN || b != -1)
+= a % b
+
+fn shl(a: u64, n: u64) -> u64
+    requires n < 64
+= a << n
+
+fn wrap_i32(x: i32) -> i32 = x +% 1
+
+fn wrap_i64(x: i64) -> i64 = x -% 1
+
+fn shl_i32(a: i32, n: i32) -> i32
+    requires 0 <= n < 32
+= a << n
+
+fn narrow(x: u32) -> u8
+    requires x <= 255
+= x as u8
+
+fn main() {
+    io.println_u64(wrap_u8(255) as u64)
+    io.println_i64(wrap_i8(127) as i64)
+    io.println_u64(wrap_sub(0) as u64)
+    io.println_i64(div(-7, 2) as i64)
+    io.println_i64(rem(-7, 2) as i64)
+    io.println_i64(div(7, 2) as i64)
+    io.println_i64(rem(7, -2) as i64)
+    io.println_u64(shl(1, 31))
+    io.println_u64(narrow(255) as u64)
+    io.println_u64((17u32 >> 2) as u64)
+    io.println_i64(i64.MIN)
+    io.println_i64(i64.MAX)
+    io.println_u64(u64.MAX)
+    io.println_i64((-8i32 >> 1) as i64) // arithmetic shift: the sign stays
+    io.println_i64(wrap_i32(i32.MAX) as i64) // plain C would be signed overflow: UB
+    io.println_i64(wrap_i64(i64.MIN))
+    io.println_i64(shl_i32(1, 31) as i64) // plain C: a shift into the sign bit, UB
+    io.println_i64(-8i64 >> 1)
+}

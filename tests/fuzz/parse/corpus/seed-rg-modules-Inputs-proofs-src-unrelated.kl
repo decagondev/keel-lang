@@ -1,0 +1,1 @@
+pub law bogus(x: u32): x == x + 1                 // V0013 here, and a fact nowhere else

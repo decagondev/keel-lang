@@ -1,0 +1,97 @@
+// must_pass: const parameters (keel-generics(7) Const parameters, KEEL-125). Each instance is
+// proven for its number: a buffer whose invariant names N, at two lengths; a ring of a type and a
+// length; a loop to N; N passed to another generic, written and inferred; an enum whose payload
+// is [u8; N]; and the invariant of a generic struct of a type parameter, proven per instance
+// (BUG-0054).
+// RUN: %{keel} prove %s
+// EXPECT-OUT: proved 46 obligations
+const SIZE: usize = 4
+
+struct Buf<const N: usize> {
+    data: [u8; N]
+    len: usize
+} invariant len <= N
+
+impl<const N: usize> Buf<N> {
+    fn new() -> Buf<N>
+        ensures result.len == 0
+        ensures forall i in 0..N: result.data[i] == 0
+    = Buf { data: [0; N], len: 0 }
+
+    fn push(&mut self, b: u8)
+        requires self.len < N
+        ensures self.len == old(self.len) + 1
+    {
+        self.data[self.len] = b
+        self.len += 1
+    }
+
+    fn room(&self) -> usize
+        ensures result == N - self.len
+    = N - self.len
+}
+
+struct Ring<T, const N: usize> {
+    items: [T; N]
+    head: usize
+} invariant head < N
+
+fn ring<T: Copy, const N: usize>(fill: T) -> Ring<T, N>
+    requires N > 0
+    ensures result.head == 0
+= Ring { items: [fill; N], head: 0 }
+
+fn sum<const N: usize>(a: &[u32; N]) -> u64
+    requires N <= 1000
+    ensures result <= (N as u64) * 4294967295
+{
+    var total: u64 = 0
+    var i: usize = 0
+    while i < a.len
+        invariant i <= N && total <= (i as u64) * 4294967295
+        decreases N - i
+    {
+        total += a[i] as u64
+        i += 1
+    }
+    total
+}
+
+fn both<const N: usize>(a: &[u32; N]) -> u64
+    requires N <= 500
+= sum(a) + sum::<N>(a)
+
+enum Slot<const N: usize> { Empty, Full([u8; N]) }
+
+fn count<const N: usize>(s: &Slot<N>) -> usize
+    ensures result == 0 || result == N
+= match *s {
+    Empty => 0
+    Full(_) => N
+}
+
+struct Tagged<T> {
+    value: T
+    tag: u8
+} invariant tag <= 9
+
+fn tagged<T>(value: T) -> Tagged<T>
+    ensures result.tag == 9
+= Tagged { value: value, tag: 9 }
+
+fn main() {
+    var small: Buf<2> = Buf.new()
+    small.push(7)
+    small.push(8)
+    assert(small.room() == 0)
+    var big: Buf<SIZE> = Buf.new()
+    big.push(1)
+    assert(big.room() == 3)
+    let r: Ring<u16, 8> = ring(7)
+    let q = ring::<bool, 3>(true)
+    let t = both(&[1u32, 2, 3])
+    let s: Slot<16> = Full([0; 16])
+    assert(count(&s) <= 16)
+    let w = tagged(5u32)
+    let v = tagged(true)
+}

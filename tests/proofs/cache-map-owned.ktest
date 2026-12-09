@@ -1,0 +1,5 @@
+# PROOF-001 (KEEL-038) for must_pass/map-owned.kl (KEEL-132), std.map with values that own
+# memory: the proof cache is transparent. Apart from cache-must_pass.ktest for ktest's per-command
+# limit: the file proves std.map's instances for Vec values.
+# RUN: sh %S/cache.sh %{keel} %S/must_pass/map-owned.kl
+# EXPECT-OUT: same output in 2 cold, warm and uncached runs

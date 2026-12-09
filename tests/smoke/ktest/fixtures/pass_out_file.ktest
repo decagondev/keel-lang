@@ -1,0 +1,2 @@
+# RUN: printf 'gold\n'
+# EXPECT-OUT-FILE: golden.txt

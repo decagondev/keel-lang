@@ -1,0 +1,34 @@
+// must_pass: extern "C" and @export in proofs (keel-trusted(7) EXTERN C, KEEL-081). An extern's
+// `ensures` is assumed at each call, and its `requires` proven there; an export is proven like
+// any function, its `requires` assumed in its body (C's calls are checked at run time instead).
+// RUN: %{keel} prove %s
+
+extern "C" fn c_clamp(x: i32, hi: i32) -> i32
+    requires hi >= 0
+    ensures 0 <= result && result <= hi
+
+extern "C" fn c_tick() -> u64
+
+fn bucket(x: i32) -> usize
+    ensures result < 8
+{
+    let c = c_clamp(x, 7)
+    c as usize
+}
+
+fn twice_ticks() -> u64 {
+    let a = c_tick()
+    let b = c_tick()
+    if a > b { a - b } else { b - a }
+}
+
+@export("k_ratio")
+fn ratio(part: u32, whole: u32) -> u32
+    requires whole > 0
+    requires part <= whole
+    ensures result <= 1000
+= ((part as u64) * 1000 / (whole as u64)) as u32
+
+fn uses_ratio() -> u32
+    ensures result <= 1000
+= ratio(3, 4)

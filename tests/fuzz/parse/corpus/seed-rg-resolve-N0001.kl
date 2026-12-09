@@ -1,0 +1,10 @@
+// N0001: an unknown name, with the closest visible name suggested (keel-modules(7)).
+// RUN: %{resolvedump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: N0001 @ 7:5
+// EXPECT-CODE: N0001 @ 8:12
+fn f(length: u32) -> u32 {
+    lenght + 1
+    let x: Strng = "hi"
+    length
+}

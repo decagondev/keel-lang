@@ -1,0 +1,5 @@
+fn escapes() {
+    let greeting = "caf\u{E9} \u{2603}\n"
+    let tab = b'\t'
+    let max = b'\xFF'
+}

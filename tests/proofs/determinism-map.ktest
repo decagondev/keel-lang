@@ -1,0 +1,7 @@
+# PROOF-002 (KEEL-035) for std.map's corpus file must_pass/map.kl (KEEL-095): `keel prove`
+# prints the same with -j1 and -j16, with and without --fail-fast, human and JSON. Apart from
+# determinism-must_pass.ktest for ktest's per-command limit under ASan and under the whole
+# suite's load: every program that uses std.map proves its instances (KEEL-132 split the map's
+# files three ways).
+# RUN: sh %S/determinism.sh %{keel} %S/must_pass/map.kl
+# EXPECT-OUT: same output in 4 runs

@@ -1,0 +1,5 @@
+# An ownership error found in an instance of a generic names the instance (keel-generics(7)):
+# generics.kl has two, each in an instance at Option<&mut u32>.
+# RUN: %{keel} check %S/generics.kl 2>&1 | grep "in the instance"
+# EXPECT-OUT:   = note: in the instance `take<Option<&mut u32>>`
+# EXPECT-OUT:    = note: in the instance `twice<Option<&mut u32>>`

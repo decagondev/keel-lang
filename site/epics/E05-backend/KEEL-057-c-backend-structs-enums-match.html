@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-057: C backend: structs, enums, match · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E05</h4><a href="../../epics/E05-backend/KEEL-050-keel-binary-version-help-subcommand-dispatch.html">KEEL-050: `keel` binary: --version, --help, subcommand dispatch</a><a href="../../epics/E05-backend/KEEL-051-pass-pipeline-and-error-barrier.html">KEEL-051: Pass pipeline and error barrier</a><a href="../../epics/E05-backend/KEEL-052-ghost-eraser.html">KEEL-052: Ghost eraser</a><a href="../../epics/E05-backend/KEEL-053-c-backend-functions-integers-control-flow.html">KEEL-053: C backend: functions, integers, control flow</a><a href="../../epics/E05-backend/KEEL-054-cc-invocation-hosted-rt-shim-keel-build-run.html">KEEL-054: cc invocation, hosted rt shim, keel build/run</a><a href="../../epics/E05-backend/KEEL-055-keel-toml-keel-new-project-discovery.html">KEEL-055: keel.toml, keel new, project discovery</a><a href="../../epics/E05-backend/KEEL-056-c-backend-loops-arrays-slices.html">KEEL-056: C backend: loops, arrays, slices</a><a class="current" href="../../epics/E05-backend/KEEL-057-c-backend-structs-enums-match.html">KEEL-057: C backend: structs, enums, match</a><a href="../../epics/E05-backend/KEEL-058-differential-and-sanitizer-lanes-for-generated-c.html">KEEL-058: Differential and sanitizer lanes for generated C</a><a href="../../epics/E05-backend/KEEL-059-paranoid-build-mode.html">KEEL-059: --paranoid build mode</a><a href="../../epics/E05-backend/KEEL-060-keel-test-test-blocks.html">KEEL-060: keel test: test blocks</a><a href="../../epics/E05-backend/KEEL-061-benchmark-suite-vs-c.html">KEEL-061: Benchmark suite vs C</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E05-backend</div><h1 id="keel-057-c-backend-structs-enums-match">KEEL-057: C backend: structs, enums, match</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E05 Code Generation, Driver and Runtime</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W3 Data and Laws</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S3.4 Run data programs</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-05.2: as a Keel programmer, I want readable generated C with #line mapping, so that I can debug with gdb/lldb</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-056-c-backend-loops-arrays-slices.html">KEEL-056</a>, <a href="../E03-semantics/KEEL-026-types-structs-enums-match-refinements.html">KEEL-026</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>Struct typedefs, tagged unions, switch-based match.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Internal component with no user-facing manual page. Update the matching architecture doc in <code>docs/architecture/</code> instead.</p>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] Struct emission</li>
+<li>[x] Enum tagged unions (monomorphized)</li>
+<li>[x] match → switch</li>
+<li>[x] Struct by-value passing</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li>Ring buffer runs and matches expected output</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Regression tests for every diagnostic and behaviour added</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<p>Done. Structs, enums (monomorphized per instance) and <code>match</code> compile to readable C (architecture 09 §10); structs and enums pass by value.</p>
+<ul>
+<li><strong>Deviation:</strong> <code>match</code> is an if-chain with a <code>goto</code> to its end, not a <code>switch</code>: arms have guards and nested patterns, and a Keel <code>break</code> in an arm must reach its loop. gcc and clang build a jump table from the chain at -O1.</li>
+<li><strong>Acceptance:</strong> <code>tests/run/ring.kl</code>, the ring buffer with a <code>main</code>, proves and prints the expected output under every configuration of the C matrix (CG-002, CG-003). <code>examples/ring.kl</code>'s own <code>test</code> block runs with KEEL-060.</li>
+<li><strong>Found on the way:</strong> <code>&amp;mut s.f</code> arguments made all of <code>s</code> unknown in proofs; they now write that field back (DATA-003).</li>
+<li>Mutation testing: 23 of 24 caught, one equivalent.</li>
+</ul><p class="srcline">Source: <code>epics/E05-backend/KEEL-057-c-backend-structs-enums-match.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,20 @@
+trusted fn outb(port: u16, v: u8) {
+    asm("outb %al, %dx", in("al") v, in("dx") port)
+}
+
+trusted fn enable_interrupts() {
+    asm("sti")
+}
+
+trusted fn halt_forever() {
+    while true {
+        asm("cli")
+        asm("hlt")
+    }
+}
+
+trusted fn add(a: u64, b: u64) -> u64 {
+    var x = a
+    asm("addq {1}, {0}", inout(reg) x, in(reg) b, clobber("cc"))
+    x
+}

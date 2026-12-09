@@ -1,0 +1,61 @@
+// keel-layout(7) @panic_handler (KEEL-084): an exec fn(msg: str, at: str) -> (), not a spec fn or
+// a lemma even of that shape, not generic, not a method, one in the program; the attribute takes
+// no arguments. Each refusal is T0001, at the attribute when it is misplaced, repeated or given
+// arguments, else at the function's name. `on_panic` is accepted.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 23:1
+// EXPECT-CODE: T0001 @ 27:1
+// EXPECT-CODE: T0001 @ 32:4
+// EXPECT-CODE: T0001 @ 36:4
+// EXPECT-CODE: T0001 @ 40:4
+// EXPECT-CODE: T0001 @ 43:9
+// EXPECT-CODE: T0001 @ 47:7
+// EXPECT-CODE: T0001 @ 55:5
+// EXPECT-CODE: T0001 @ 60:1
+
+@panic_handler
+fn on_panic(msg: str, at: str) {
+    let _ = msg
+    let _ = at
+}
+
+@panic_handler
+fn second(msg: str, at: str) {
+}
+
+@panic_handler("x")
+fn with_args(msg: str, at: str) {
+}
+
+@panic_handler
+fn one_param(msg: str) {
+}
+
+@panic_handler
+fn generic<T>(msg: str, at: str) {
+}
+
+@panic_handler
+fn returns(msg: str, at: str) -> u8 = 1
+
+@panic_handler
+spec fn ghostly(msg: str, at: str) {
+}
+
+@panic_handler
+lemma proved(msg: str, at: str) {
+}
+
+struct S {
+    x: u8,
+}
+
+impl S {
+    @panic_handler
+    fn method(msg: str, at: str) {
+    }
+}
+
+@panic_handler
+const K: u8 = 1

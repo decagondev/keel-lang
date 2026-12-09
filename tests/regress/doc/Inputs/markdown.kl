@@ -1,0 +1,15 @@
+/// One paragraph, with `code`, *emphasis*, **strong** and a
+/// [link](https://example.org/keel) that goes on over two lines.
+///
+/// A list:
+/// - first, with `x < y`;
+/// - second, which goes on
+///   to a second line.
+///
+/// ```keel
+/// let x = f(1) // a <comment>
+/// ```
+///
+/// Not links: [script](javascript:alert(1)) and [spaced](a b). Not markup: a * b and <b>tags</b>
+/// and an unclosed `tick.
+pub fn f(x: u32) -> u32 = x

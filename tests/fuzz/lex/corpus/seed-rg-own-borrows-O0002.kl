@@ -1,0 +1,192 @@
+// O0002 (KEEL-072, keel-ownership(7) BORROWS): a borrow while a loan of an overlapping place is
+// still in use and forbids it. One trap per function.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0002 @ 37:13
+// EXPECT-CODE: O0002 @ 44:13
+// EXPECT-CODE: O0002 @ 51:13
+// EXPECT-CODE: O0002 @ 57:17
+// EXPECT-CODE: O0002 @ 62:18
+// EXPECT-CODE: O0002 @ 68:13
+// EXPECT-CODE: O0002 @ 75:13
+// EXPECT-CODE: O0002 @ 82:13
+// EXPECT-CODE: O0002 @ 89:13
+// EXPECT-CODE: O0002 @ 95:13
+// EXPECT-CODE: O0002 @ 103:13
+// EXPECT-CODE: O0002 @ 110:13
+// EXPECT-CODE: O0002 @ 120:13
+// EXPECT-CODE: O0002 @ 133:17
+// EXPECT-CODE: O0002 @ 146:17
+// EXPECT-CODE: O0002 @ 166:13
+// EXPECT-CODE: O0002 @ 181:10
+// EXPECT-CODE: O0002 @ 189:14
+struct P {
+    a: u32
+    b: [u32; 4]
+}
+
+fn two(x: &mut u32, y: &u32) {}
+
+fn both(x: &mut u32, y: &mut u32) {}
+
+fn read(x: &u32) -> u32 = *x
+
+fn mut_while_shared() {
+    var n: u32 = 1
+    let r = &n
+    let m = &mut n
+    let k = *r
+}
+
+fn shared_while_mut() {
+    var n: u32 = 1
+    let m = &mut n
+    let r = &n
+    *m = 2
+}
+
+fn mut_while_mut() {
+    var n: u32 = 1
+    let m = &mut n
+    let k = &mut n
+    *m = 2
+}
+
+fn mut_and_shared_argument() {
+    var n: u32 = 1
+    two(&mut n, &n)
+}
+
+fn two_mut_arguments() {
+    var n: u32 = 1
+    both(&mut n, &mut n)
+}
+
+fn field_while_whole() {
+    var p = P { a: 1, b: [0; 4] }
+    let w = &mut p
+    let f = &p.a
+    w.a = 2
+}
+
+fn whole_while_field() {
+    var p = P { a: 1, b: [0; 4] }
+    let f = &mut p.a
+    let w = &p
+    *f = 2
+}
+
+fn element_while_element() {
+    var p = P { a: 1, b: [0; 4] }
+    let x = &mut p.b[0]
+    let y = &p.b[1] // any element is the whole array
+    *x = 2
+}
+
+fn slice_while_mut() {
+    var a: [u32; 4] = [1, 2, 3, 4]
+    let m = &mut a
+    let s = &a[0..2]
+    m[0] = 5
+}
+
+fn through_a_parameter(p: &mut P) {
+    let x = &mut p.a
+    let y = &p.a
+    *x = 1
+}
+
+fn kept_by_a_copy() {
+    var n: u32 = 1
+    let r = &n
+    let r2 = r
+    let m = &mut n
+    let k = *r2
+}
+
+fn kept_by_an_option() {
+    var n: u32 = 1
+    let o: Option<&u32> = Some(&n)
+    let m = &mut n
+    let k = match o {
+        Some(x) => *x,
+        None => 0,
+    }
+}
+
+fn kept_by_a_result_from_the_first() {
+    var n: u32 = 1
+    let r = id(&n)
+    let m = &mut n
+    let k = *r
+}
+
+fn id(x: &u32) -> &u32 = x
+
+fn in_a_loop(c: bool) {
+    var n: u32 = 1
+    let r = &n
+    var i: u32 = 0
+    while i < 3
+        decreases 3 - i
+    {
+        let m = &mut n
+        i += read(r)
+    }
+}
+
+fn kept_across_iterations() {
+    var n: u32 = 1
+    var m: u32 = 0
+    var keep = &mut m
+    var i: u32 = 0
+    while i < 2
+        decreases 2 - i
+    {
+        let r = &mut n // the last iteration's loan of n is still in keep, used next
+        *keep = 0
+        keep = r
+        i += 1
+    }
+    *keep = 1
+}
+
+fn carried_around_a_loop() {
+    var n: u32 = 1
+    var a: Option<&u32> = None
+    var b: Option<&u32> = None
+    var i: u32 = 0
+    while i < 2
+        decreases 2 - i
+    {
+        b = a // a carries the loan only from the first iteration on
+        a = Some(&n)
+        i += 1
+    }
+    let m = &mut n
+    let k = match b {
+        Some(x) => *x,
+        None => 0,
+    }
+}
+
+fn bump(x: &mut u32) {
+    *x = 1
+}
+
+fn passed_under_a_shared_reborrow() -> u32 {
+    var n: u32 = 0
+    let r = &mut n
+    let s = &*r
+    bump(r) // lends *r as `&mut` again (BUG-0037)
+    *s
+}
+
+fn copied_under_a_shared_reborrow() -> u32 {
+    var n: u32 = 0
+    let r = &mut n
+    let s = &*r
+    let r2 = r
+    *r2 = 1
+    *s
+}

@@ -1,0 +1,5 @@
+# PROOF-001 (KEEL-038) for std.map's must_fail corpus files, must_fail/map-*.kl (KEEL-095): the
+# proof cache is transparent for failing proofs too. Apart from cache-map.ktest for ktest's
+# per-command limit (KEEL-132).
+# RUN: sh %S/cache.sh %{keel} %S/must_fail/map-*.kl
+# EXPECT-OUT: same output in 4 cold, warm and uncached runs

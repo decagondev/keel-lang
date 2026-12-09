@@ -1,0 +1,2 @@
+pub fn is_some(&self) -> bool
+    ensures result == (*self != None)

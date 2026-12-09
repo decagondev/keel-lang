@@ -1,0 +1,7 @@
+# What keel-trusted(7)'s refusals say (KEEL-080). trusted.kl pins their codes and places; the
+# messages name the construct and where it belongs, and the help says how to keep it small.
+# RUN: %{keel} check %S/trusted.kl 2>&1 | grep -E '^error|help:' | sort -u | grep -E 'T0011\]: reading|T0006|needs a body|help: put it'
+# EXPECT-OUT:    = help: put it in a `trusted fn` with a contract, or a `trusted { ... }` block that says what it learned with `assume`
+# EXPECT-OUT: error[T0001]: a `trusted fn` needs a body
+# EXPECT-OUT: error[T0006]: cannot assign to what a `*T` points at: writing needs a `*mut T`
+# EXPECT-OUT: error[T0011]: reading or writing through a raw pointer is trusted code's

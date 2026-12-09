@@ -1,0 +1,18 @@
+// must_pass: linear search returning a position (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn find(a: &[i64], key: i64) -> usize
+    ensures result <= a.len
+    ensures result < a.len ==> a[result] == key
+    ensures result == a.len ==> (forall i in 0..a.len: a[i] != key)
+{
+    var i: usize = 0
+    while i < a.len
+        invariant i <= a.len
+        invariant forall j in 0..i: a[j] != key
+        decreases a.len - i
+    {
+        if a[i] == key { return i }
+        i += 1
+    }
+    a.len
+}

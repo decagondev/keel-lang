@@ -1,0 +1,26 @@
+// T0010: a spec or ghost value used by compiled code (keel-contracts(7) MODES). Contracts, `assert`,
+// `ghost let` and a lemma called as a statement may use them; nothing else may.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0010 @ 21:13
+// EXPECT-CODE: T0010 @ 22:13
+// EXPECT-CODE: T0010 @ 23:13
+// EXPECT-CODE: T0010 @ 24:13
+spec fn sorted(a: u32) -> bool = a > 0
+
+lemma helps(n: u32)
+    ensures n + 1 > n
+{}
+
+fn f(x: u32) -> u32
+    requires sorted(x) && forall i in 0..x: i < x
+{
+    ghost let before = x
+    helps(x)
+    assert x == before
+    let a = before
+    let b = sorted(x)
+    let c = helps(x)
+    let e = x > 0 ==> x > 1
+    x
+}

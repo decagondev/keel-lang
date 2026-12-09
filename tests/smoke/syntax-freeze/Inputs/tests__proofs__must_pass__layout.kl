@@ -1,0 +1,34 @@
+// must_pass: size_of and align_of in proofs (keel-layout(7), KEEL-083): constants the prover
+// knows, in code and in contracts; and a @packed struct's fields read and written by value.
+// RUN: %{keel} prove %s
+
+@repr(C)
+struct Pair {
+    a: u8
+    b: u32
+}
+
+@repr(C)
+@packed
+struct Hdr {
+    magic: u32
+    len: u16
+}
+
+fn bytes(n: usize) -> usize
+    requires n <= 1000
+    ensures result == n * size_of::<Pair>()
+= n * size_of::<Pair>()
+
+fn fits_in_line() -> bool
+    ensures result
+= size_of::<[Pair; 8]>() == 64 && align_of::<Pair>() == 4
+
+fn bump(h: Hdr) -> u16
+    requires h.len < 100
+    ensures result == h.len + 1
+{
+    var g = h
+    g.len = g.len + 1
+    g.len
+}

@@ -1,0 +1,41 @@
+// The type rules of dropping (keel-ownership(7) DROP, KEEL-073), each at its place: an impl of
+// Drop is for a struct or an enum; `drop` is never called directly, as a method or a path; a type
+// with a Drop is not Copy, so it does not meet `T: Copy` and `[x; n]` cannot copy it, nor a `T`
+// without the bound; and a struct holding one is not Copy either.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 22:15
+// EXPECT-CODE: T0001 @ 33:30
+// EXPECT-CODE: T0001 @ 37:5
+// EXPECT-CODE: T0001 @ 38:13
+// EXPECT-CODE: T0001 @ 39:14
+// EXPECT-CODE: T0001 @ 40:13
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+    }
+}
+
+impl Drop for u8 {
+    fn drop(&mut self) {
+    }
+}
+
+struct Holds {
+    n: N
+}
+
+fn dup<T: Copy>(x: T) -> T = x
+
+fn rep<T>(x: T) -> [T; 2] = [x; 2]
+
+fn calls(n: N, h: Holds) {
+    var m = n
+    m.drop()
+    let c = dup(m)
+    let a = [N { id: 1 }; 2]
+    let d = dup(h)
+}

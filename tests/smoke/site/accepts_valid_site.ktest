@@ -1,0 +1,3 @@
+# SITE-001: a site whose links and anchors all resolve passes (external, mailto and self links ignored).
+# RUN: %{python} %S/../../../tools/site/check_links.py %S/fixtures/good
+# EXPECT-OUT: links OK: 2 pages

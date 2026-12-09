@@ -1,0 +1,29 @@
+use std.io
+use shapes.geom
+use shapes.geom.{Pt, Turn, two}
+use other.{nine}
+use sums
+
+fn helper() -> u32
+    ensures result == 1
+= 1
+
+fn turn(t: Turn) -> u32 = match t {
+    Left => 1
+    Right => 2
+}
+
+fn bytes(a: [u8; 4]) {
+    assert sums.total(a, 4) <= 1020                 // the law; total's requires is not re-proven
+}
+
+fn main() {
+    let p = geom.Pt.origin()
+    let q = Pt { x: 3, y: 4 }
+    let t = geom.Turn.Right
+    assert turn(t) == 2
+    assert q.sum() == 7
+    assert geom.dist(q) <= 2000                     // dist is opaque here: the law says it
+    assert two() + nine() + helper() == 12
+    io.println("modules ok")
+}

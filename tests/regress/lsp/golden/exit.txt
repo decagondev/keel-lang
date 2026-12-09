@@ -1,0 +1,9 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> exit
+  exit 1
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+end of input: exit 1
+keel: `keel lsp` takes no arguments: the editor speaks to it on stdin
+argument: 2

@@ -1,0 +1,19 @@
+// T0005 (KEEL-026): a match must cover every value; guarded arms do not count (keel-control(7)).
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0005 @ 14:31
+// EXPECT-CODE: T0005 @ 15:31
+// EXPECT-CODE: T0005 @ 16:27
+// EXPECT-CODE: T0005 @ 17:37
+// EXPECT-CODE: T0005 @ 18:29
+// EXPECT-CODE: T0005 @ 19:38
+enum Shape { Circle(u32), Rect(u32, u32), Empty }
+struct Pair { a: bool, b: bool }
+fn ok(s: Shape) -> u32 = match s { Circle(r) => r, Rect(w, _) => w, Empty => 0 }
+fn ok2(x: u8) -> u8 = match x { 0..128 => 0, 128..=255 => 1 }
+fn v(s: Shape) -> u32 = match s { Circle(r) => r, Empty => 0 }
+fn g(s: Shape) -> u32 = match s { Circle(r) if r > 0 => r, Rect(w, _) => w, Empty => 0 }
+fn i(x: u8) -> u8 = match x { 0..128 => 0, 129..=255 => 1 }
+fn o(x: Option<bool>) -> u8 = match x { Some(true) => 1, None => 0 }
+fn p(x: Pair) -> u8 = match x { Pair { a: true, b } => 1, Pair { b: true } => 2 }
+fn b(x: bool, y: bool) -> u8 = match x { true => if y { 1 } else { 2 } }

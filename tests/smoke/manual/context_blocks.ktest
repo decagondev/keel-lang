@@ -1,0 +1,6 @@
+# A hidden test-context block is put before every tagged example after it on its page, and only
+# those: a fragment can name a definition it does not show (KEEL-041).
+# RUN: %{python} %S/../../../tools/manual/extract_examples.py --manual %S/fixtures/context --out %t/out --max-wave 1
+# RUN: cd %t/out && grep -c "fn helper" page.7-1.kl page.7-2.kl
+# EXPECT-OUT: page.7-1.kl:0
+# EXPECT-OUT: page.7-2.kl:1

@@ -1,0 +1,18 @@
+# KEEL-084 (keel-build(1) TARGETS): with keel.toml's linker_script and boot, an x86_64 package
+# links into a static ELF with gcc and clang. The boot file's _start is the entry, at the script's
+# 1 MiB; kmain is in it; there is no interpreter and no dynamic section; nothing is undefined; and
+# no SSE register is used, even at -O2 (--release), where gcc would vectorize without
+# -mgeneral-regs-only: a kernel saves none of them. -o names the output.
+# RUN: cp -R %S/Inputs/free-elf/. . && for cc in gcc clang; do CC=$cc %{keel} build -q --release -o kern-$cc.elf && readelf -hl kern-$cc.elf | grep -E 'Type:|Machine:|Entry point|INTERP|DYNAMIC' | tr -s ' ' | sed 's/^ //' && nm kern-$cc.elf | awk '$3 == "kmain" || $3 == "_start" { print $3 }' | sort | paste -sd' ' && nm -u kern-$cc.elf | wc -l && { objdump -d kern-$cc.elf | grep -c '%%[xyz]mm' || true; }; done
+# EXPECT-OUT: Type: EXEC (Executable file)
+# EXPECT-OUT: Machine: Advanced Micro Devices X86-64
+# EXPECT-OUT: Entry point address: 0x100000
+# EXPECT-OUT: _start kmain
+# EXPECT-OUT: 0
+# EXPECT-OUT: 0
+# EXPECT-OUT: Type: EXEC (Executable file)
+# EXPECT-OUT: Machine: Advanced Micro Devices X86-64
+# EXPECT-OUT: Entry point address: 0x100000
+# EXPECT-OUT: _start kmain
+# EXPECT-OUT: 0
+# EXPECT-OUT: 0

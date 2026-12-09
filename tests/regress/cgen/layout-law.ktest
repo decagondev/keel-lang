@@ -1,0 +1,11 @@
+# The differential layout law (LAYOUT-001, keel-layout(7), KEEL-083): Keel's size and alignment
+# of a @repr(C) type equal the C compiler's. 600 random structs and enums (three seeds), some
+# packed, some aligned, nested, with arrays and pointers: the emitted C asserts Keel's numbers for
+# each one (_Static_assert), and gcc and clang both compile it.
+# RUN: for seed in 1 2 3; do python3 %S/tools/layout_gen.py $seed 200 > gen$seed.kl && %{keel} build --emit c gen$seed.kl > /dev/null && n=$(grep -c _Static_assert .keel/build/c/gen$seed.c) && for cc in gcc clang; do $cc -std=c11 -Wall -Wextra -Werror -pedantic -c .keel/build/c/gen$seed.c -o g.o && echo "seed $seed $cc: $n layouts agree"; done; done
+# EXPECT-OUT: seed 1 gcc: 200 layouts agree
+# EXPECT-OUT: seed 1 clang: 200 layouts agree
+# EXPECT-OUT: seed 2 gcc: 200 layouts agree
+# EXPECT-OUT: seed 2 clang: 200 layouts agree
+# EXPECT-OUT: seed 3 gcc: 200 layouts agree
+# EXPECT-OUT: seed 3 clang: 200 layouts agree

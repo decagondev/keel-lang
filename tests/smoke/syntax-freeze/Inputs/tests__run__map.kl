@@ -1,0 +1,204 @@
+// run: std.map (KEEL-095, std.map(3)) on every compiler and level, and under ASan and UBSan: a
+// u64 map grown from 8 slots to hold 1000 keys, every value read back; half the keys removed,
+// leaving tombstones on the others' paths, and the rest still found; removed keys inserted again;
+// an insert that replaces a value and returns the old one; keys whose paths meet in a small
+// table; and signed, u8 and bool keys.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 1000 keys, sum 999000, missing 0
+// EXPECT-OUT: removed 500, left 500, found 500, gone 500
+// EXPECT-OUT: again 1000, sum 999000
+// EXPECT-OUT: old 7 new 9 len 1
+// EXPECT-OUT: colliding 5: 10 20 30 40 50, after removing 16: 10 30 40 50
+// EXPECT-OUT: signed -5 -> 1, 5 -> 2, min -> 3, len 3
+// EXPECT-OUT: bytes 26, bools 2 true->1
+use std.io
+use std.map.{HashMap}
+use std.alloc.{AllocError, SysAlloc}
+
+fn value_or(r: Option<u64>, d: u64) -> u64 = match r {
+    Some(v) => v
+    None => d
+}
+
+fn big(heap: &mut SysAlloc) {
+    let made: Result<HashMap<u64, u64>, AllocError> = HashMap.new(heap)
+    match made {
+        Ok(fresh) => {
+            var m: HashMap<u64, u64> = fresh
+            for i in 0..1000 { let _ = m.insert(heap, (i as u64) * 7919, (i as u64) * 2) }
+            var sum: u64 = 0
+            var missing: u64 = 0
+            for i in 0..1000
+                invariant sum <= (i as u64) * 2000 && missing <= i as u64
+            {
+                match m.get((i as u64) * 7919) {
+                    Some(v) => if v <= 2000 { sum = sum + v }
+                    None => { missing = missing + 1 }
+                }
+            }
+            io.print_u64(m.len() as u64)
+            io.print(" keys, sum ")
+            io.print_u64(sum)
+            io.print(", missing ")
+            io.print_u64(missing)
+            io.print("\n")
+            var removed: u64 = 0
+            for i in 0..500
+                invariant removed <= i as u64
+            {
+                if m.remove((i as u64) * 2 * 7919).is_some() { removed = removed + 1 }
+            }
+            var found: u64 = 0
+            var gone: u64 = 0
+            for i in 0..1000
+                invariant found + gone == i as u64
+            {
+                if m.contains((i as u64) * 7919) { found = found + 1 } else { gone = gone + 1 }
+            }
+            io.print("removed ")
+            io.print_u64(removed)
+            io.print(", left ")
+            io.print_u64(m.len() as u64)
+            io.print(", found ")
+            io.print_u64(found)
+            io.print(", gone ")
+            io.print_u64(gone)
+            io.print("\n")
+            for i in 0..500 { let _ = m.insert(heap, (i as u64) * 2 * 7919, (i as u64) * 4) }
+            sum = 0
+            for i in 0..1000
+                invariant sum <= (i as u64) * 2000
+            {
+                let v = value_or(m.get((i as u64) * 7919), 0)
+                if v <= 2000 { sum = sum + v }
+            }
+            io.print("again ")
+            io.print_u64(m.len() as u64)
+            io.print(", sum ")
+            io.print_u64(sum)
+            io.print("\n")
+        }
+        Err(_) => io.print("no memory\n")
+    }
+}
+
+fn replace(heap: &mut SysAlloc) {
+    let made: Result<HashMap<u64, u64>, AllocError> = HashMap.new(heap)
+    match made {
+        Ok(fresh) => {
+            var m: HashMap<u64, u64> = fresh
+            let _ = m.insert(heap, 3, 7)
+            match m.insert(heap, 3, 9) {
+                Ok(Some(prev)) => {
+                    io.print("old ")
+                    io.print_u64(prev as u64)
+                }
+                _ => io.print("no old")
+            }
+            io.print(" new ")
+            match m.get(3) {
+                Some(v) => io.print_u64(v as u64)
+                None => io.print("none")
+            }
+            io.print(" len ")
+            io.print_u64(m.len() as u64)
+            io.print("\n")
+        }
+        Err(_) => io.print("no memory\n")
+    }
+}
+
+/// Five keys in an 8-slot table, so probe paths meet; then a tombstone among them.
+fn colliding(heap: &mut SysAlloc) {
+    let made: Result<HashMap<u64, u64>, AllocError> = HashMap.new(heap)
+    match made {
+        Ok(fresh) => {
+            var m: HashMap<u64, u64> = fresh
+            for j in 1u64..6 { let _ = m.insert(heap, j * 8, (j as u64) * 10) }
+            io.print("colliding ")
+            io.print_u64(m.len() as u64)
+            io.print(":")
+            for j in 1u64..6 {
+                io.print(" ")
+                io.print_u64(value_or(m.get(j * 8), 0))
+            }
+            let _ = m.remove(16)
+            io.print(", after removing 16:")
+            for j in 1u64..6 {
+                match m.get(j * 8) {
+                    Some(v) => {
+                        io.print(" ")
+                        io.print_u64(v)
+                    }
+                    None => {}
+                }
+            }
+            io.print("\n")
+        }
+        Err(_) => io.print("no memory\n")
+    }
+}
+
+fn others(heap: &mut SysAlloc) {
+    let made: Result<HashMap<i64, u8>, AllocError> = HashMap.new(heap)
+    match made {
+        Ok(fresh) => {
+            var m: HashMap<i64, u8> = fresh
+            let _ = m.insert(heap, -5, 1)
+            let _ = m.insert(heap, 5, 2)
+            let _ = m.insert(heap, i64.MIN, 3)
+            io.print("signed -5 -> ")
+            match m.get(-5) {
+                Some(v) => io.print_u64(v as u64)
+                None => io.print("none")
+            }
+            io.print(", 5 -> ")
+            match m.get(5) {
+                Some(v) => io.print_u64(v as u64)
+                None => io.print("none")
+            }
+            io.print(", min -> ")
+            match m.get(i64.MIN) {
+                Some(v) => io.print_u64(v as u64)
+                None => io.print("none")
+            }
+            io.print(", len ")
+            io.print_u64(m.len() as u64)
+            io.print("\n")
+        }
+        Err(_) => io.print("no memory\n")
+    }
+    let made_bytes: Result<HashMap<u8, bool>, AllocError> = HashMap.new(heap)
+    match made_bytes {
+        Ok(fresh) => {
+            var m: HashMap<u8, bool> = fresh
+            for c in 97..123 { let _ = m.insert(heap, c as u8, true) }
+            io.print("bytes ")
+            io.print_u64(m.len() as u64)
+        }
+        Err(_) => io.print("no memory")
+    }
+    let made_bools: Result<HashMap<bool, u64>, AllocError> = HashMap.new(heap)
+    match made_bools {
+        Ok(fresh) => {
+            var m: HashMap<bool, u64> = fresh
+            let _ = m.insert(heap, true, 1)
+            let _ = m.insert(heap, false, 0)
+            let _ = m.insert(heap, true, 1)
+            io.print(", bools ")
+            io.print_u64(m.len() as u64)
+            io.print(" true->")
+            io.print_u64(value_or(m.get(true), 9))
+            io.print("\n")
+        }
+        Err(_) => io.print("no memory\n")
+    }
+}
+
+fn main() {
+    var heap = SysAlloc.new()
+    big(&mut heap)
+    replace(&mut heap)
+    colliding(&mut heap)
+    others(&mut heap)
+}

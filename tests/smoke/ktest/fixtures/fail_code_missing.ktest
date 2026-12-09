@@ -1,0 +1,4 @@
+# RUN: cat %S/diags.jsonl
+# EXPECT-CODE: V0003
+# EXPECT-CODE: W0001
+# EXPECT-CODE: T0001

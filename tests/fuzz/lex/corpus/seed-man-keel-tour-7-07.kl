@@ -1,0 +1,15 @@
+pub enum State { Open, Closed, Locked }
+
+pub enum Event { Push, Pull, Lock, Unlock }
+
+pub fn step(s: State, e: Event) -> State = match s {
+    Open => if e == Push { Closed } else { Open }
+    Closed => match e {
+        Pull => Open
+        Lock => Locked
+        _ => Closed
+    }
+    Locked => if e == Unlock { Closed } else { Locked }
+}
+
+law no_lock_while_open(e: Event): step(Open, e) != Locked

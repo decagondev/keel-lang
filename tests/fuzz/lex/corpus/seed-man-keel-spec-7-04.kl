@@ -1,0 +1,4 @@
+lemma sorted_prefix(a: &[u32], n: usize)
+    requires sorted(a) && n <= a.len
+    ensures sorted(a[0..n])
+{}

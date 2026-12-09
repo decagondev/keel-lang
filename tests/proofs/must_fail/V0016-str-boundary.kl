@@ -1,0 +1,41 @@
+// must_fail V0016: a str slice whose end may fall inside a character. Slicing at an arbitrary
+// index, after a non-ASCII byte that str.find found (only an ASCII one is a whole character),
+// and one past a byte known only to be below 0xC0, fail; slicing from 0, at the end, after an
+// ASCII byte, and at what str.char_len stepped to, are proven.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0016 @ 14:3
+// EXPECT-CODE: V0016 @ 18:20
+// EXPECT-CODE: V0016 @ 25:3
+use std.str
+
+fn anywhere(s: str, i: usize) -> str
+    requires i <= s.len
+= s[0..i]
+
+fn after_e9(s: str) -> str {
+    match str.find(s, 0xC3) {
+        Some(i) => s[i + 1..s.len]
+        None => s
+    }
+}
+
+fn low(s: str) -> str
+    requires s.len > 1 && s[1] < 0xC0
+= s[1..s.len]
+
+fn whole(s: str) -> str = s[0..s.len]
+
+fn after_ascii(s: str) -> str {
+    match str.find(s, 61) {
+        Some(i) => s[i + 1..s.len]
+        None => s
+    }
+}
+
+fn first_char(s: str) -> str
+    requires s.len > 0
+{
+    let n = str.char_len(s, 0)
+    s[0..n]
+}

@@ -1,0 +1,6 @@
+# An example deleted from the manual must not survive as a test: stale .kl files are removed.
+# RUN: mkdir -p %t/out && touch %t/out/deleted-page.7-9.kl
+# RUN: %{python} %S/../../../tools/manual/extract_examples.py --manual %S/fixtures/good --out %t/out --max-wave 1
+# RUN: ls %t/out
+# EXPECT-OUT: sample.7-1.kl
+# EXPECT-OUT: sample.7-2.kl

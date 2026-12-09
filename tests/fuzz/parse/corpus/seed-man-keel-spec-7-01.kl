@@ -1,0 +1,1 @@
+spec fn sorted(a: &[u32]) -> bool = forall i in 1..a.len: a[i - 1] <= a[i]

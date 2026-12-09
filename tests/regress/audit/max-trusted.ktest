@@ -1,0 +1,11 @@
+# keel-audit(1) --max-trusted (KEEL-087): after the report, exit 1 when the program's trusted lines
+# are more than the percentage, comparing the exact ratio (8 of 14 is 57.142...%); at or above it,
+# 0. A value that is no percentage from 0 to 100 is a bad invocation, 2.
+# RUN: cd %S/Inputs && for p in 57.1 57.2 100 0 101 -1 x; do %{keel} audit --max-trusted $p kinds.kl > /dev/null 2> err.txt; rc=$?; e=$(cat err.txt); echo "$p: $rc${e:+ $e}"; done; rm -f err.txt
+# EXPECT-OUT: 57.1: 1 keel audit: kinds's trusted lines are 8 of 14 code lines (57.1%), more than --max-trusted 57.1%
+# EXPECT-OUT: 57.2: 0
+# EXPECT-OUT: 100: 0
+# EXPECT-OUT: 0: 1 keel audit: kinds's trusted lines are 8 of 14 code lines (57.1%), more than --max-trusted 0%
+# EXPECT-OUT: 101: 2 keel: `--max-trusted` takes a percentage from 0 to 100, not `101`
+# EXPECT-OUT: -1: 2 keel: `--max-trusted` takes a percentage from 0 to 100, not `-1`
+# EXPECT-OUT: x: 2 keel: `--max-trusted` takes a percentage from 0 to 100, not `x`

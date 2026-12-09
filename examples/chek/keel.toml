@@ -1,0 +1,11 @@
+# keel.toml(5). Unknown keys are errors, so a typo cannot change a build.
+[package]
+name = "chek"
+version = "0.1.0"
+keel = "0.0"
+
+[build]
+target = "native"
+
+[deps]
+std = { builtin = true }

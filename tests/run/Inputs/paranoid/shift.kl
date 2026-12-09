@@ -1,0 +1,9 @@
+// paranoid: a shift amount of 32 on u32 (V0015).
+use std.io
+
+fn shl(x: u32, n: u32) -> u32 = x << n
+
+fn main() {
+    io.println_u64(shl(1, 31) as u64)
+    io.println_u64(shl(1, 32) as u64)
+}

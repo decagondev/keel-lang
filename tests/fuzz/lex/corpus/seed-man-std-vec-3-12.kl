@@ -1,0 +1,13 @@
+use std.alloc.{Alloc}
+use std.vec.{Vec}
+
+fn two<A: Alloc>(a: &mut A) -> u32 {
+    var v: Vec<u32> = Vec.new()
+    let first = v.push(a, 1)
+    let second = v.push(a, 2)
+    if first.is_ok() && second.is_ok() {
+        assert v.view().len == 2
+        return *v.get(1) // proven: index 1 is there, and it is 2
+    }
+    0
+}

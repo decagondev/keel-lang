@@ -1,0 +1,4 @@
+# keel-lsp(1) EXIT STATUS (KEEL-102): `exit` without `shutdown` is 1, so is the end of input,
+# and an argument is a bad invocation (2), said on stderr.
+# RUN: %{python} %S/client.py %{keel} %S/Inputs/exit.lsp && %{python} %S/client.py %{keel} %S/Inputs/eof.lsp && %{keel} lsp extra 2>&1; echo "argument: $?"
+# EXPECT-OUT-FILE: golden/exit.txt

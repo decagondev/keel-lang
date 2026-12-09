@@ -1,0 +1,16 @@
+use std.fs.{read_file, write_file, FsError}
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+
+/// Copies one file to another: 0, or 1 if either failed.
+fn copy(from: str, to: str) -> i32 {
+    var heap = SysAlloc.new()
+    let read: Result<Vec<u8>, FsError> = read_file(&mut heap, from)
+    match read {
+        Ok(bytes) => match write_file(to, bytes.as_slice()) {
+            Ok(_) => 0
+            Err(_) => 1
+        }
+        Err(_) => 1
+    }
+}

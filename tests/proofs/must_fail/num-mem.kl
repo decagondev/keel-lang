@@ -1,0 +1,55 @@
+// must_fail: what std.num's and std.mem's contracts do not say must not prove (std.num(3),
+// std.mem(3), KEEL-091). Each trap is wrong: a checked add thought always Some, a checked divide
+// by a possible zero thought Some, a saturating add thought exact, a truncation thought to keep
+// the value, a count of ones thought below the width at u8 by one too many, pow2 at 64, align_up
+// at 0, a swap thought to leave its operands, and replace thought to keep the old value.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 21:13
+// EXPECT-CODE: V0002 @ 26:13
+// EXPECT-CODE: V0002 @ 30:13
+// EXPECT-CODE: V0002 @ 34:13
+// EXPECT-CODE: V0002 @ 38:13
+// EXPECT-CODE: V0001 @ 41:23
+// EXPECT-CODE: V0001 @ 45:3
+// EXPECT-CODE: V0002 @ 48:13
+// EXPECT-CODE: V0002 @ 54:13
+use std.num
+use std.mem
+
+fn always_some(a: u8, b: u8) -> bool
+    ensures result
+= num.checked_add(a, b) != None
+
+fn by_anything(a: i32, b: i32) -> bool
+    requires b != -1
+    ensures result
+= num.checked_div(a, b) != None
+
+fn exact(a: u16, b: u16) -> u16
+    ensures result == a + b
+= num.saturating_add(a, b)
+
+fn keeps(x: u32) -> u8
+    ensures result == x
+= num.trunc(x)
+
+fn ones_short(x: u8) -> u32
+    ensures result < num.bit_len(255)
+= num.count_ones(x)
+
+fn too_far() -> u64 = num.pow2(64)
+
+fn zero_align(x: usize) -> usize
+    requires x < 100
+= num.align_up(x, 0)
+
+fn no_swap(a: &mut u32, b: &mut u32)
+    ensures *a == old(*a)
+{
+    mem.swap(a, b)
+}
+
+fn keeps_old(d: &mut u8) -> u8
+    ensures *d == old(*d)
+= mem.replace(d, 7)

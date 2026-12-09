@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-006: Unit and property test setup · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E01</h4><a href="../../epics/E01-foundations/KEEL-001-repository-skeleton-and-cmake-presets.html">KEEL-001: Repository skeleton and CMake presets</a><a href="../../epics/E01-foundations/KEEL-002-ci-pipeline.html">KEEL-002: CI pipeline</a><a href="../../epics/E01-foundations/KEEL-003-support-arena-interner-span-sourcemap-result.html">KEEL-003: support/: Arena, Interner, Span, SourceMap, Result</a><a href="../../epics/E01-foundations/KEEL-004-diag-diagnostic-diagsink-human-and-json-renderer.html">KEEL-004: diag/: Diagnostic, DiagSink, Human and JSON renderers</a><a href="../../epics/E01-foundations/KEEL-005-ktest-regression-and-smoke-test-runner.html">KEEL-005: ktest: regression and smoke test runner</a><a class="current" href="../../epics/E01-foundations/KEEL-006-unit-and-property-test-setup.html">KEEL-006: Unit and property test setup</a><a href="../../epics/E01-foundations/KEEL-007-docs-site-pipeline-and-manual-example-extraction.html">KEEL-007: Docs site pipeline and manual example extraction</a><a href="../../epics/E01-foundations/KEEL-008-living-documents-and-definition-of-done.html">KEEL-008: Living documents and Definition of Done</a><a href="../../epics/E01-foundations/KEEL-009-fuzzing-scaffolding.html">KEEL-009: Fuzzing scaffolding</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E01-foundations</div><h1 id="keel-006-unit-and-property-test-setup">KEEL-006: Unit and property test setup</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E01 Foundations and Process</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W0 Foundations</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S0.3 Test harness</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-01.3: as a contributor, I want laws for each component expressed as executable properties from day one, so that the move to proofs is mechanical later</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-003-support-arena-interner-span-sourcemap-result.html">KEEL-003</a> (harness pulled forward into it)</td>
+</tr>
+<tr>
+<td>Status</td>
+<td><strong>Done</strong> (2026-11-17)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="scope-change-2026-11-17">Scope change (2026-11-17)</h2>
+<p>KEEL-003's acceptance criterion ("all support laws pass as RapidCheck properties") needs the test harness, but this ticket depended on KEEL-003, which made a cycle. <strong>The minimal harness moved into KEEL-003:</strong> fetching doctest and RapidCheck, the <code>LAW(...)</code> macro, and ctest registration with <code>unit</code> and <code>prop</code> labels. This ticket keeps the rest: the ledger uniqueness check, the conventions doc, and any harness polish. See DEVLOG 2026-11-17.</p>
+<h2 id="summary">Summary</h2>
+<p>doctest for unit tests, RapidCheck for laws. Establish the <code>LAW(...)</code> macro convention so every property links to a law ID in the Assurance Ledger.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Internal component with no user-facing manual page. Update the matching architecture doc in <code>docs/architecture/</code> instead.</p>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] Vendor doctest single header (done in KEEL-003: FetchContent, pinned commit)</li>
+<li>[x] Fetch RapidCheck via FetchContent (done in KEEL-003)</li>
+<li>[x] <code>LAW("LEX-001", ...)</code> helper macro (done in KEEL-003)</li>
+<li>[x] First laws for support/ (done in KEEL-003)</li>
+<li>[x] Ledger rows for each law</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<ul>
+<li><strong><code>ctest -L prop</code> runs all laws:</strong> 13 laws, 10k cases each.</li>
+<li><strong>Each law appears in the ledger, enforced by the build.</strong> <code>ledger_is_consistent</code> runs on every build. It goes beyond "IDs are unique": every <code>LAW</code> has a row at <code>Property</code> or higher, no <code>Property</code> row lacks a <code>LAW</code>, every test named in <em>Enforced by</em> exists in ctest, and <code>Stated</code> matches <code>—</code> (LEDGER-001 to LEDGER-006).</li>
+<li><strong>Conventions doc:</strong> Testing Strategy §2.1 (row format and the six laws) and <code>tests/README.md</code> ("Keeping the ledger honest").</li>
+<li><strong>Checker tests:</strong> 10 ktest fixtures, one valid and one per way a ledger can be wrong. 7 mutations of the checker were all caught. L7 survived at first and led to a new fixture.</li>
+<li><strong>Found on the first real run:</strong> the DIAG-007 row named two tests that do not exist (BUG-0011), and <code>%{python}</code> was empty in every ktest file (BUG-0010).</li>
+<li><strong>Totals:</strong> 99 tests pass on GCC dev and release, Clang dev, and Clang ASan/UBSan.</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li><code>ctest -L prop</code> runs all laws</li>
+<li>Each law appears in living/ASSURANCE_LEDGER.md</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Meta: ledger IDs unique (script check)</li>
+</ul><p class="srcline">Source: <code>epics/E01-foundations/KEEL-006-unit-and-property-test-setup.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#scope-change-2026-11-17">Scope change (2026-11-17)</a></li><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#outcome">Outcome</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,25 @@
+// KEEL-083 (layout-freestanding.ktest): a Multiboot header in its own section, kept though no
+// code reads it, a naked entry stub in `.text.boot`, and a packed descriptor, compiled
+// freestanding.
+@section(".multiboot")
+@align(4)
+const MULTIBOOT: [u32; 3] = [0x1BADB002, 0, 0xE4524FFE]
+
+@repr(C)
+@packed
+struct GdtPtr {
+    limit: u16
+    base: u64
+}
+
+const _ = assert(size_of::<GdtPtr>() == 10)
+
+@naked
+@section(".text.boot")
+trusted fn start() {
+    asm("cli # a naked fn's asm is as written: {} is no placeholder here")
+    asm("1: hlt")
+    asm("jmp 1b")
+}
+
+fn main() {}

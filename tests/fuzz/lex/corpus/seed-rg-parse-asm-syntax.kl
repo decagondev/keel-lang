@@ -1,0 +1,17 @@
+// keel-trusted(7) INLINE ASSEMBLY (KEEL-082): what the parser refuses in an asm (P0002). An
+// operand that is not `in`, `out`, `inout` or `clobber`; `in` without its parentheses; a
+// template that is not a string; `asm` without `(`; a clobber of `reg`, which names no register.
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0002 @ 12:16
+// EXPECT-CODE: P0002 @ 13:19
+// EXPECT-CODE: P0002 @ 14:9
+// EXPECT-CODE: P0002 @ 15:9
+// EXPECT-CODE: P0002 @ 16:24
+trusted fn f(x: u32) {
+    asm("nop", foo(reg) x)
+    asm("nop", in reg x)
+    asm(5)
+    asm "nop"
+    asm("nop", clobber(reg))
+}

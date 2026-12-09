@@ -1,0 +1,5 @@
+# PROOF-001 (KEEL-038) for must_pass/slice-structs.kl (KEEL-092): the proof cache is transparent,
+# cold, warm and uncached, human and JSON. Apart from cache-slice.ktest so that each fits ktest's
+# per-command limit under ASan.
+# RUN: sh %S/cache.sh %{keel} %S/must_pass/slice-structs.kl
+# EXPECT-OUT: same output in 2 cold, warm and uncached runs

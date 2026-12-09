@@ -1,0 +1,35 @@
+// must_pass: a struct whose type parameter has a bound, and an invariant that uses it (KEEL-095,
+// keel-generics(7)): the bound's method is the instance's impl's, in each instance's invariant,
+// and a method's contract follows from it.
+// RUN: %{keel} prove --diag=json %s
+trait Key {
+    fn key(&self) -> u64
+}
+
+impl Key for u64 {
+    fn key(&self) -> u64 = *self % 7
+}
+
+impl Key for bool {
+    fn key(&self) -> u64 = 1
+}
+
+struct Keyed<K: Key> {
+    k: K
+    h: u64
+} invariant h == k.key()
+
+impl<K: Key + Copy> Keyed<K> {
+    fn new(k: K) -> Keyed<K> = Keyed { k: k, h: k.key() }
+
+    fn hash(&self) -> u64
+        ensures result == self.k.key()
+    = self.h
+}
+
+fn main() {
+    let a = Keyed.new(9u64)
+    let b = Keyed.new(true)
+    let ha = a.hash()
+    let hb = b.hash()
+}

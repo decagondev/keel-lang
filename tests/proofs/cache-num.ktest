@@ -1,0 +1,5 @@
+# PROOF-001 (KEEL-038) for must_pass/num.kl and num-signed.kl (KEEL-091): the proof cache is
+# transparent, cold, warm and uncached, human and JSON. Apart from cache-must_pass.ktest so that
+# each fits ktest's per-command limit under ASan.
+# RUN: sh %S/cache.sh %{keel} %S/must_pass/num.kl %S/must_pass/num-signed.kl
+# EXPECT-OUT: same output in 4 cold, warm and uncached runs

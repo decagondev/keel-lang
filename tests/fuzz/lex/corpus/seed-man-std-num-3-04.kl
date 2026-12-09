@@ -1,0 +1,2 @@
+pub fn saturating_add<T: Int>(a: T, b: T) -> T
+    ensures result == (if a + b > T.MAX { T.MAX } else if a + b < T.MIN { T.MIN } else { a + b })

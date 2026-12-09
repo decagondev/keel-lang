@@ -1,0 +1,6 @@
+fn find(a: &[u32], key: u32) -> Option<usize>
+    requires sorted(a)
+    ensures match result {
+        Some(i) => i < a.len && a[i] == key
+        None    => forall i in 0..a.len: a[i] != key
+    }

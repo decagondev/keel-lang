@@ -1,0 +1,5 @@
+# LIVING-001: under GitHub Actions the error is a workflow annotation, so it shows on the PR.
+# RUN: sh %S/scenario.sh %t/r code
+# RUN: cd %t/r && GITHUB_ACTIONS=true %{python} %S/../../../tools/ci/check_living_docs.py --base main
+# EXPECT-EXIT: 1
+# EXPECT-OUT: ::error::living/DEVLOG.md needs a new entry with a dated heading ('## YYYY-MM-DD: what') and a '**Learned:**' line: this change touches 1 code file(s), e.g. compiler/a.cpp

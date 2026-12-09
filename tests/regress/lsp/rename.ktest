@@ -1,0 +1,5 @@
+# keel-lsp(1) Rename (KEEL-102): types, variants, fields, methods, constants, locals and type
+# parameters renamed everywhere; refused for std, built-ins, keywords and non-names, for a new
+# error (N0002, and a struct pattern's field: T0005), and for a name that would refer elsewhere.
+# RUN: cp %S/Inputs/kinds.kl %S/Inputs/cap.kl . && %{python} %S/client.py %{keel} %S/Inputs/rename.lsp
+# EXPECT-OUT-FILE: golden/rename.txt

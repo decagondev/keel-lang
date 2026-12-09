@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-tour(7) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="active" href="../manual/keel-tour.7.html">Tour</a><a class="" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a class="current" href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-TOUR(7)</span><span>Keel Manual</span><span>KEEL-TOUR(7)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-tour7">keel-tour(7)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-tour: learn Keel in twenty minutes</p>
+<h2 id="1-hello">1. Hello</h2>
+<pre><code class="language-sh">keel new hello &amp;&amp; cd hello
+keel run
+</code></pre>
+<!-- test: run W1 -->
+
+<pre><code class="language-keel">use std.io
+
+fn main() {
+    io.println(&quot;hello, keel&quot;)
+}
+</code></pre>
+<p>Statements end at newlines. Blocks use braces. <code>use</code> imports a module, and you refer to its items with a prefix (<code>io.println</code>).</p>
+<h2 id="2-values-and-functions">2. Values and functions</h2>
+<pre><code class="language-keel">let x = 5            // immutable
+var n: u64 = 0       // mutable
+n += x as u64        // no implicit conversions; `as` is checked by proof
+
+fn square(x: i32) -&gt; i64 = x as i64 * x as i64      // expression body
+</code></pre>
+<h2 id="3-your-first-proof">3. Your first proof</h2>
+<!-- test: fail:V0003 W1 -->
+
+<pre><code class="language-keel">fn add(a: u32, b: u32) -&gt; u32 {
+    a + b
+}
+</code></pre>
+<pre><code class="language-text">$ keel prove
+error[V0003]: arithmetic overflow possible
+ --&gt; src/main.kl:2:5
+  |
+2 |     a + b
+  |     ^^^^^ u32 addition may exceed u32.MAX
+  = counterexample: a = 4294967295, b = 1
+  = help: add a precondition, e.g. `requires a + b &lt;= u32.MAX`, or use `+%` to wrap
+</code></pre>
+<p>Keel will not compile code that might overflow. State what callers must guarantee:</p>
+<!-- test: check W1 -->
+
+<pre><code class="language-keel">fn add(a: u32, b: u32) -&gt; u32
+    requires a + b &lt;= u32.MAX // math: this sum never overflows
+    ensures result == a + b
+= a + b
+</code></pre>
+<p>Now every caller must prove its arguments fit. Inside contracts, arithmetic is <strong>mathematical</strong>, so <code>a + b &lt;= u32.MAX</code> means exactly what it says. See <a href="keel-arith.7.html">keel-arith(7)</a>.</p>
+<h2 id="4-loops">4. Loops</h2>
+<!-- test: check W2 -->
+
+<pre><code class="language-keel">fn max_of(a: &amp;[i32]) -&gt; i32
+    requires a.len &gt; 0
+    ensures forall i in 0..a.len: result &gt;= a[i]
+{
+    var best = a[0]
+    for i in 1..a.len
+        invariant forall j in 0..i: best &gt;= a[j]
+    {
+        if a[i] &gt; best { best = a[i] }
+    }
+    best
+}
+</code></pre>
+<p>An <strong>invariant</strong> is what stays true each time round the loop. <code>for</code> loops know their own bounds and termination, so you only state what is special about your loop. Every <code>a[i]</code> is proven in bounds, and nothing is checked at run time.</p>
+<h2 id="5-data">5. Data</h2>
+<!-- test: check W3 -->
+
+<pre><code class="language-keel">pub struct Ring {
+    buf: [u32; 64]
+    head: usize
+    len: usize
+} invariant head &lt; 64 &amp;&amp; len &lt;= 64
+
+impl Ring {
+    pub fn push(&amp;mut self, x: u32) -&gt; bool
+        ensures result == (old(self.len) &lt; 64)
+    {
+        if self.len == 64 { return false }
+        self.buf[(self.head + self.len) % 64] = x
+        self.len += 1
+        true
+    }
+}
+</code></pre>
+<p>A struct <strong>invariant</strong> holds whenever anyone can observe the struct. <code>old(e)</code> is the value of <code>e</code> when the function was entered.</p>
+<h2 id="6-laws">6. Laws</h2>
+<!-- test: check W3 -->
+
+<pre><code class="language-keel">pub enum State { Open, Closed, Locked }
+
+pub enum Event { Push, Pull, Lock, Unlock }
+
+pub fn step(s: State, e: Event) -&gt; State = match s {
+    Open =&gt; if e == Push { Closed } else { Open }
+    Closed =&gt; match e {
+        Pull =&gt; Open
+        Lock =&gt; Locked
+        _ =&gt; Closed
+    }
+    Locked =&gt; if e == Unlock { Closed } else { Locked }
+}
+
+law no_lock_while_open(e: Event): step(Open, e) != Locked
+</code></pre>
+<p>A <strong>law</strong> is a rule about your program that must hold for all inputs. The compiler proves it. If someone later edits <code>step</code> and breaks the rule, the build fails with <code>V0013</code> and shows the event that breaks it.</p>
+<h2 id="7-ownership">7. Ownership</h2>
+<pre><code class="language-keel">fn consume(v: Vec&lt;u8&gt;) { }
+
+let v: Vec&lt;u8&gt; = Vec.new()
+consume(v)
+consume(v)          // error[O0001]: use of moved value `v`
+</code></pre>
+<p><code>&amp;T</code> lends read-only access, and <code>&amp;mut T</code> lends exclusive access. References cannot be stored inside structs, so there are no lifetime annotations, ever. See <a href="keel-ownership.7.html">keel-ownership(7)</a>.</p>
+<h2 id="8-touching-hardware">8. Touching hardware</h2>
+<pre><code class="language-keel">trusted fn outb(port: u16, v: u8) {
+    asm(&quot;outb %al, %dx&quot;, in(&quot;al&quot;) v, in(&quot;dx&quot;) port)
+}
+</code></pre>
+<p><code>trusted</code> code is not proven. Its contract is believed. Keep it tiny: <code>keel audit</code> lists all of it so reviewers know what to read. See <a href="keel-trusted.7.html">keel-trusted(7)</a>.</p>
+<h2 id="9-where-next">9. Where next</h2>
+<ul>
+<li>When a proof fails: <a href="keel-proving.7.html">keel-proving(7)</a></li>
+<li>All the contract forms: <a href="keel-contracts.7.html">keel-contracts(7)</a></li>
+<li>Example programs: <a href="keel-examples.7.html">keel-examples(7)</a></li>
+</ul>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-intro.7.html">keel-intro(7)</a>, <a href="keel.1.html">keel(1)</a></p><p class="srcline">Source: <code>manual/keel-tour.7.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#1-hello">1. Hello</a></li><li class="l2"><a href="#2-values-and-functions">2. Values and functions</a></li><li class="l2"><a href="#3-your-first-proof">3. Your first proof</a></li><li class="l2"><a href="#4-loops">4. Loops</a></li><li class="l2"><a href="#5-data">5. Data</a></li><li class="l2"><a href="#6-laws">6. Laws</a></li><li class="l2"><a href="#7-ownership">7. Ownership</a></li><li class="l2"><a href="#8-touching-hardware">8. Touching hardware</a></li><li class="l2"><a href="#9-where-next">9. Where next</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

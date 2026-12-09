@@ -1,0 +1,11 @@
+// Counterexamples with structs and enums (KEEL-040): shown as Keel values, not handles.
+struct P { x: u8, y: u8 }
+enum E { A(u8), B, C(u8, bool) }
+fn same(a: P, b: P) {
+    assert a.x == b.x
+}
+fn not_c(e: E) -> u8 = match e {
+    A(v) => v
+    B => 0
+    C(v, f) => { assert !f || v < 3; v }
+}

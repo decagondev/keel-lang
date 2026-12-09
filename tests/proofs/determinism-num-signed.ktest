@@ -1,0 +1,5 @@
+# PROOF-002 (KEEL-035) for must_pass/num-signed.kl (KEEL-091): `keel prove` prints the same with -j1 and
+# -j16, with and without --fail-fast, human and JSON. Apart from determinism-must_pass.ktest
+# because it alone takes about as long as all the rest together under ASan.
+# RUN: sh %S/determinism.sh %{keel} %S/must_pass/num-signed.kl
+# EXPECT-OUT: same output in 4 runs

@@ -1,0 +1,11 @@
+// must_fail V0012: a struct whose invariant a constructor breaks (KEEL-040). The other places an
+// invariant or a refinement is proven: struct-invariants.kl and refinements.kl.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0012 @ 11:27
+struct Range {
+    lo: u32
+    hi: u32
+} invariant lo <= hi
+
+fn backwards() -> Range = Range { lo: 5, hi: 1 }

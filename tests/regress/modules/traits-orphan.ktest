@@ -1,0 +1,5 @@
+# An impl of a trait is in the module of the trait or of the type (keel-generics(7) TRAITS,
+# KEEL-028): the root implements shapes' Shape for geom's Sq, which is T0001 at the impl, and the
+# only error.
+# RUN: mkdir -p %t && cp -r %S/Inputs/traits-orphan %t/ && cd %t/traits-orphan && %{keel} check --diag=json 2>&1 | grep '"code"' | grep -o '"code":"[A-Z0-9]*".*"line":[0-9]*,"col":[0-9]*' | sed 's/"severity.*"file":"[^"]*",//'
+# EXPECT-OUT: "code":"T0001","line":5,"col":16

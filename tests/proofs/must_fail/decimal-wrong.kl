@@ -1,0 +1,20 @@
+// must_fail V0008: a claim about push_u64's bytes that decimal(n) does not give (std.str(3),
+// KEEL-110): 10 is two digits, "10", not one.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 16:13
+use std.str.{StrBuf, decimal, decimal_digits}
+use std.alloc.{SysAlloc}
+
+fn main() {
+    var heap = SysAlloc.new()
+    var b = StrBuf.new()
+    match b.push_u64(&mut heap, 10) {
+        Ok(_) => {
+            reveal decimal
+            reveal decimal_digits with fuel 3
+            assert b.view().len == 1
+        }
+        Err(_) => {}
+    }
+}

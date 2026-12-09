@@ -1,0 +1,2 @@
+// Input of tests/run/keel-test.ktest: no test blocks at all.
+fn main() {}

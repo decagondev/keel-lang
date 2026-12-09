@@ -1,0 +1,15 @@
+// A trusted fn that slices a str inside a character: its body is not proven (keel-trusted(7)),
+// so only --paranoid's run-time check catches it (KEEL-093).
+use std.io
+
+/// The second byte, as a str: a mistake for "é", whose two bytes are one character.
+trusted fn second_byte(s: str) -> str
+    requires s.len >= 2
+{
+    s[1..2]
+}
+
+fn main() {
+    io.println("before")
+    io.println(second_byte("é"))
+}

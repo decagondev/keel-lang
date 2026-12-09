@@ -1,0 +1,12 @@
+# keel.toml(5) EXAMPLES: a misspelt key is D0002 at its place, with the key it was meant to be,
+# and the command stops (exit 2) before reading any source (PKG-001).
+# RUN: cd %S/Inputs/typo && %{keel} check; echo "exit $?"
+# EXPECT-OUT: error[D0002]: unknown key `optt` in [build]
+# EXPECT-OUT:  --> keel.toml:6:1
+# EXPECT-OUT:   |
+# EXPECT-OUT: 6 | optt = 2
+# EXPECT-OUT:   | ^^^^
+# EXPECT-OUT:   = help: did you mean `opt`?
+# EXPECT-OUT:
+# EXPECT-OUT: 1 error
+# EXPECT-OUT: exit 2

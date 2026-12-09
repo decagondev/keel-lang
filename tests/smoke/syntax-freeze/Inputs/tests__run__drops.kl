@@ -1,0 +1,145 @@
+// run: drops (KEEL-073, keel-ownership(7) DROP), each value once and in order: a value moved on
+// one path and not another (a flag), early returns, an assignment's old value, temporaries at the
+// end of their statement (a field read, a borrow, a statement, `let _`), a field moved out of a
+// struct (the rest dropped with it), match arms that take the subject (the parts they ignore
+// dropped at the arm's end), and a loop's locals each round, `continue` included.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: take
+// EXPECT-OUT: d10
+// EXPECT-OUT: end cond
+// EXPECT-OUT: end cond
+// EXPECT-OUT: d10
+// EXPECT-OUT: d21
+// EXPECT-OUT: d20
+// EXPECT-OUT: 1
+// EXPECT-OUT: take
+// EXPECT-OUT: d21
+// EXPECT-OUT: d20
+// EXPECT-OUT: 2
+// EXPECT-OUT: d30
+// EXPECT-OUT: after assign
+// EXPECT-OUT: d31
+// EXPECT-OUT: d40
+// EXPECT-OUT: 40
+// EXPECT-OUT: d41
+// EXPECT-OUT: 41
+// EXPECT-OUT: d42
+// EXPECT-OUT: d43
+// EXPECT-OUT: temps done
+// EXPECT-OUT: moved a
+// EXPECT-OUT: d50
+// EXPECT-OUT: d51
+// EXPECT-OUT: both
+// EXPECT-OUT: d71
+// EXPECT-OUT: d70
+// EXPECT-OUT: arms done
+// EXPECT-OUT: one
+// EXPECT-OUT: d72
+// EXPECT-OUT: arms done
+// EXPECT-OUT: nothing
+// EXPECT-OUT: arms done
+// EXPECT-OUT: d60
+// EXPECT-OUT: d61
+// EXPECT-OUT: d62
+// EXPECT-OUT: loop done
+use std.io
+
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+        io.print("d")
+        io.println_u64(self.id as u64)
+    }
+}
+
+struct Pair {
+    a: N
+    b: N
+}
+
+enum Two { One(N), Both(N, N), Nothing }
+
+fn make(id: u8) -> N = N { id: id }
+
+fn take(n: N) {
+    io.println("take")
+}
+
+fn id_of(n: &N) -> u8 = n.id
+
+fn cond(c: bool) {
+    let x = make(10)
+    if c { take(x) }
+    io.println("end cond")
+}
+
+fn early(c: bool) -> u8 {
+    let x = make(20)
+    let y = make(21)
+    if c { return 1 }
+    take(y)
+    2
+}
+
+fn reassign() {
+    var x = make(30)
+    x = make(31)
+    io.println("after assign")
+}
+
+fn temps() {
+    let i = make(40).id
+    io.println_u64(i as u64)
+    let j = id_of(&make(41))
+    io.println_u64(j as u64)
+    make(42)
+    let _ = make(43)
+    io.println("temps done")
+}
+
+fn fields() {
+    let p = Pair { a: make(50), b: make(51) }
+    let a = p.a
+    io.println("moved a")
+}
+
+fn arms(t: Two) {
+    match t {
+        Both(x, _) => io.println("both")
+        One(x) => io.println("one")
+        Nothing => io.println("nothing")
+    }
+    io.println("arms done")
+}
+
+fn loops() {
+    var i = 0u8
+    while i < 3
+        decreases 3 - i
+    {
+        let n = make(60 + i)
+        if i == 1 {
+            i += 1
+            continue
+        }
+        i += 1
+    }
+    io.println("loop done")
+}
+
+fn main() {
+    cond(true)
+    cond(false)
+    io.println_u64(early(true) as u64)
+    io.println_u64(early(false) as u64)
+    reassign()
+    temps()
+    fields()
+    arms(Both(make(70), make(71)))
+    arms(One(make(72)))
+    arms(Nothing)
+    loops()
+}

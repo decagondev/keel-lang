@@ -1,0 +1,28 @@
+# KEEL-059 (PARANOID-001): --paranoid traps where an obligation is false. Each program in Inputs/paranoid is
+# not proven (cgendump), standing in for unsound trusted code until W5, and breaks one kind of
+# obligation after printing what comes before; gcc and clang, -O0 and -O2, all stop the same way,
+# with `panic: <what> at <file>:<line>:<col>` and exit status 101 (paranoid_trap.sh).
+# RUN: for f in overflow negate index slice divide divide_min cast cast_signed cast_high shift assert; do sh %S/paranoid_trap.sh %{cgendump} %S/Inputs/paranoid/$f.kl || exit 1; done
+# EXPECT-OUT: before
+# EXPECT-OUT: exit 101: panic: arithmetic overflow at overflow.kl:4:30
+# EXPECT-OUT: 5
+# EXPECT-OUT: exit 101: panic: arithmetic overflow at negate.kl:4:23
+# EXPECT-OUT: 30
+# EXPECT-OUT: exit 101: panic: index out of bounds at index.kl:4:39
+# EXPECT-OUT: 3
+# EXPECT-OUT: exit 101: panic: index out of bounds at slice.kl:4:52
+# EXPECT-OUT: 3
+# EXPECT-OUT: exit 101: panic: division by zero at divide.kl:4:33
+# EXPECT-OUT: -1
+# EXPECT-OUT: exit 101: panic: division overflow at divide_min.kl:4:33
+# EXPECT-OUT: 4000000000
+# EXPECT-OUT: exit 101: panic: cast loses information at cast.kl:4:26
+# EXPECT-OUT: -128
+# EXPECT-OUT: 127
+# EXPECT-OUT: exit 101: panic: cast loses information at cast_signed.kl:4:27
+# EXPECT-OUT: 127
+# EXPECT-OUT: exit 101: panic: cast loses information at cast_high.kl:4:27
+# EXPECT-OUT: 2147483648
+# EXPECT-OUT: exit 101: panic: shift amount too large at shift.kl:4:33
+# EXPECT-OUT: passed
+# EXPECT-OUT: exit 101: panic: assertion failed at assert.kl:7:5

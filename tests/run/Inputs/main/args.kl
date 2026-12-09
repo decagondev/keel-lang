@@ -1,0 +1,8 @@
+// fn main(args: &[str]) -> i32 (keel-functions(7) ENTRY POINT, KEEL-110): prints each argument
+// after the program's name, and exits with how many there were.
+use std.io
+
+fn main(args: &[str]) -> i32 {
+    for i in 1..args.len { io.println(args[i]) }
+    if args.len == 0 { 0 } else if args.len < 100 { (args.len - 1) as i32 } else { 99 }
+}

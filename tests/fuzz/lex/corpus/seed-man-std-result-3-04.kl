@@ -1,0 +1,2 @@
+pub fn is_err(&self) -> bool
+    ensures result == match *self { Ok(_) => false, Err(_) => true }

@@ -1,0 +1,4 @@
+# The example in keel-fmt(1) LAYOUT is already canonical: formatting it changes nothing.
+# RUN: %{python} %S/../../smoke/lex/manual_block.py %S/../../../manual/keel-fmt.1.md LAYOUT > %t/layout.kl
+# RUN: %{parsedump} --print %t/layout.kl > %t/printed.kl
+# RUN: diff %t/layout.kl %t/printed.kl

@@ -1,0 +1,125 @@
+// std.fs: whole files on hosted targets (std.fs(3), KEEL-110). Keel over five C functions in
+// keel's hosted runtime (rt/keel_rt.c). Each call to them is a trusted block; every loop here is
+// proven to end, and every slice and cast proven in bounds.
+use std.alloc.{Alloc, AllocError}
+use std.vec.{Vec}
+use std.str.{bytes}
+
+/// Why a file could not be read or written.
+pub enum FsError {
+    NotFound // no such file, or a directory on the way does not exist
+    Denied // the operating system refused it
+    NoMemory // the allocator could not hold the file
+    Failed // anything else: a read or write error, a zero byte in the path, a file over 2^62 bytes
+}
+
+extern "C" fn keel_fs_open(path: *u8, len: usize, write: i32) -> i64
+
+extern "C" fn keel_fs_size(fd: i64) -> i64
+
+extern "C" fn keel_fs_read(fd: i64, buf: *mut u8, n: usize) -> i64
+    ensures result <= n as i64
+
+extern "C" fn keel_fs_write(fd: i64, buf: *u8, n: usize) -> i64
+    ensures result <= n as i64
+
+extern "C" fn keel_fs_close(fd: i64) -> i32
+
+/// The runtime's error code as an FsError.
+fn error_of(code: i64) -> FsError =
+    if code == -1 { FsError.NotFound } else if code == -2 { FsError.Denied } else { FsError.Failed }
+
+/// The file at path, opened to read, or to write from empty.
+fn open(path: str, write: bool) -> Result<i64, FsError> {
+    if path.len == 0 { return Err(FsError.NotFound) }
+    let b = bytes(path)
+    var fd: i64 = 0
+    trusted {
+        fd = keel_fs_open(&b[0] as *u8, b.len, if write { 1 } else { 0 })
+    }
+    if fd < 0 { Err(error_of(fd)) } else { Ok(fd) }
+}
+
+fn close(fd: i64) -> i32 {
+    var r: i32 = 0
+    trusted {
+        r = keel_fs_close(fd)
+    }
+    r
+}
+
+/// The bytes of the file at path: as many as it had when it was opened.
+pub fn read_file<A: Alloc>(a: &mut A, path: str) -> Result<Vec<u8>, FsError> {
+    let fd = match open(path, false) {
+        Ok(f) => f
+        Err(e) => { return Err(e) }
+    }
+    var size: i64 = 0
+    trusted {
+        size = keel_fs_size(fd)
+    }
+    if size < 0 || size > 4611686018427387904 {
+        let _ = close(fd)
+        return Err(FsError.Failed)
+    }
+    let total = size as usize
+    let made: Result<Vec<u8>, AllocError> = Vec.with_capacity(a, total)
+    match made {
+        Ok(fresh) => {
+            var out: Vec<u8> = fresh
+            var chunk = [0u8; 4096]
+            var left: usize = total
+            while left > 0
+                decreases left
+            {
+                let want: usize = if left < 4096 { left } else { 4096 }
+                var got: i64 = 0
+                trusted {
+                    got = keel_fs_read(fd, &mut chunk[0] as *mut u8, want)
+                }
+                if got <= 0 || got > want as i64 { // an error, the file shrank, or a bad count
+                    let _ = close(fd)
+                    return Err(FsError.Failed)
+                }
+                let g = got as usize
+                for j in 0..g {
+                    let pushed = out.push(a, chunk[j])
+                    if !pushed.is_ok() {
+                        let _ = close(fd)
+                        return Err(FsError.NoMemory)
+                    }
+                }
+                left = left - g
+            }
+            let _ = close(fd)
+            Ok(out)
+        }
+        Err(_) => {
+            let _ = close(fd)
+            Err(FsError.NoMemory)
+        }
+    }
+}
+
+/// data as the whole of the file at path, which is created or emptied first.
+pub fn write_file(path: str, data: &[u8]) -> Result<(), FsError> {
+    let fd = match open(path, true) {
+        Ok(f) => f
+        Err(e) => { return Err(e) }
+    }
+    var off: usize = 0
+    while off < data.len
+        decreases data.len - off
+    {
+        var put: i64 = 0
+        trusted {
+            put = keel_fs_write(fd, &data[off] as *u8, data.len - off)
+        }
+        if put <= 0 || put as u64 > (data.len - off) as u64 {
+            let _ = close(fd)
+            return Err(FsError.Failed)
+        }
+        off = off + put as usize
+    }
+    if close(fd) != 0 { Err(FsError.Failed) } else { Ok({}) }
+}

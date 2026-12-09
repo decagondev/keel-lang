@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-039: --explain, --timings, --smt-out · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E04</h4><a href="../../epics/E04-verification/KEEL-030-logic-solver-agnostic-formula-ir.html">KEEL-030: logic/: solver-agnostic formula IR</a><a href="../../epics/E04-verification/KEEL-031-isolver-z3solver-and-conformance-suite.html">KEEL-031: ISolver, Z3Solver and conformance suite</a><a href="../../epics/E04-verification/KEEL-032-vc-generation-straight-line-code-requires-ensure.html">KEEL-032: VC generation: straight-line code, requires/ensures, calls</a><a href="../../epics/E04-verification/KEEL-033-safety-obligations-overflow-division-casts-shift.html">KEEL-033: Safety obligations: overflow, division, casts, shifts</a><a href="../../epics/E04-verification/KEEL-034-counterexample-mapping.html">KEEL-034: Counterexample mapping</a><a href="../../epics/E04-verification/KEEL-035-proof-engine-parallel-scheduling-timeouts-determ.html">KEEL-035: Proof engine: parallel scheduling, timeouts, determinism</a><a href="../../epics/E04-verification/KEEL-036-loops-invariants-havoc-termination.html">KEEL-036: Loops: invariants, havoc, termination</a><a href="../../epics/E04-verification/KEEL-037-arrays-slices-bounds-and-quantifiers.html">KEEL-037: Arrays, slices, bounds and quantifiers</a><a href="../../epics/E04-verification/KEEL-038-proof-cache.html">KEEL-038: Proof cache</a><a class="current" href="../../epics/E04-verification/KEEL-039-explain-timings-smt-out.html">KEEL-039: --explain, --timings, --smt-out</a><a href="../../epics/E04-verification/KEEL-040-datatype-encoding-and-invariants.html">KEEL-040: Datatype encoding and invariants</a><a href="../../epics/E04-verification/KEEL-041-spec-fn-laws-lemmas-ghost-code-opacity.html">KEEL-041: spec fn, laws, lemmas, ghost code, opacity</a><a href="../../epics/E04-verification/KEEL-042-mut-in-proofs.html">KEEL-042: &amp;mut in proofs</a><a href="../../epics/E04-verification/KEEL-043-proof-stability-and-cvc5-cross-check.html">KEEL-043: Proof stability and cvc5 cross-check</a><a href="../../epics/E04-verification/KEEL-044-soundness-corpora-and-mutation-testing.html">KEEL-044: Soundness corpora and mutation testing</a><a href="../../epics/E04-verification/KEEL-139-fast-proofs-of-large-structs.html">KEEL-139: Fast proofs of functions on large structs</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E04-verification</div><h1 id="keel-039-explain-timings-smt-out">KEEL-039: --explain, --timings, --smt-out</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E04 Verification Engine</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W2 Loops and Arrays</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S2.3 Fast, explainable proofs</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-04.4: as an AI agent, I want fast, cached, deterministic proof results in JSON, so that I can iterate in a tight loop</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-035-proof-engine-parallel-scheduling-timeouts-determ.html">KEEL-035</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>Introspection for humans and agents.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Write or update these man pages and get them reviewed <strong>before</strong> writing code (ADR-0009):</p>
+<ul>
+<li><a href="../../manual/keel-prove.1.html">keel-prove(1)</a></li>
+<li><a href="../../manual/keel-proving.7.html">keel-proving(7)</a></li>
+</ul>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] --explain fn: list obligations, status, assumptions</li>
+<li>[x] --timings: slowest 10, totals</li>
+<li>[x] --smt-out dir: standalone .smt2 per obligation</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li>Every .smt2 emitted replays with <code>z3</code> to the same verdict</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Regression tests for every diagnostic and behaviour added</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<ul>
+<li><strong>Manual first:</strong></li>
+<li>keel-prove(1) gets EXPLAIN, TIMINGS and SMT OUTPUT sections; the three options are no longer marked W2; the examples are real output</li>
+<li>keel-proving(7) TOOLS gets "Reading <code>--explain</code>"</li>
+<li><strong>--explain fn: list obligations, status, assumptions:</strong></li>
+<li>each obligation of <code>fn</code> in order: code, place, status (proven, proven (cached), failed, unknown, not supported yet, not tried), goal, and the path's assumptions</li>
+<li>printed in Keel syntax by <code>logic::to_keel</code>, with <code>a[i]</code>, <code>a.len</code> and <code>a / b</code> reconstructed</li>
+<li>an unsupported obligation says <code>why:</code>; a name that is not a function exits 2</li>
+<li>JSON with <code>--diag=json</code></li>
+<li>golden: <code>tests/regress/prove/explain.ktest</code></li>
+<li><strong>--timings: slowest 10, totals:</strong> on stderr: obligations, summed solving time and cache hits, then the 10 slowest solved. Tested for structure, with a warm run all from the cache.</li>
+<li><strong>--smt-out dir: standalone .smt2 per obligation:</strong> <code>&lt;n&gt;-&lt;function&gt;-&lt;code&gt;.smt2</code> for each obligation with a query, after keel's timeout, with comments naming it and keel's verdict.</li>
+<li><strong>Acceptance:</strong> every .smt2 emitted replays with <code>z3</code> to the same verdict. <code>tests/smt-replay/</code> checks all 381 queries of the proof corpus (SMTOUT-001).</li>
+<li><strong>Laws:</strong> SMTOUT-001 and EXPLAIN-001.</li>
+<li><strong>Mutations:</strong> X1 to X8, all caught.</li>
+</ul><p class="srcline">Source: <code>epics/E04-verification/KEEL-039-explain-timings-smt-out.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,21 @@
+use std.alloc.{AllocError, SysAlloc}
+use std.intern.{Interner}
+use std.io
+
+fn main() {
+    var a = SysAlloc.new()
+    let made: Result<Interner, AllocError> = Interner.new(&mut a)
+    match made {
+        Ok(t) => {
+            var names = t
+            let x = names.intern(&mut a, "x")
+            let _ = names.intern(&mut a, "y")
+            let again = names.intern(&mut a, "x")
+            let same = x.is_ok() && again.is_ok() && x.unwrap_or(0) == again.unwrap_or(1)
+            if same { io.println("same id") }
+            io.print_u64(names.len() as u64)
+            io.println("")
+        }
+        Err(_) => {}
+    }
+}

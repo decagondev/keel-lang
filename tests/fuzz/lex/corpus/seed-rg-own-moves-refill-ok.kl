@@ -1,0 +1,52 @@
+// The refill rule (keel-ownership(7) MOVES, KEEL-091), what it accepts: a value moved out of `*r`
+// and put back by the same statement (`*r = wrap(*r)`) or the next one, of a struct field behind a
+// reference, and of an array element; the moved value then used freely, and the place read again once it is back. std.mem(3)'s swap and
+// replace are written this way. drops.kl's run tests check each value is dropped exactly once.
+// RUN: %{keel} check %s
+// EXPECT-EXIT: 0
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+struct Pair {
+    a: N,
+    b: N,
+}
+
+fn keep(n: N) {}
+
+fn wrap(n: N) -> N = n
+
+fn same_statement(r: &mut N) {
+    *r = wrap(*r)
+}
+
+fn next_statement(r: &mut N, v: N) -> u8 {
+    let t = *r
+    *r = v
+    keep(t)
+    (*r).id
+}
+
+fn field(p: &mut Pair, v: N) -> N {
+    let t = p.a
+    p.a = v
+    t
+}
+
+fn element(a: &mut [N; 2], v: N) -> u8 {
+    let t = a[1]
+    a[1] = v
+    keep(t)
+    a[1].id
+}
+
+fn exchange(x: &mut N, y: &mut N) {
+    let t = *x
+    *x = *y
+    *y = t
+}

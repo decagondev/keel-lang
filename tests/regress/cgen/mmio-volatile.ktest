@@ -1,0 +1,10 @@
+# std.mmio(3) (KEEL-085): each register access is one volatile access of its width, which the C
+# compiler keeps as written. At -O2, where plain C would merge them, two reads of one register are
+# still two loads from its address and two writes still two stores, with gcc and with clang; in the
+# C, a Reg is a struct of one volatile T.
+# RUN: for cc in gcc clang; do CC=$cc %{keel} build -q --release %S/Inputs/mmio-volatile.kl --target freestanding-x86_64 -o v.o || exit 1; for f in reads writes; do echo "$cc $f: $(objdump -d --no-show-raw-insn v.o | awk -v f="<$f>:" '$2 == f { on = 1; next } /^$/ { on = 0 } on' | grep -c 0x1000)"; done; done; %{keel} build -q --emit c %S/Inputs/mmio-volatile.kl --target freestanding-x86_64 && grep -c '^    volatile uint32_t v;$' .keel/build/c/mmio-volatile.c
+# EXPECT-OUT: gcc reads: 2
+# EXPECT-OUT: gcc writes: 2
+# EXPECT-OUT: clang reads: 2
+# EXPECT-OUT: clang writes: 2
+# EXPECT-OUT: 1

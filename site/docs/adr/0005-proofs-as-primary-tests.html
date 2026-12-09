@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADR-0005: Proofs as the primary test; smoke and regression tests forever · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="active" href="../../docs/README.html">Design</a><a class="" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Design</h4><a href="../../docs/00-problem-statement.html">Problem Statement</a><a href="../../docs/01-principles.html">Design Principles</a><a href="../../docs/03-prd.html">Product Requirements Document</a><a href="../../docs/04-testing-strategy.html">Testing Strategy</a><a href="../../docs/05-living-documents.html">Living Documents</a><a href="../../docs/06-engineering-standards.html">Engineering Standards</a><a href="../../docs/README.html">Design Documents</a></div><div class="group"><h4>Architecture</h4><a href="../../docs/architecture/00-overview.html">Architecture Overview</a><a href="../../docs/architecture/01-support-and-diagnostics.html">Support and Diagnostics</a><a href="../../docs/architecture/02-lexer.html">Lexer</a><a href="../../docs/architecture/03-parser-and-ast.html">Parser and AST</a><a href="../../docs/architecture/04-resolver.html">Name Resolution</a><a href="../../docs/architecture/05-type-checker.html">Type Checker and HIR</a><a href="../../docs/architecture/06-ownership.html">Ownership</a><a href="../../docs/architecture/07-verification.html">Verification Conditions</a><a href="../../docs/architecture/08-proof-engine.html">Proof Engine and Solvers</a><a href="../../docs/architecture/09-codegen.html">Erasure and Code Generation</a><a href="../../docs/architecture/10-driver.html">Driver, CLI and Projects</a><a href="../../docs/architecture/11-runtime-and-std.html">Runtime and Standard Library</a><a href="../../docs/architecture/12-tooling.html">Tooling</a><a href="../../docs/architecture/13-bootstrap.html">Bootstrap and Self-Hosting</a><a href="../../docs/architecture/14-systems-layer.html">Systems Layer</a></div><div class="group"><h4>Decisions</h4><a href="../../docs/adr/README.html">Architecture Decision Records</a><a href="../../docs/adr/0000-template.html">ADR Template</a><a href="../../docs/adr/0001-cpp20-stage0.html">ADR-0001: C++20 for the stage-0 compiler</a><a href="../../docs/adr/0002-z3-behind-isolver.html">ADR-0002: Z3 first, behind an ISolver interface</a><a href="../../docs/adr/0003-emit-c11-first.html">ADR-0003: Emit C11 as the first backend</a><a href="../../docs/adr/0004-second-class-references.html">ADR-0004: Ownership with second-class references</a><a class="current" href="../../docs/adr/0005-proofs-as-primary-tests.html">ADR-0005: Proofs as the primary test; smoke and regression tests forever</a><a href="../../docs/adr/0006-int-encoding.html">ADR-0006: Integers encoded as SMT Int; bit-vectors opt-in</a><a href="../../docs/adr/0007-braces-and-newlines.html">ADR-0007: Braces for blocks, newlines end statements</a><a href="../../docs/adr/0008-unknown-is-failure.html">ADR-0008: Solver unknown is a failure; no unproven builds</a><a href="../../docs/adr/0009-manual-first.html">ADR-0009: Manual-first development</a><a href="../../docs/adr/0010-no-exceptions-no-rtti.html">ADR-0010: No exceptions or RTTI in the compiler core</a><a href="../../docs/adr/0011-math-arithmetic-in-specs.html">ADR-0011: Arithmetic in specs is mathematical</a><a href="../../docs/adr/0012-z3-version-policy.html">ADR-0012: Z3 version policy: minimum 4.13, CI pinned to 4.13.x</a><a href="../../docs/adr/0013-ci-design.html">ADR-0013: CI design: one lane script, one required check</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / docs/adr</div><h1 id="adr-0005-proofs-as-the-primary-test-smoke-and-regression-tests-forever">ADR-0005: Proofs as the primary test; smoke and regression tests forever</h1>
+<p><strong>Status:</strong> Accepted · <strong>Date:</strong> 2026-11-17</p>
+<h2 id="context">Context</h2>
+<p>The owner wants regression and smoke tests from day one, but rules and proofs as the main testing construct as soon as possible.</p>
+<h2 id="decision">Decision</h2>
+<p>We will write every behavioural rule as a <strong>law</strong> from wave 0. It is enforced by the strongest tool available in each wave: RapidCheck property, then CBMC (for <code>rt/</code>), then Keel proof. Example-based unit tests are pruned once a law proves the same behaviour. <strong>Smoke and regression tests are never deleted.</strong></p>
+<h2 id="consequences">Consequences</h2>
+<ul>
+<li>Good: the test suite converges on a small set of laws plus guardrails.</li>
+<li>Good: every fixed bug leaves a regression test, and ideally a law that would have caught it (recorded in BUGS_AND_MITIGATIONS).</li>
+<li>Cost: discipline to keep <code>living/ASSURANCE_LEDGER.md</code> current.</li>
+</ul><p class="srcline">Source: <code>docs/adr/0005-proofs-as-primary-tests.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#context">Context</a></li><li class="l2"><a href="#decision">Decision</a></li><li class="l2"><a href="#consequences">Consequences</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,6 @@
+# Golden: counterexamples with arrays and slices (KEEL-037), shown as Keel array literals of their
+# length and first elements. Values come from Z3's model, so this pins the pinned Z3's choice.
+# READ it after --update: every listed state must really break the obligation.
+# RUN: %{keel} -C %S prove --no-cache Inputs/array-counterexample.kl
+# EXPECT-EXIT: 1
+# EXPECT-OUT-FILE: golden/array-counterexample.txt

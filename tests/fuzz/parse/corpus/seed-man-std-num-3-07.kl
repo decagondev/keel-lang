@@ -1,0 +1,2 @@
+pub fn is_pow2(x: u64) -> bool
+    ensures result == power_of_two(x)

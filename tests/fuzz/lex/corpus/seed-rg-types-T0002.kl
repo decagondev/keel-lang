@@ -1,0 +1,8 @@
+// T0002: a call passes the wrong number of arguments.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0002 @ 7:17
+// EXPECT-CODE: T0002 @ 8:17
+fn add(a: u32, b: u32) -> u32 = a +% b
+fn f() -> u32 = add(1) + 0
+fn g() -> u32 = add(1, 2, 3)

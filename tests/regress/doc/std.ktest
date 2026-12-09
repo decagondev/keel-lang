@@ -1,0 +1,26 @@
+# keel-doc(1) --std (KEEL-101): one page per std module, as the site publishes at api/std/; the
+# compiler-written mark on std.vec's bodyless trusted functions and std.mmio's trusted struct (which has no fields),
+# as keel-audit(1) marks them.
+# RUN: %{keel} doc --std -o out && ls out && grep -c 'compiler-written' out/std.vec.html && python3 %S/outline.py out/std.mmio.html | grep -A3 '^### Reg$'
+# EXPECT-OUT: index.html
+# EXPECT-OUT: std.alloc.html
+# EXPECT-OUT: std.box.html
+# EXPECT-OUT: std.core.html
+# EXPECT-OUT: std.fs.html
+# EXPECT-OUT: std.intern.html
+# EXPECT-OUT: std.map.html
+# EXPECT-OUT: std.mem.html
+# EXPECT-OUT: std.mmio.html
+# EXPECT-OUT: std.num.html
+# EXPECT-OUT: std.option.html
+# EXPECT-OUT: std.result.html
+# EXPECT-OUT: std.slice.html
+# EXPECT-OUT: std.spec.html
+# EXPECT-OUT: std.str.html
+# EXPECT-OUT: std.vec.html
+# EXPECT-OUT: style.css
+# EXPECT-OUT: 11
+# EXPECT-OUT: ### Reg
+# EXPECT-OUT:     pub trusted struct Reg<T> {}
+# EXPECT-OUT: {trusted} {compiler-written} @std/mmio.kl:7
+# EXPECT-OUT: One device register of T's width: u8, u16, u32 or u64.

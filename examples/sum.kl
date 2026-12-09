@@ -1,0 +1,19 @@
+// examples/sum.kl: a loop proven equal to Gauss's formula.
+use std.io
+
+/// Returns 0 + 1 + ... + n.
+fn sum_to(n: u32) -> u64
+    ensures result == n * (n + 1) / 2
+{
+    var total: u64 = 0
+    for i in 0..=n
+        invariant total == i * (i - 1) / 2
+    {
+        total += i as u64
+    }
+    total
+}
+
+fn main() {
+    io.println_u64(sum_to(10)) // 55
+}

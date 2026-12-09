@@ -1,0 +1,94 @@
+// run: std.fs (KEEL-110, std.fs(3)) on every compiler, level and sanitizer: a file of 10 000 bytes
+// written and read back in chunks, every byte compared; the same file written again, shorter, so
+// it is emptied first; an empty file; a missing file; and a directory, which has no size to read.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: wrote 10000, read 10000, same 10000
+// EXPECT-OUT: shrunk to 3
+// EXPECT-OUT: empty 0
+// EXPECT-OUT: missing: not found
+// EXPECT-OUT: directory: failed
+use std.io
+use std.fs.{read_file, write_file, FsError}
+use std.alloc.{AllocError, SysAlloc}
+use std.vec.{Vec}
+
+fn say(e: FsError) = match e {
+    FsError.NotFound => io.println("not found")
+    FsError.Denied => io.println("denied")
+    FsError.NoMemory => io.println("no memory")
+    FsError.Failed => io.println("failed")
+}
+
+fn big(heap: &mut SysAlloc) {
+    let made: Result<Vec<u8>, AllocError> = Vec.with_capacity(heap, 10000)
+    match made {
+        Ok(fresh) => {
+            var data: Vec<u8> = fresh
+            for i in 0..10000 { let _ = data.push(heap, (i % 251) as u8) }
+            match write_file("fs-test.bin", data.as_slice()) {
+                Ok(_) => {}
+                Err(e) => {
+                    say(e)
+                    return
+                }
+            }
+            let back: Result<Vec<u8>, FsError> = read_file(heap, "fs-test.bin")
+            match back {
+                Ok(v) => {
+                    var same: u64 = 0
+                    let n = if v.len() < data.len() { v.len() } else { data.len() }
+                    for i in 0..n
+                        invariant same <= i as u64
+                    {
+                        if *v.get(i) == *data.get(i) { same = same + 1 }
+                    }
+                    io.print("wrote ")
+                    io.print_u64(data.len() as u64)
+                    io.print(", read ")
+                    io.print_u64(v.len() as u64)
+                    io.print(", same ")
+                    io.println_u64(same)
+                }
+                Err(e) => say(e)
+            }
+        }
+        Err(_) => io.println("no memory")
+    }
+}
+
+fn main() {
+    var heap = SysAlloc.new()
+    big(&mut heap)
+    let three: [u8; 3] = [1, 2, 3]
+    let _ = write_file("fs-test.bin", &three)
+    let shorter: Result<Vec<u8>, FsError> = read_file(&mut heap, "fs-test.bin")
+    match shorter {
+        Ok(v) => {
+            io.print("shrunk to ")
+            io.println_u64(v.len() as u64)
+        }
+        Err(e) => say(e)
+    }
+    let none: [u8; 0] = []
+    let _ = write_file("fs-empty.bin", &none)
+    let empty: Result<Vec<u8>, FsError> = read_file(&mut heap, "fs-empty.bin")
+    match empty {
+        Ok(v) => {
+            io.print("empty ")
+            io.println_u64(v.len() as u64)
+        }
+        Err(e) => say(e)
+    }
+    let missing: Result<Vec<u8>, FsError> = read_file(&mut heap, "no-such-dir/no-such-file")
+    io.print("missing: ")
+    match missing {
+        Ok(_) => io.println("read")
+        Err(e) => say(e)
+    }
+    let dir: Result<Vec<u8>, FsError> = read_file(&mut heap, ".")
+    io.print("directory: ")
+    match dir {
+        Ok(_) => io.println("read")
+        Err(e) => say(e)
+    }
+}

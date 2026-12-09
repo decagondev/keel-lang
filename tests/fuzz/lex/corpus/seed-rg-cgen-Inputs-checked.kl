@@ -1,0 +1,8 @@
+// The input of tests/regress/cgen/checked.ktest (KEEL-059).
+fn pick(a: [u32; 4], i: usize, d: u32) -> u32
+    requires i < 4 && d != 0 && a[i] <= 1000
+{
+    assert i < a.len
+    let x = a[i] + 1
+    x / d
+}

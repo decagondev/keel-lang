@@ -1,0 +1,48 @@
+// must_fail: laws that do not hold, or that the prover must not see through (KEEL-041). Each is
+// V0013 at its rule; an unsound shortcut (unlimited unfolding, exec bodies visible, a missing
+// variant) would prove one of them.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0013 @ 19:24
+// EXPECT-CODE: V0013 @ 20:24
+// EXPECT-CODE: V0013 @ 28:25
+// EXPECT-CODE: V0013 @ 31:26
+// EXPECT-CODE: V0013 @ 39:25
+// EXPECT-CODE: V0013 @ 40:24
+// EXPECT-CODE: V0013 @ 42:20
+// EXPECT-CODE: V0002 @ 47:13
+// EXPECT-CODE: V0003 @ 48:3
+spec fn tri(n: nat) -> nat
+    decreases n
+= if n == 0 { 0 } else { n + tri(n - 1) }
+
+law tri_3_at_fuel_1(): tri(3) == 6                     // true, but needs four levels
+law tri_3_at_fuel_2(): tri(3) == 6                     // still too few
+by {
+    reveal tri with fuel 2
+}
+
+fn block_body(x: u32) -> u32 {                         // a block body: not transparent
+    x
+}
+law sees_block(x: u32): block_body(x) == x
+
+fn changes(p: &mut u32) -> u32 = 1                     // a `&mut` parameter: not pure
+law sees_impure(x: u32): { var y = x; changes(&mut y) == 1 }
+
+enum Light { Red, Amber, Green }
+fn next(l: Light) -> Light = match l {
+    Red => Green
+    Green => Amber
+    Amber => Red
+}
+law no_amber(l: Light): next(l) != Amber               // next(Green) is Amber
+law all_red(l: Light): exists (k: Light): next(k) == Red && k != Amber
+
+law signed(x: i8): x >= 0                              // -128 is an i8
+
+// Exec code sees only a contract, even of a transparent fn: modular verification.
+fn one() -> u32 = 1
+fn two() -> u32
+    ensures result == 2                                // V0002: one()'s contract says nothing
+= one() + 1

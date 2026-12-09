@@ -1,0 +1,151 @@
+// O0003 (KEEL-072): a use of a place, other than through the reference, while a `&mut` loan of
+// an overlapping place is still in use. One trap per function.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0003 @ 32:13
+// EXPECT-CODE: O0003 @ 39:5
+// EXPECT-CODE: O0003 @ 46:5
+// EXPECT-CODE: O0003 @ 53:10
+// EXPECT-CODE: O0003 @ 60:8
+// EXPECT-CODE: O0003 @ 68:13
+// EXPECT-CODE: O0003 @ 75:13
+// EXPECT-CODE: O0003 @ 82:16
+// EXPECT-CODE: O0003 @ 89:13
+// EXPECT-CODE: O0003 @ 96:13
+// EXPECT-CODE: O0003 @ 104:5
+// EXPECT-CODE: O0003 @ 110:13
+// EXPECT-CODE: O0003 @ 118:9
+// EXPECT-CODE: O0003 @ 127:13
+// EXPECT-CODE: O0003 @ 135:17
+// EXPECT-CODE: O0003 @ 142:5
+// EXPECT-CODE: O0003 @ 149:5
+struct P {
+    a: u32
+    b: u32
+}
+
+fn take(x: u32) {}
+
+fn read_while_mut() {
+    var n: u32 = 1
+    let r = &mut n
+    let k = n
+    *r = 2
+}
+
+fn write_while_mut() {
+    var n: u32 = 1
+    let r = &mut n
+    n = 3
+    *r = 2
+}
+
+fn op_assign_while_mut() {
+    var n: u32 = 1
+    let r = &mut n
+    n += 1
+    *r += 1
+}
+
+fn argument_while_mut() {
+    var n: u32 = 1
+    let r = &mut n
+    take(n)
+    *r = 2
+}
+
+fn condition_while_mut() {
+    var b = true
+    let r = &mut b
+    if b {
+        *r = false
+    }
+}
+
+fn field_of_borrowed_whole() {
+    var p = P { a: 1, b: 2 }
+    let r = &mut p
+    let k = p.b
+    r.a = 3
+}
+
+fn whole_of_borrowed_field() {
+    var p = P { a: 1, b: 2 }
+    let r = &mut p.a
+    let q = p
+    *r = 3
+}
+
+fn compare_while_mut() {
+    var n: u32 = 1
+    let r = &mut n
+    let same = n == 1
+    *r = 2
+}
+
+fn returned_while_mut() -> u32 {
+    var n: u32 = 1
+    let r = &mut n
+    let k = n + 1
+    *r = 4
+    k
+}
+
+fn through_a_parameter(p: &mut P) {
+    let r = &mut p.a
+    let k = p.a
+    *r = 2
+}
+
+fn after_a_reborrow() {
+    var n: u32 = 1
+    let r = &mut n
+    let s = &mut *r
+    *r = 2
+    *s = 3
+}
+
+fn index_while_mut(a: &mut [u32; 4]) {
+    let r = &mut a[1]
+    let k = a[2]
+    *r = 1
+}
+
+fn match_while_mut() {
+    var o: Option<u32> = Some(1)
+    let r = &mut o
+    let k = match o {
+        Some(x) => x,
+        None => 0,
+    }
+    *r = None
+}
+
+fn len_while_mut() {
+    var a: [u32; 3] = [1, 2, 3]
+    let r = &mut a
+    let k = a.len
+    r[0] = 0
+}
+
+fn put(a: &mut [u32; 3], n: usize) {}
+
+fn argument_order() {
+    var a: [u32; 3] = [1, 2, 3]
+    put(&mut a, a.len) // a is lent before a.len is read
+}
+
+fn reborrow_outlives_the_outer_use() {
+    var n: u32 = 1
+    let r = &mut n
+    let s = &mut *r
+    n = 2 // s still uses the loan it was taken through
+    *s = 3
+}
+
+fn index_while_mut_index(a: &mut [u32; 4]) {
+    var i: usize = 1
+    let r = &mut i
+    a[i] = 1
+    *r = 2
+}

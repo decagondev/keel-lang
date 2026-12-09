@@ -1,0 +1,69 @@
+// run: trusted code (KEEL-080, keel-trusted(7)) on every compiler and level, and under ASan and
+// UBSan: a trusted fn whose contract a caller's index relies on; a trusted block that reads
+// through a pointer and says what it learned with `assume`; a slice made from a pointer and
+// summed; and writes through `*mut` pointers moved along with `.add`, seen in the array after.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 4
+// EXPECT-OUT: 65
+// EXPECT-OUT: 14
+// EXPECT-OUT: 5
+use std.io
+
+trusted fn clamp_index(i: usize, n: usize) -> usize
+    requires n > 0
+    ensures result < n
+{
+    if i < n { i } else { n - 1 }
+}
+
+fn first_byte(p: *u8, n: usize) -> u8
+    requires n > 0
+    ensures result < 128
+{
+    var b: u8 = 0
+    trusted {
+        b = *p
+        assume b < 128
+    }
+    b
+}
+
+trusted fn sum_raw(p: *u32, n: usize) -> u64 {
+    let s = slice_from_raw(p, n)
+    var t: u64 = 0
+    var i: usize = 0
+    while i < s.len {
+        t = t + s[i] as u64
+        i += 1
+    }
+    t
+}
+
+trusted fn bump_all(p: *mut u32, n: usize) {
+    var i: usize = 0
+    while i < n {
+        let q = p.add(i)
+        *q = *q + 1
+        i += 1
+    }
+}
+
+trusted fn addr(b: &[u8; 2]) -> *u8 = &b[0] as *u8
+
+trusted fn addr_mut(a: &mut [u32; 4]) -> *mut u32 = &mut a[0] as *mut u32
+
+trusted fn shared(q: *mut u32) -> *u32 = q as *u32
+
+fn main() {
+    var a = [1u32, 2, 3, 4]
+    let k = clamp_index(10, 4)
+    io.println_u64(a[k] as u64)
+    var bytes = [65u8, 66]
+    let p = addr(&bytes)
+    io.println_u64(first_byte(p, 2) as u64)
+    let q = addr_mut(&mut a)
+    let r = shared(q)
+    bump_all(q, 4)
+    io.println_u64(sum_raw(r, 4))
+    io.println_u64(a[3] as u64)
+}

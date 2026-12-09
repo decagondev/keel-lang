@@ -1,0 +1,5 @@
+# Traits across modules (KEEL-028): a trait and an impl of it in one module, a second impl in the
+# module of its type, and generic code in a third using both; each impl's law is proven.
+# RUN: mkdir -p %t && cp -r %S/Inputs/traits %t/ && cd %t/traits && %{keel} run 2>&1
+# EXPECT-OUT: 3
+# EXPECT-OUT: 4

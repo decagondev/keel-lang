@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-syntax(7) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a class="current" href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-SYNTAX(7)</span><span>Keel Manual</span><span>KEEL-SYNTAX(7)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-syntax7">keel-syntax(7)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-syntax: the grammar of Keel</p>
+<p><strong>Available:</strong> grows from W1 to W5. Each production is marked with the wave that implements it.</p>
+<h2 id="notation">NOTATION</h2>
+<p><code>{ x }</code> means zero or more, <code>[ x ]</code> means optional, <code>|</code> means alternatives, and quoted text is literal. <code>NL</code> is a statement-ending newline (see <a href="keel-lexical.7.html">keel-lexical(7)</a>). <code>SEP</code> is a <code>,</code> or a newline inside a declaration list.</p>
+<h2 id="items">ITEMS</h2>
+<pre><code class="language-ebnf">file        = { item } ;
+item        = { attr } [ &quot;pub&quot; ] item_body ;
+item_body   = fn | struct | enum | alias | trait | impl | law
+            | const | use | extern | test ;
+
+attr        = &quot;@&quot; ident [ &quot;(&quot; [ attr_arg { &quot;,&quot; attr_arg } ] &quot;)&quot; ] ;       (* W5 *)
+attr_arg    = literal | ident | expr ;
+
+use         = &quot;use&quot; path [ &quot;.&quot; &quot;{&quot; ident { &quot;,&quot; ident } &quot;}&quot; ] ;     (* W1; braced list W3 *)
+path        = ident { &quot;.&quot; ident } ;
+
+fn          = [ &quot;spec&quot; | &quot;trusted&quot; ] ( &quot;fn&quot; | &quot;lemma&quot; ) ident [ generics ]  (* modes W3 *)
+              &quot;(&quot; [ param { &quot;,&quot; param } ] &quot;)&quot; [ &quot;-&gt;&quot; type ]
+              { contract } ( block | &quot;=&quot; expr ) ;                         (* W1 *)
+param       = ident &quot;:&quot; type                                              (* W1 *)
+            | [ &quot;&amp;&quot; [ &quot;mut&quot; ] ] &quot;self&quot; ;                                  (* W3 *)
+contract    = &quot;requires&quot; expr | &quot;ensures&quot; expr | &quot;decreases&quot; expr         (* W1 *)
+            | &quot;effects&quot; &quot;(&quot; effect { &quot;,&quot; effect } &quot;)&quot; ;                   (* W8 *)
+generics    = &quot;&lt;&quot; gparam { &quot;,&quot; gparam } &quot;&gt;&quot; ;                             (* W4 *)
+gparam      = ident [ &quot;:&quot; path { &quot;+&quot; path } ] | &quot;const&quot; ident &quot;:&quot; type ;  (* const: W5 *)
+
+struct      = &quot;struct&quot; ident [ generics ] &quot;{&quot; [ field { SEP field } ] &quot;}&quot;
+              [ &quot;invariant&quot; expr ] ;                                      (* W3 *)
+field       = [ &quot;pub&quot; ] ident &quot;:&quot; type ;
+enum        = &quot;enum&quot; ident [ generics ] &quot;{&quot; variant { SEP variant } &quot;}&quot; ;  (* W3 *)
+variant     = ident [ &quot;(&quot; type { &quot;,&quot; type } &quot;)&quot; ] ;
+alias       = &quot;type&quot; ident [ generics ] &quot;=&quot; type [ &quot;where&quot; expr ] ;       (* W3 *)
+
+trait       = &quot;trait&quot; ident [ generics ] &quot;{&quot; { fn_sig | law } &quot;}&quot; ;       (* W4; generics later *)
+fn_sig      = &quot;fn&quot; ident [ generics ] &quot;(&quot; [ param { &quot;,&quot; param } ] &quot;)&quot;
+              [ &quot;-&gt;&quot; type ] { contract } ;
+impl        = &quot;impl&quot; [ generics ] [ path &quot;for&quot; ] type &quot;{&quot; { item } &quot;}&quot; ;   (* W3 *)
+
+law         = &quot;law&quot; ident &quot;(&quot; [ param { &quot;,&quot; param } ] &quot;)&quot; &quot;:&quot; expr
+              [ &quot;by&quot; block ] ;                                            (* W3 *)
+const       = &quot;const&quot; ident &quot;:&quot; type &quot;=&quot; expr ;                           (* W2 *)
+            | &quot;const&quot; &quot;_&quot; [ &quot;:&quot; type ] &quot;=&quot; &quot;assert&quot; &quot;(&quot; expr &quot;)&quot; ;     (* W5: keel-layout(7) *)
+extern      = &quot;extern&quot; string fn_sig ;                                    (* W5 *)
+test        = &quot;test&quot; string block ;                                       (* W3 *)
+</code></pre>
+<p>An impl's items are indented. An item that starts in the first column is a top-level item, so it ends the impl. This is what keel-fmt(1) writes, and it means a lost <code>}</code> costs one message instead of swallowing every item after it:</p>
+<pre><code class="language-text">error[P0002]: expected `}` to close the impl, found `fn`
+help: indent the impl's items, or close the impl with `}` before this item
+</code></pre>
+<h2 id="types">TYPES</h2>
+<pre><code class="language-ebnf">type        = path [ &quot;&lt;&quot; garg { &quot;,&quot; garg } &quot;&gt;&quot; ]       (* u32: W1; Option&lt;u32&gt;: W3 *)
+            | &quot;&amp;&quot; [ &quot;mut&quot; ] type                       (* references: W2 *)
+            | &quot;[&quot; type &quot;;&quot; expr &quot;]&quot;                    (* array: W2 *)
+            | &quot;[&quot; type &quot;]&quot;                             (* slice, behind &amp;: W2 *)
+            | &quot;*&quot; [ &quot;mut&quot; ] type                       (* raw pointer, trusted: W5 *)
+            | &quot;never&quot; | &quot;(&quot; &quot;)&quot; ;                      (* W1 *)
+garg        = type | int ;                             (* const argument Buf&lt;64&gt;: W5 *)
+</code></pre>
+<p><code>Self</code> is a type in a <code>trait</code> (the type that implements it) and in an <code>impl</code> (the impl's type), from W4 (keel-generics(7) TRAITS).</p>
+<p><strong>Closing type arguments.</strong> The <code>&gt;</code> that closes type arguments may be the first character of a longer token, which is then read as that <code>&gt;</code> followed by the rest of it (W4):</p>
+<table>
+<thead>
+<tr>
+<th>Written</th>
+<th>Read as</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&gt;&gt;</code></td>
+<td><code>&gt;</code> <code>&gt;</code>, closing two levels</td>
+<td><code>Option&lt;Option&lt;u8&gt;&gt;</code></td>
+</tr>
+<tr>
+<td><code>&gt;=</code></td>
+<td><code>&gt;</code> <code>=</code>, closing a level before a body or a value</td>
+<td><code>fn f() -&gt; Option&lt;u32&gt;= None</code></td>
+</tr>
+<tr>
+<td><code>&gt;&gt;=</code></td>
+<td><code>&gt;</code> <code>&gt;=</code>, then as above</td>
+<td><code>let x: Option&lt;Option&lt;u8&gt;&gt;= None</code></td>
+</tr>
+</tbody>
+</table>
+<p>Only where type arguments are open: everywhere else <code>&gt;&gt;</code>, <code>&gt;=</code> and <code>&gt;&gt;=</code> are the shift, the comparison and the compound assignment. <code>keel fmt</code> writes the space (<code>Option&lt;u32&gt; = None</code>).</p>
+<h2 id="statements">STATEMENTS</h2>
+<pre><code class="language-ebnf">block       = &quot;{&quot; { stmt NL } [ expr ] &quot;}&quot; ;
+stmt        = &quot;let&quot; pattern [ &quot;:&quot; type ] &quot;=&quot; expr        (* W1: pattern is ident or _ *)
+            | &quot;var&quot; ident [ &quot;:&quot; type ] &quot;=&quot; expr                           (* W1 *)
+            | &quot;ghost&quot; &quot;let&quot; ident [ &quot;:&quot; type ] &quot;=&quot; expr                   (* W3 *)
+            | place assign_op expr                                        (* W1 *)
+            | &quot;while&quot; expr { loop_clause } block                          (* W2 *)
+            | &quot;for&quot; ident &quot;in&quot; expr { loop_clause } block                 (* W2 *)
+            | &quot;loop&quot; block                                                (* W5 *)
+            | &quot;return&quot; [ expr ]                                            (* W1 *)
+            | &quot;break&quot; | &quot;continue&quot;                                        (* W2 *)
+            | &quot;assert&quot; expr                                               (* W1 *)
+            | &quot;assume&quot; expr                            (* W5: trusted code only, keel-trusted(7) *)
+            | &quot;reveal&quot; path [ &quot;with&quot; &quot;fuel&quot; int ]                         (* W3 *)
+            | &quot;trusted&quot; block                          (* W5: not verified, keel-trusted(7) *)
+            | expr ;                                                      (* W1 *)
+loop_clause = &quot;invariant&quot; expr | &quot;decreases&quot; expr ;
+assign_op   = &quot;=&quot; | &quot;+=&quot; | &quot;-=&quot; | &quot;*=&quot; | &quot;/=&quot; | &quot;%=&quot; | &quot;&amp;=&quot; | &quot;|=&quot; | &quot;^=&quot; | &quot;&lt;&lt;=&quot; | &quot;&gt;&gt;=&quot; ;
+place       = ident { &quot;.&quot; ident | &quot;[&quot; expr &quot;]&quot; } | &quot;*&quot; place ;
+</code></pre>
+<h2 id="expressions">EXPRESSIONS</h2>
+<pre><code class="language-ebnf">expr        = binary ;            (* precedence table below *)
+primary     = literal | path | &quot;result&quot; | &quot;(&quot; expr &quot;)&quot;                     (* W1 *)
+            | &quot;if&quot; expr block [ &quot;else&quot; ( &quot;if&quot; ... | block ) ] | block      (* W1 *)
+            | &quot;self&quot;                                                      (* W3 *)
+            | &quot;[&quot; [ expr { &quot;,&quot; expr } ] &quot;]&quot; | &quot;[&quot; expr &quot;;&quot; expr &quot;]&quot;     (* W2 *)
+            | path &quot;{&quot; [ ident &quot;:&quot; expr { SEP ident &quot;:&quot; expr } ] &quot;}&quot;     (* struct literal: W3 *)
+            | &quot;match&quot; expr &quot;{&quot; arm { SEP arm } &quot;}&quot;                         (* W3 *)
+                        | &quot;old&quot; &quot;(&quot; expr &quot;)&quot;                                          (* W2 *)
+            | quant                                                       (* W2 *)
+            | &quot;asm&quot; &quot;(&quot; string { &quot;,&quot; asm_operand } &quot;)&quot; ;                  (* W5, trusted *)
+asm_operand = ( &quot;in&quot; | &quot;out&quot; | &quot;inout&quot; ) &quot;(&quot; ( &quot;reg&quot; | string ) &quot;)&quot; expr
+            | &quot;clobber&quot; &quot;(&quot; string &quot;)&quot; ;                    (* keel-trusted(7) INLINE ASSEMBLY *)
+arm         = pattern [ &quot;if&quot; expr ] &quot;=&gt;&quot; expr ;
+quant       = ( &quot;forall&quot; | &quot;exists&quot; ) binder [ &quot;@trigger&quot; &quot;(&quot; expr &quot;)&quot; ] &quot;:&quot; expr ;
+                                          (* the body extends as far as it can *)
+binder      = ident &quot;in&quot; expr                                  (* forall i in 0..n *)
+            | &quot;(&quot; ident &quot;:&quot; type { &quot;,&quot; ident &quot;:&quot; type } &quot;)&quot; ;  (* forall (x: int, y: int) *)
+postfix     = primary { &quot;.&quot; ident | &quot;(&quot; [ expr { &quot;,&quot; expr } ] &quot;)&quot;         (* W1 *)
+                      | &quot;[&quot; expr &quot;]&quot; | &quot;?&quot;                                 (* W1; ? W4 *)
+                      | &quot;::&quot; &quot;&lt;&quot; garg { &quot;,&quot; garg } &quot;&gt;&quot; } ;  (* type arguments, before &quot;(&quot;: W4 *)
+prefix      = { &quot;-&quot; | &quot;!&quot; | &quot;*&quot; | &quot;&amp;&quot; [ &quot;mut&quot; ] } postfix ;               (* W1 *)
+cast        = prefix { &quot;as&quot; path } ;          (* W1: a cast's type is a plain path *)
+binary      = cast { binop cast } ;                   (* W1: precedence table below *)
+
+pattern     = &quot;_&quot; | literal | ident | path [ &quot;(&quot; pattern { &quot;,&quot; pattern } &quot;)&quot; ]   (* W3 *)
+            | path &quot;{&quot; ident [ &quot;:&quot; pattern ] { &quot;,&quot; ... } &quot;}&quot; | literal &quot;..&quot; literal ;
+</code></pre>
+<p>A struct literal is not allowed directly as an <code>if</code>/<code>while</code>/<code>match</code> condition or a <code>for</code> range (P0003). Wrap it in parentheses. Type arguments are written in types (<code>Option&lt;u32&gt;</code>, <code>Pair&lt;u8, bool&gt;</code>) and, when a call's cannot be inferred, after <code>::</code> before its arguments: <code>empty::&lt;u32&gt;()</code>, <code>x.into::&lt;u64&gt;()</code> (keel-generics(7) TYPE ARGUMENTS).</p>
+<p>An <code>if</code>, a block, or a call is an expression, so it may appear anywhere a value is needed. The value of a block is its last expression; a block ending in a statement has type <code>()</code>. <code>if</code> without <code>else</code> has type <code>()</code>.</p>
+<p><code>a = b</code> is a statement, never an expression, so <code>if a = b</code> is a syntax error and not a silent assignment.</p>
+<h2 id="precedence">PRECEDENCE</h2>
+<p>Lowest to highest:</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Operators</th>
+<th>Associativity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>&lt;==&gt;</code></td>
+<td>none (spec only)</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>==&gt;</code></td>
+<td>right (spec only)</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>\|\|</code></td>
+<td>left</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>&amp;&amp;</code></td>
+<td>left</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>== != &lt; &lt;= &gt; &gt;=</code></td>
+<td><strong>chained</strong>: <code>a &lt; b &lt;= c</code> is <code>a &lt; b &amp;&amp; b &lt;= c</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>\|</code></td>
+<td>left</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>^</code></td>
+<td>left</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>&amp;</code></td>
+<td>left</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>&lt;&lt; &gt;&gt;</code></td>
+<td>left</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>.. ..=</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>+ - +% -%</code></td>
+<td>left</td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>* / % *%</code></td>
+<td>left</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>as</code></td>
+<td>left</td>
+</tr>
+<tr>
+<td>14</td>
+<td>prefix <code>- ! * &amp; &amp;mut</code></td>
+<td>right</td>
+</tr>
+<tr>
+<td>15</td>
+<td>postfix <code>. [] () ?</code></td>
+<td>left</td>
+</tr>
+</tbody>
+</table>
+<p>Read the table bottom-up: postfix binds tightest, then prefix, then <code>as</code>, then the binary levels.</p>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-x.abs()</code></td>
+<td><code>-(x.abs())</code>: postfix before prefix</td>
+</tr>
+<tr>
+<td><code>*p.len</code></td>
+<td><code>*(p.len)</code></td>
+</tr>
+<tr>
+<td><code>-x as u64</code></td>
+<td><code>(-x) as u64</code>: prefix before <code>as</code></td>
+</tr>
+<tr>
+<td><code>a * b as u64</code></td>
+<td><code>a * (b as u64)</code>: <code>as</code> before binary operators</td>
+</tr>
+<tr>
+<td><code>x as u8 as u32</code></td>
+<td><code>(x as u8) as u32</code></td>
+</tr>
+<tr>
+<td><code>&amp;mut a[i]</code></td>
+<td><code>&amp;mut (a[i])</code></td>
+</tr>
+<tr>
+<td><code>a[i..j]</code></td>
+<td>a slice: the index is the range <code>i..j</code></td>
+</tr>
+<tr>
+<td><code>f(x)?</code></td>
+<td><code>?</code> applies to the call's result</td>
+</tr>
+</tbody>
+</table>
+<p><code>&amp;&amp;x</code> is not two references; <code>&amp;&amp;</code> is always the logical operator. The type after <code>as</code> is a plain path (casts are between number types), so <code>x as u8 &lt; y</code> compares and never opens type arguments. A line that starts with <code>as</code> begins a new statement, so put <code>as</code> at the end of the line when a cast must wrap.</p>
+<p>Operators marked <strong>none</strong> cannot repeat without parentheses: <code>a .. b .. c</code> and <code>a &lt;==&gt; b &lt;==&gt; c</code> are P0005. <code>==&gt;</code> groups to the right: <code>a ==&gt; b ==&gt; c</code> is <code>a ==&gt; (b ==&gt; c)</code>.</p>
+<p>Bitwise operators bind tighter than comparisons, so <code>x &amp; MASK == 0</code> means <code>(x &amp; MASK) == 0</code>. This is a deliberate fix of a C pitfall.</p>
+<h2 id="stability">STABILITY</h2>
+<p>The syntax is frozen from 2026-11-27 (KEEL-110), so that the compiler can be written in Keel (W7). A change may add syntax. It may not change what a program that parses today means, nor make it stop parsing.</p>
+<p><code>tests/smoke/syntax-freeze/</code> holds a copy of std, the examples, the run tests, the proof corpus and the benchmarks as they were on that day, 122 files, with a hash of each file's syntax tree (<code>keel check --dump-ast</code>, with its diagnostics and exit status). CI fails when any of them parses differently. A deliberate break is a ticket of its own, approved by the project lead, and it rewrites the hashes with <code>tools/ci/syntax_freeze.py --write</code>.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-lexical.7.html">keel-lexical(7)</a>, <a href="keel-types.7.html">keel-types(7)</a>, <a href="keel-control.7.html">keel-control(7)</a></p><p class="srcline">Source: <code>manual/keel-syntax.7.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#notation">NOTATION</a></li><li class="l2"><a href="#items">ITEMS</a></li><li class="l2"><a href="#types">TYPES</a></li><li class="l2"><a href="#statements">STATEMENTS</a></li><li class="l2"><a href="#expressions">EXPRESSIONS</a></li><li class="l2"><a href="#precedence">PRECEDENCE</a></li><li class="l2"><a href="#stability">STABILITY</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

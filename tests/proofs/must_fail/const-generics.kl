@@ -1,0 +1,42 @@
+// must_fail: what a const parameter's instances must not prove (keel-generics(7) Const
+// parameters, KEEL-125). Each instance is proven for its own number, so what holds at one length
+// fails at another: an invariant broken at 3 and kept at 8; an index past N at 0; a requires on
+// N unmet at the call that makes the instance; and an invariant of a generic struct of a type
+// parameter, broken (BUG-0054: it was checked against the wrong type and so failed when kept).
+// RUN: %{keel} prove --no-cache --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0012 @ 17:3
+// EXPECT-CODE: V0004 @ 20:3
+// EXPECT-CODE: V0012 @ 32:3
+// EXPECT-CODE: V0001 @ 40:13
+struct B<const N: usize> {
+    len: usize
+} invariant len <= N
+
+fn five<const N: usize>() -> B<N>
+= B { len: 5 }
+
+fn first<const N: usize>(a: &[u8; N]) -> u8
+= a[0]
+
+fn last<const N: usize>(a: &[u8; N]) -> u8
+    requires N > 0
+= a[N - 1]
+
+struct Tagged<T> {
+    value: T
+    tag: u8
+} invariant tag <= 9
+
+fn ten<T>(value: T) -> Tagged<T>
+= Tagged { value: value, tag: 10 }
+
+fn main() {
+    let ok: B<8> = five()
+    let bad: B<3> = five()
+    let x = first(&[1u8, 2])
+    let empty: [u8; 0] = []
+    let y = first(&empty)
+    let z = last(&empty)
+    let t = ten(1u8)
+}

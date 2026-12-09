@@ -1,0 +1,1 @@
+pub trusted struct Reg<T>

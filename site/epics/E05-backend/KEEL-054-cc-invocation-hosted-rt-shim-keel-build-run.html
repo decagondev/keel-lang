@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-054: cc invocation, hosted rt shim, keel build/run · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E05</h4><a href="../../epics/E05-backend/KEEL-050-keel-binary-version-help-subcommand-dispatch.html">KEEL-050: `keel` binary: --version, --help, subcommand dispatch</a><a href="../../epics/E05-backend/KEEL-051-pass-pipeline-and-error-barrier.html">KEEL-051: Pass pipeline and error barrier</a><a href="../../epics/E05-backend/KEEL-052-ghost-eraser.html">KEEL-052: Ghost eraser</a><a href="../../epics/E05-backend/KEEL-053-c-backend-functions-integers-control-flow.html">KEEL-053: C backend: functions, integers, control flow</a><a class="current" href="../../epics/E05-backend/KEEL-054-cc-invocation-hosted-rt-shim-keel-build-run.html">KEEL-054: cc invocation, hosted rt shim, keel build/run</a><a href="../../epics/E05-backend/KEEL-055-keel-toml-keel-new-project-discovery.html">KEEL-055: keel.toml, keel new, project discovery</a><a href="../../epics/E05-backend/KEEL-056-c-backend-loops-arrays-slices.html">KEEL-056: C backend: loops, arrays, slices</a><a href="../../epics/E05-backend/KEEL-057-c-backend-structs-enums-match.html">KEEL-057: C backend: structs, enums, match</a><a href="../../epics/E05-backend/KEEL-058-differential-and-sanitizer-lanes-for-generated-c.html">KEEL-058: Differential and sanitizer lanes for generated C</a><a href="../../epics/E05-backend/KEEL-059-paranoid-build-mode.html">KEEL-059: --paranoid build mode</a><a href="../../epics/E05-backend/KEEL-060-keel-test-test-blocks.html">KEEL-060: keel test: test blocks</a><a href="../../epics/E05-backend/KEEL-061-benchmark-suite-vs-c.html">KEEL-061: Benchmark suite vs C</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E05-backend</div><h1 id="keel-054-cc-invocation-hosted-rt-shim-keel-buildrun">KEEL-054: cc invocation, hosted rt shim, keel build/run</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E05 Code Generation, Driver and Runtime</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W1 Hello, Proof</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S1.5 Run it</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-05.1: as a Keel programmer, I want <code>keel run</code> to build and execute my program, so that I get a working binary in one step</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-053-c-backend-functions-integers-control-flow.html">KEEL-053</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>Drive the C compiler, link rt/keel_rt.c, and implement <code>keel build</code> and <code>keel run</code>.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Write or update these man pages and get them reviewed <strong>before</strong> writing code (ADR-0009):</p>
+<ul>
+<li><a href="../../manual/keel-build.1.html">keel-build(1)</a></li>
+<li><a href="../../manual/keel-run.1.html">keel-run(1)</a></li>
+</ul>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] Manual first: keel-build(1), keel-run(1)</li>
+<li>[x] CC selection</li>
+<li>[x] Build dir layout .keel/build</li>
+<li>[x] rt hosted shim: main glue, panic, write</li>
+<li>[x] C0001 handling</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li><code>keel run examples/hello.kl</code> prints hello</li>
+<li><code>keel run examples/add.kl</code> works</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Smoke: hello and add run in CI</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<ul>
+<li><strong>Manual first:</strong> keel-build(1) and keel-run(1) were updated before code. They cover the build layout, options, exit codes and the new C0002 (also in keel-errors(7)).</li>
+<li><strong>CC selection:</strong> <code>$CC</code>, then <code>cc</code>. <code>keel.toml</code>'s <code>build.cc</code> comes with KEEL-055 (W2), and the manual says so.</li>
+<li><strong>Build dir layout:</strong> <code>.keel/build/c/&lt;name&gt;.c</code> beside <code>keel_rt.h</code> and <code>keel_rt.c</code>, and the binary at <code>.keel/build/&lt;name&gt;</code> (or <code>-o</code>). <code>--emit c</code> stops after writing the C.</li>
+<li><strong>rt hosted shim:</strong> <code>rt/keel_rt.{h,c}</code>, with <code>main</code> glue that passes the arguments on, <code>keel_write</code> and panic. It is embedded in <code>keel</code> at configure time.</li>
+<li><strong>Errors:</strong></li>
+<li>C0001: the C compiler failed. Exit 4, with the command and its output. Tested with a fake <code>cc</code>.</li>
+<li>C0002: no <code>fn main</code>.</li>
+<li>Refused options name their wave: <code>--target</code> other than native (W5), <code>--paranoid</code> (W2).</li>
+<li><strong>Acceptance:</strong></li>
+<li><code>keel run examples/hello.kl</code> prints hello.</li>
+<li><code>keel run examples/add.kl</code> works.</li>
+<li>Both are smoke tests (<code>smoke/run/hello.ktest</code>, <code>smoke/run/add.ktest</code>), with arguments and build errors alongside.</li>
+<li><strong>Mutations:</strong> B1 to B7, all caught.</li>
+</ul><p class="srcline">Source: <code>epics/E05-backend/KEEL-054-cc-invocation-hosted-rt-shim-keel-build-run.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

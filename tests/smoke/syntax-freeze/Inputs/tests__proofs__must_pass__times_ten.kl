@@ -1,0 +1,13 @@
+// must_pass: multiplication by a constant through repeated addition (linear: a product of two variables proves slowly, keel-proving(7)) (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn times_ten(b: u32) -> u64
+    ensures result == 10 * b
+{
+    var t: u64 = 0
+    for i in 0..b
+        invariant t == 10 * i
+    {
+        t += 10
+    }
+    t
+}

@@ -1,0 +1,2 @@
+pub fn HashMap.new<A: Alloc>(a: &mut A) -> Result<HashMap<K, V>, AllocError>
+    ensures match result { Ok(m) => m.view() == map.empty(), Err(_) => true }

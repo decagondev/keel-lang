@@ -1,0 +1,69 @@
+// O0006 (KEEL-072, keel-ownership(7) rule 5): a second-class result that does not borrow from
+// the first reference parameter only. One trap per function.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0006 @ 21:1
+// EXPECT-CODE: O0006 @ 23:1
+// EXPECT-CODE: O0006 @ 29:5
+// EXPECT-CODE: O0006 @ 34:5
+// EXPECT-CODE: O0006 @ 37:36
+// EXPECT-CODE: O0006 @ 39:52
+// EXPECT-CODE: O0006 @ 41:1
+// EXPECT-CODE: O0006 @ 43:1
+// EXPECT-CODE: O0006 @ 49:5
+// EXPECT-CODE: O0006 @ 52:1
+// EXPECT-CODE: O0006 @ 57:40
+// EXPECT-CODE: O0006 @ 67:16
+struct P {
+    a: u32
+}
+
+fn second(a: &u32, b: &u32) -> &u32 = b
+
+fn either(a: &u32, b: &u32, c: bool) -> &u32 {
+    if c { a } else { b }
+}
+
+fn local() -> &u32 {
+    let n: u32 = 1
+    &n
+}
+
+fn local_with_a_parameter(a: &u32) -> &u32 {
+    let n: u32 = 1
+    &n
+}
+
+fn value_parameter(p: P) -> &u32 = &p.a
+
+fn later_parameter(n: u32, a: &P, b: &P) -> &u32 = &b.a
+
+fn option_of_second(a: &u32, b: &u32) -> Option<&u32> = Some(b)
+
+fn through_a_call(a: &u32, b: &u32) -> &u32 = first(b)
+
+fn first(x: &u32) -> &u32 = x
+
+fn local_slice() -> &[u8] {
+    let a: [u8; 2] = [1, 2]
+    &a[0..1]
+}
+
+fn text_from_second(a: str, b: str) -> str = b
+
+// KEEL-093: a str is a reference. A slice of the second one is not from the first; a slice of a
+// local that borrows only from the first is, as is a slice of the first itself; a slice of a
+// local str that borrows from the second is not.
+fn second_str(a: str, b: str) -> str = b[0..0]
+
+fn first_str(a: str, b: str) -> str = a[0..0]
+
+fn via_local(a: str) -> str {
+    let rest = a[0..a.len]
+    rest[0..rest.len]
+}
+
+fn via_second(a: str, b: str) -> str {
+    let rest = b[0..b.len]
+    rest[0..0]
+}

@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Systems Layer · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="active" href="../../docs/README.html">Design</a><a class="" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Design</h4><a href="../../docs/00-problem-statement.html">Problem Statement</a><a href="../../docs/01-principles.html">Design Principles</a><a href="../../docs/03-prd.html">Product Requirements Document</a><a href="../../docs/04-testing-strategy.html">Testing Strategy</a><a href="../../docs/05-living-documents.html">Living Documents</a><a href="../../docs/06-engineering-standards.html">Engineering Standards</a><a href="../../docs/README.html">Design Documents</a></div><div class="group"><h4>Architecture</h4><a href="../../docs/architecture/00-overview.html">Architecture Overview</a><a href="../../docs/architecture/01-support-and-diagnostics.html">Support and Diagnostics</a><a href="../../docs/architecture/02-lexer.html">Lexer</a><a href="../../docs/architecture/03-parser-and-ast.html">Parser and AST</a><a href="../../docs/architecture/04-resolver.html">Name Resolution</a><a href="../../docs/architecture/05-type-checker.html">Type Checker and HIR</a><a href="../../docs/architecture/06-ownership.html">Ownership</a><a href="../../docs/architecture/07-verification.html">Verification Conditions</a><a href="../../docs/architecture/08-proof-engine.html">Proof Engine and Solvers</a><a href="../../docs/architecture/09-codegen.html">Erasure and Code Generation</a><a href="../../docs/architecture/10-driver.html">Driver, CLI and Projects</a><a href="../../docs/architecture/11-runtime-and-std.html">Runtime and Standard Library</a><a href="../../docs/architecture/12-tooling.html">Tooling</a><a href="../../docs/architecture/13-bootstrap.html">Bootstrap and Self-Hosting</a><a class="current" href="../../docs/architecture/14-systems-layer.html">Systems Layer</a></div><div class="group"><h4>Decisions</h4><a href="../../docs/adr/README.html">Architecture Decision Records</a><a href="../../docs/adr/0000-template.html">ADR Template</a><a href="../../docs/adr/0001-cpp20-stage0.html">ADR-0001: C++20 for the stage-0 compiler</a><a href="../../docs/adr/0002-z3-behind-isolver.html">ADR-0002: Z3 first, behind an ISolver interface</a><a href="../../docs/adr/0003-emit-c11-first.html">ADR-0003: Emit C11 as the first backend</a><a href="../../docs/adr/0004-second-class-references.html">ADR-0004: Ownership with second-class references</a><a href="../../docs/adr/0005-proofs-as-primary-tests.html">ADR-0005: Proofs as the primary test; smoke and regression tests forever</a><a href="../../docs/adr/0006-int-encoding.html">ADR-0006: Integers encoded as SMT Int; bit-vectors opt-in</a><a href="../../docs/adr/0007-braces-and-newlines.html">ADR-0007: Braces for blocks, newlines end statements</a><a href="../../docs/adr/0008-unknown-is-failure.html">ADR-0008: Solver unknown is a failure; no unproven builds</a><a href="../../docs/adr/0009-manual-first.html">ADR-0009: Manual-first development</a><a href="../../docs/adr/0010-no-exceptions-no-rtti.html">ADR-0010: No exceptions or RTTI in the compiler core</a><a href="../../docs/adr/0011-math-arithmetic-in-specs.html">ADR-0011: Arithmetic in specs is mathematical</a><a href="../../docs/adr/0012-z3-version-policy.html">ADR-0012: Z3 version policy: minimum 4.13, CI pinned to 4.13.x</a><a href="../../docs/adr/0013-ci-design.html">ADR-0013: CI design: one lane script, one required check</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / docs/architecture</div><h1 id="systems-layer">Systems Layer</h1>
+<p>An OS needs to touch hardware. Keel allows it <strong>only</strong> in <code>trusted</code> code, gives that code contracts, and lets everything above it be proven.</p>
+<h2 id="1-the-trust-boundary">1. The trust boundary</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart TB
+    subgraph proven[&quot;Proven code (most of the kernel)&quot;]
+        sched[&quot;scheduler laws&quot;]
+        alloc[&quot;page allocator laws&quot;]
+        drv[&quot;driver logic: typestate, bounds&quot;]
+    end
+    subgraph trusted[&quot;trusted (audited, under 5%)&quot;]
+        mmio[&quot;Reg~T~.read / write&quot;]
+        asm[&quot;asm: cli, sti, hlt, context switch&quot;]
+        pt[&quot;page-table writes&quot;]
+    end
+    subgraph hw[&quot;Hardware&quot;]
+        dev[&quot;devices&quot;]
+        cpu[&quot;CPU state&quot;]
+    end
+    proven --&gt;|&quot;calls via contracts only&quot;| trusted
+    trusted --&gt; hw
+</pre></div>
+<h2 id="2-constructs">2. Constructs</h2>
+<table>
+<thead>
+<tr>
+<th>Construct</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>trusted fn f(..) requires P ensures Q { body }</code></td>
+<td>Body is not verified. Callers must prove <code>P</code> and may assume <code>Q</code>.</td>
+</tr>
+<tr>
+<td><code>trusted { ... }</code></td>
+<td>Unverified block inside a normal function. Its effect on locals must be stated with <code>assume</code>.</td>
+</tr>
+<tr>
+<td><code>*T</code>, <code>*mut T</code></td>
+<td>Raw pointers. Only usable inside trusted code.</td>
+</tr>
+<tr>
+<td><code>asm("...", in(reg) x, out(reg) y, clobber("memory"))</code></td>
+<td>Inline assembly. Trusted only.</td>
+</tr>
+<tr>
+<td><code>extern "C" fn</code></td>
+<td>C function. Implicitly trusted. A contract may be attached.</td>
+</tr>
+<tr>
+<td><code>@repr(C)</code>, <code>@packed</code>, <code>@align(N)</code></td>
+<td>Exact layout for hardware and FFI structs.</td>
+</tr>
+<tr>
+<td><code>@export("name")</code>, <code>@section(".text.boot")</code>, <code>@naked</code></td>
+<td>Linkage and placement control.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-mmio-with-contracts">3. MMIO with contracts</h2>
+<pre><code class="language-keel">@repr(C)
+struct Uart { data: Reg&lt;u32&gt;, status: Reg&lt;u32&gt; }
+
+/// Non-blocking send: returns false if the transmitter is busy.
+fn put(u: &amp;Uart, b: u8) -&gt; bool {
+    if u.status.read() &amp; TX_READY == 0 { return false }
+    u.data.write(b as u32)
+    true
+}
+</code></pre>
+<p><code>Reg&lt;T&gt;.read</code> and <code>.write</code> are the only trusted parts (two <code>volatile</code> accesses in <code>std.mmio</code>). <code>put</code> is ordinary proven code. Polling loops that may spin forever are marked <code>@may_diverge</code>, which exempts that function from the termination proof only. Section 10 has what was built: <code>@may_diverge</code> is still to come, so the built driver bounds its wait.</p>
+<h2 id="4-freestanding-targets">4. Freestanding targets</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    src[&quot;.kl kernel&quot;] --&gt; keel[&quot;keel build --target freestanding-x86_64&quot;]
+    keel --&gt; c[&quot;C with -ffreestanding&quot;]
+    c --&gt; obj[&quot;objects&quot;]
+    ld[&quot;linker script (user-supplied)&quot;] --&gt; link[&quot;ld&quot;]
+    obj --&gt; link
+    link --&gt; img[&quot;kernel.elf&quot;]
+    img --&gt; qemu[&quot;qemu-system-x86_64 -kernel&quot;]
+</pre></div>
+<p>There is no <code>std.io</code> and no heap on freestanding targets; <code>std.mmio</code> is section 10. A panic calls a user-provided <code>@panic_handler fn</code>. Section 9 has what was built.</p>
+<h2 id="5-wave-8-additions-effects-and-concurrency">5. Wave 8 additions: effects and concurrency</h2>
+<p>These are reserved now so the syntax does not need to change later:</p>
+<ul>
+<li>Effect annotations: <code>fn irq_handler() effects(!block, !alloc)</code>. The compiler rejects calls to functions that might block or allocate.</li>
+<li><code>Atomic&lt;T&gt;</code>, <code>SpinLock&lt;T&gt;</code> with ghost ownership tokens, so a lock gives <code>&amp;mut T</code> access in proofs.</li>
+<li>Interrupt-safe sections: <code>with_irqs_off { }</code>.</li>
+</ul>
+<h2 id="6-as-built-extern-c-and-export-keel-081">6. As built: extern "C" and @export (KEEL-081)</h2>
+<ul>
+<li><strong>Syntax.</strong></li>
+<li>Attributes are parsed on every item: <code>ast::Item::attrs</code>, each <code>@name</code> with optional expression arguments.</li>
+<li><code>extern "C" fn</code> is an <code>ast::FnItem</code> with <code>is_extern</code> and its ABI string, and no body. A <code>...</code> among its parameters is P0002.</li>
+<li>The checker gives the attributes meaning: <code>@export</code> only, so far. Every other attribute is T0001 until KEEL-083.</li>
+<li><strong>Checks</strong> (<code>types.cpp</code>, Linkage), all T0001:</li>
+<li><strong>The ABI:</strong> <code>"C"</code> only.</li>
+<li><strong>An extern's shape:</strong> no body, type parameters, <code>decreases</code>, or impl.</li>
+<li><strong>What <code>@export</code> goes on:</strong> a function written in Keel, not spec, not a method, not generic.</li>
+<li><strong>The exported name:</strong> a C identifier, not a keyword, not <code>main</code>, not starting with <code>_</code> or <code>keel_</code>, and once per program.</li>
+<li><strong>Signature types</strong> (<code>abi_type</code>): integers, <code>bool</code>, pointers to those, and <code>()</code> as a result.</li>
+<li><strong>Lowering:</strong></li>
+<li>Sets <code>hir::Function::is_extern</code> and <code>export_name</code>.</li>
+<li>Once the module is lowered, each export's <code>requires</code> must be <code>hir::runnable</code>, the predicate a paranoid assert already used, now moved from erase into the HIR library.</li>
+<li><strong>Proof:</strong> an extern is bodyless, so it gets no VC of its own. Its calls prove its <code>requires</code> and assume its <code>ensures</code>. It is a writer (<code>writers()</code>), so a call makes the caller's exposed locals unknown (keel-trusted(7) What a pointer may write).</li>
+<li><strong>Erasure:</strong> keeps an export's <code>requires</code> as exec code in <code>entry_checks</code>.</li>
+<li><strong>C:</strong></li>
+<li><strong>An extern</strong> is a prototype under its usual mangled name, bound to its C symbol with <code>__asm__(KEEL_SYM("name"))</code>. <code>KEEL_SYM</code> (keel_rt.h) adds <code>__USER_LABEL_PREFIX__</code>. The C type never meets a header's prototype of the same function, and two modules may declare one symbol.</li>
+<li><strong>An export</strong> keeps its mangled function, called directly by Keel. Beside it is a wrapper named <code>name</code> that runs each entry check with <code>keel_trap("requires of name broken by its C caller")</code>, in every build mode, then calls it.</li>
+<li><strong>Tests:</strong></li>
+<li><code>run/extern.kl</code> (the matrix: libc <code>write</code>, <code>strlen</code>, <code>abs</code>, an export called back through its symbol);</li>
+<li><code>run/export-from-c.ktest</code> (a C file linked beside the generated C);</li>
+<li><code>run/extern-requires.ktest</code> (the entry check in debug and release);</li>
+<li><code>proofs/must_pass/extern.kl</code> and <code>proofs/must_fail/extern-soundness.kl</code>;</li>
+<li><code>regress/types/data/extern.kl</code> and <code>export-requires.kl</code>;</li>
+<li><code>regress/parse/extern-variadic.kl</code>.</li>
+<li><strong>Not yet:</strong></li>
+<li>linking C sources from <code>keel build</code>: a C caller is built beside the emitted C for now;</li>
+<li><code>@export</code> on a const, <code>@repr(C)</code> structs, and freestanding entry points (KEEL-083, KEEL-084).</li>
+</ul>
+<h2 id="7-as-built-inline-assembly-keel-082">7. As built: inline assembly (KEEL-082)</h2>
+<ul>
+<li><strong>Syntax.</strong></li>
+<li><code>ast::AsmExpr</code> holds the template token and the operands: <code>ast::AsmOperand</code>, with a direction (in, out, inout, clobber), a register string or none for <code>reg</code>, and a value.</li>
+<li>The parser takes <code>in</code> as the keyword and <code>out</code>, <code>inout</code>, <code>clobber</code> and <code>reg</code> as identifiers in that position.</li>
+<li><strong>Checks</strong> (<code>types.cpp</code> <code>asm_expr</code>):</li>
+<li><strong>Trusted code only:</strong> T0011 elsewhere.</li>
+<li><strong>The template</strong> goes through <code>hir::split_asm</code>, shared with codegen. <code>{n}</code> and <code>{}</code> are operands, and <code>{{</code>/<code>}}</code> are braces.</li>
+<li><strong>Operand types:</strong> what <code>abi_type</code> allows.</li>
+<li><strong>Outputs</strong> are places (<code>is_place</code>) that <code>place_type</code> lets be written: T0006 otherwise.</li>
+<li><strong>Registers</strong> are identifiers, named once, and not also clobbered.</li>
+<li><strong>Modes:</strong> an asm in a spec context, an <code>assume</code>'s block, is T0001 (modes.cpp).</li>
+<li><strong>HIR:</strong> <code>ExprKind::Asm</code> carries the template symbol, <code>asm_ops</code> (direction and decoded register), and kids for the non-clobber operands, typed <code>()</code>. The validator checks that each out or inout kid is assignable.</li>
+<li><strong>Ownership:</strong> <code>RvalueKind::Asm</code>. The asm is one assignment to a unit temporary that reads its ins and its inouts' places, followed by one Asm-valued assignment to each out or inout place. Every operand is a Copy scalar, so moves and borrows see ordinary reads and writes.</li>
+<li><strong>Proof</strong> (<code>vc.cpp</code> <code>asm_expr</code>): the ins are evaluated, and each out or inout place is written a fresh value. Everything else falls under the enclosing trusted block's rule, or the trusted fn's.</li>
+<li><strong>C</strong> (<code>cgen.cpp</code> <code>asm_stmt</code>):</li>
+<li>It is GNU extended asm, <code>__asm__ volatile</code>.</li>
+<li><strong>Values first:</strong> every in's value is computed into a local first.</li>
+<li><strong>Named registers</strong> become register variables (<code>register T k __asm__("eax")</code>), declared together just before the asm, so no call runs between them and it.</li>
+<li><strong>Numbering:</strong> GNU numbers outputs before inputs, so <code>{n}</code> becomes <code>%</code> and the operand's GNU number, and every other <code>%</code> is doubled.</li>
+<li><strong>Constraints:</strong> an out is <code>"=r"</code> and an inout <code>"+r"</code>; each is copied to its place after the asm.</li>
+<li><strong>Clobbers</strong> are passed as written.</li>
+<li><strong>Freestanding:</strong> <code>keel_rt.h</code> includes <code>&lt;stdlib.h&gt;</code> only when <code>__STDC_HOSTED__</code>. Otherwise it declares <code>malloc</code>, <code>realloc</code> and <code>free</code>, so emitted C compiles with <code>-ffreestanding</code>: <code>run/asm-freestanding.ktest</code> for x86_64 (gcc, clang) and riscv64 (clang).</li>
+<li><strong>Tests:</strong></li>
+<li><code>run/asm.kl</code> (the host matrix, x86_64);</li>
+<li><code>run/asm-freestanding.ktest</code>;</li>
+<li><code>proofs/must_pass/asm.kl</code> and <code>proofs/must_fail/asm-soundness.kl</code>;</li>
+<li><code>regress/types/data/asm.kl</code> and <code>asm-messages.ktest</code>, and <code>regress/parse/asm-syntax.kl</code>;</li>
+<li>unit tests for <code>split_asm</code> and fmt.</li>
+</ul>
+<h2 id="8-as-built-layout-attributes-keel-083">8. As built: layout attributes (KEEL-083)</h2>
+<ul>
+<li><strong>Reading and checking</strong> (<code>types.cpp</code>, Layout).</li>
+<li><code>read_layout()</code> reads <code>@repr(C)</code>, <code>@packed</code> and <code>@align(N)</code> on structs and enums right after declaration, so <code>c_layout()</code> can judge any field's type whatever the item order.</li>
+<li><code>attributes()</code> then checks every attribute against its item: what it applies to, its argument, and given at most once. <code>repr_rules()</code> checks the @repr(C) rules:<ul>
+<li>C-layout fields;</li>
+<li>no generics;</li>
+<li>not empty;</li>
+<li>an enum without payloads;</li>
+<li><code>@packed</code> only with <code>@repr(C)</code>, never with <code>@align</code>, and never around an <code>@align</code> type (<code>aligned_inside</code>).</li>
+</ul>
+</li>
+<li>A reference to a packed field is refused at <code>&amp;</code>/<code>&amp;mut</code> (<code>packed_field</code>).</li>
+<li><code>@section</code> and <code>@align</code> on a const and <code>@naked</code> on a fn go to <code>Typing::placements</code>.</li>
+<li><code>naked_fn()</code> requires a trusted fn returning <code>()</code> whose body is operand-free asm. Inside it the asm templates are not read for placeholders.</li>
+<li><strong><code>size_of::&lt;T&gt;()</code> and <code>align_of::&lt;T&gt;()</code></strong> are universe built-ins typed <code>usize</code> (<code>layout_query</code>), refused on types without a C layout.</li>
+<li>Lowering makes each an <code>Int</code> node and records it in <code>Module::layout_literals</code>.</li>
+<li>Once every Adt is known, <code>lower()</code> fills the value from <code>hir::layout</code>. Every later stage sees a literal.</li>
+<li><strong><code>hir::layout</code></strong> (<code>hir/src/layout.cpp</code>) is C's algorithm on LP64:</li>
+<li>scalars at their size;</li>
+<li>arrays as N elements;</li>
+<li>structs with each field at the next multiple of its alignment, and the size rounded to the largest;</li>
+<li>packed at alignment 1, then <code>@align</code> raising it;</li>
+<li>fieldless enums at 4/4.</li>
+<li><strong>Static assertions.</strong> <code>const _ = assert(c)</code> is an <code>ast::ConstItem</code> with <code>is_assert</code>, defined without a name, so it repeats. After lowering, <code>static_assertions()</code> evaluates each with <code>compile_time()</code>, which handles literals, consts, arithmetic, comparisons and logic. False is T0013, naming both sides of a comparison; not computable is T0001.</li>
+<li><strong>C:</strong></li>
+<li><code>adt_type</code> writes <code>__attribute__((packed))</code> and <code>__attribute__((aligned(N)))</code> (N &gt; 1). After each @repr(C) typedef comes <code>_Static_assert(sizeof == S &amp;&amp; _Alignof == A)</code>. Every @repr(C) typedef is emitted, used or not, so every build checks Keel's layout against the C compiler's.</li>
+<li>Functions get <code>naked</code> and <code>section</code> attributes. A naked body is basic asm, passed as written.</li>
+<li>A placed const becomes a <code>static const</code> object <code>__attribute__((used, section, aligned))</code> with a C constant initializer (<code>static_init</code>).</li>
+<li><strong>The C ABI</strong> admits @repr(C) types by value and behind pointers (<code>abi_type</code>). Asm operands stay scalars.</li>
+<li><strong>Tests:</strong></li>
+<li><code>regress/cgen/layout-law.ktest</code>: LAYOUT-001, 600 random @repr(C) types per run against gcc and clang.</li>
+<li><code>run/layout.kl</code>: the matrix, with libc <code>div</code> returning a struct, and structs by value and by pointer through exports.</li>
+<li><code>run/layout-freestanding.ktest</code>: the Multiboot section's bytes, and a naked stub in <code>.text.boot</code>.</li>
+<li><code>regress/types/data/layout.kl</code>, <code>layout-assert.kl</code> and <code>layout-messages.ktest</code>, and <code>regress/parse/const-assert.kl</code>.</li>
+<li><code>proofs/must_pass/layout.kl</code> and <code>proofs/must_fail/layout-soundness.kl</code>.</li>
+<li><code>regress/cgen/layout.ktest</code>, the golden.</li>
+</ul>
+<h2 id="9-as-built-freestanding-targets-keel-084">9. As built: freestanding targets (KEEL-084)</h2>
+<ul>
+<li><strong>Targets.</strong> <code>--target</code>, or keel.toml's <code>build.target</code>, sets <code>CheckOptions::target</code>; <code>--target</code> wins. <code>freestanding(target)</code> (driver <code>build.h</code>) is every target but <code>native</code>.</li>
+<li>keel.toml's <code>linker_script</code> and <code>boot</code> are read for freestanding targets only, resolved from the package root (<code>apply</code>). <code>boot</code> without <code>linker_script</code> is D0001.</li>
+<li><code>keel run</code> and <code>keel test</code> refuse a freestanding target before reading the source.</li>
+<li><strong>Build</strong> (<code>build_program</code>, <code>freestanding_command</code>):</li>
+<li>x86_64: <code>$CC</code> or <code>cc</code> with <code>-m64 -mno-red-zone -mgeneral-regs-only</code>; riscv64: <code>clang --target=riscv64-unknown-elf</code> with <code>-march=rv64gc -mabi=lp64d -mcmodel=medany</code>. Both add <code>-ffreestanding -fno-stack-protector -fno-pic</code>.</li>
+<li>No linker script: one relocatable <code>&lt;name&gt;.o</code>, from a unit <code>&lt;name&gt;.free.c</code> that <code>#include</code>s the program and <code>keel_rt_free.c</code>.</li>
+<li>With one: a static <code>&lt;name&gt;.elf</code>, <code>-nostdlib -static -no-pie -T script</code>, the boot file first; riscv64 links with <code>-fuse-ld=lld</code>.</li>
+<li><strong>Cgen</strong> (<code>Options::freestanding</code>):</li>
+<li><code>fn main()</code>, <code>std.io</code>, and a local of the program's own whose type holds a <code>Vec</code> or <code>Box</code> (through fields, payloads and type arguments: <code>allocating</code>) go to <code>Output::hosted_only</code>, once per kind.</li>
+<li>The codegen pass reports each as C0003 at its span, so they render with the other diagnostics. C0002 (no main) is not reported for freestanding targets.</li>
+<li><code>panic_hook()</code> defines <code>keel_panic_hook(msg, at)</code>, calling the <code>@panic_handler</code> function or doing nothing.</li>
+<li><strong><code>@panic_handler</code></strong> (<code>panic_handler_attr</code>, <code>types.cpp</code>): an exec fn of <code>(str, str) -&gt; ()</code>, not generic, not a method, no arguments to the attribute, one per program; T0001 otherwise. <code>Placement::panic_handler</code>, lowered to <code>hir::Function::panic_handler</code>.</li>
+<li><strong>The runtime,</strong> <code>rt/keel_rt_free.c</code>, is embedded like <code>keel_rt.c</code> (<code>runtime_freestanding_source()</code>).</li>
+<li>It defines <code>memcpy</code>, <code>memmove</code>, <code>memset</code> and <code>memcmp</code>, with gcc's loop-to-call rewrite turned off for the first three (<code>KEEL_NO_IDIOM</code>).</li>
+<li>It defines the four panic entry points, each through <code>keel_handle</code>. That calls the hook once, guarded by <code>keel_panicking</code>, then halts by spinning.</li>
+<li>Under <code>__CPROVER__</code>, <code>keel_halt</code> first calls the harness's <code>keel_cbmc_halt</code>, which ends the path; in no build.</li>
+<li><strong>Verification</strong> (RT-001, RT-002): <code>tests/cbmc/mem.c</code> and <code>panic.c</code>, checked with bounds, pointer, overflow and unwinding assertions. <code>cbmc/rt-must_fail.ktest</code> plants three bugs the harnesses must find.</li>
+<li>The <code>cbmc</code> label is registered when cbmc is found; under <code>KEEL_CI=1</code> a missing cbmc is a configure error.</li>
+<li><strong>Tests:</strong></li>
+<li><code>run/freestanding.ktest</code>: objects for both targets, gcc and clang, with no undefined symbols.</li>
+<li><code>run/freestanding-elf.ktest</code>: an x86_64 ELF from a script and boot file, with no SSE register at -O2.</li>
+<li><code>tests/boot/</code>: a riscv64 kernel on qemu's virt machine. It prints, and under <code>--paranoid</code> its <code>@panic_handler</code> runs. Registered when qemu-system-riscv64 is found; required under <code>KEEL_CI=1</code> on Linux.</li>
+<li><code>regress/cgen/C0003-*</code>, <code>regress/types/data/panic-handler*</code>, and the driver's unit tests.</li>
+</ul>
+<h2 id="10-as-built-stdmmio-keel-085">10. As built: std.mmio (KEEL-085)</h2>
+<ul>
+<li><strong><code>Reg&lt;T&gt;</code></strong> is std.mmio's <code>trusted struct</code>, <code>hir::Builtin::Reg</code> (<code>builtin_of</code>), like Vec and Box: a type the compiler represents itself.</li>
+<li>Its argument is <code>u8</code>, <code>u16</code>, <code>u32</code> or <code>u64</code>, written out (<code>register_width</code>, in <code>adt_type</code>). std.mmio's own <code>impl&lt;T&gt; Reg&lt;T&gt;</code> is exempt: its <code>T</code> is written in the file that declares <code>Reg</code> (<code>std_param</code>).</li>
+<li>It is a C-layout type with its <code>T</code>'s layout (<code>c_layout</code>, <code>hir::layout</code>), so register blocks are <code>@repr(C)</code> structs whose <code>_Static_assert</code> checks it.</li>
+<li>It owns nothing (<code>drops</code>), so no drop glue and no C0003 on freestanding targets (<code>allocating</code>).</li>
+<li>A <code>Reg</code> literal is T0001. A <code>Reg</code> cannot be moved out of its block (O0007), so it exists only behind the reference <code>at</code> returned.</li>
+<li>It has no model in proofs. <code>read</code>'s result is a call's fresh value, and <code>write</code> changes nothing seen, because a trusted call without <code>ensures</code> says nothing.</li>
+<li><strong><code>at&lt;R&gt;(addr) -&gt; &amp;R</code></strong> requires <code>addr != 0 &amp;&amp; addr % align_of::&lt;R&gt;() == 0</code>.</li>
+<li>It has no reference parameter, so its result borrows nothing (keel-ownership(7) rule 5) and may be returned.</li>
+<li><code>align_of</code> of a type parameter is new (keel-layout(7) STATIC CHECKS). The checker records the query unchecked (<code>has_param</code>); lowering substitutes each instance's type argument (<code>layout_literal</code>) and records the non-generic call that led there (<code>Pending::origin</code>). If the instance's type has no layout once every Adt is known, that call gets T0001.</li>
+<li><strong>The C</strong> (cgen, between <code>DEVICE BEGIN</code> and <code>END</code>: <code>register_type</code>, <code>mmio_builtin</code>): a <code>Reg&lt;T&gt;</code> is <code>struct { volatile T v; }</code>. <code>read</code> returns <code>p-&gt;v</code>, <code>write</code> stores through the pointer, and <code>at</code> returns <code>(R*)(uintptr_t)addr</code>.</li>
+<li>With std/mmio.kl's contracts this is 45 trusted lines; <code>regress/cgen/mmio-budget.ktest</code> holds them to 50.</li>
+<li><strong>Tests:</strong></li>
+<li><code>regress/cgen/mmio-volatile.ktest</code>: two reads stay two loads and two writes two stores at -O2, gcc and clang.</li>
+<li><code>proofs/must_fail/mmio.kl</code> and <code>proofs/must_pass/mmio.kl</code>: what a driver may and may not assume.</li>
+<li><code>regress/types/data/mmio*</code>: the refusals.</li>
+<li><code>boot/riscv64-virt-uart.ktest</code>: examples/uart.kl drives qemu virt's 16550 and prints a line.</li>
+</ul>
+<h2 id="11-as-built-the-hello-kernel-and-its-ci-lane-keel-086">11. As built: the hello kernel and its CI lane (KEEL-086)</h2>
+<ul>
+<li><strong>examples/kernel/hello</strong> is a package: <code>keel.toml</code> (freestanding-x86_64, <code>linker_script</code>, <code>boot</code>), <code>boot.S</code>, <code>link.ld</code> and <code>src/main.kl</code>.</li>
+<li><strong>Booting.</strong> <code>boot.S</code> carries a multiboot 1 header with its address fields (flag bit 16), so QEMU's <code>-kernel</code> loads the 64-bit ELF as the header describes, without GRUB. From the 32-bit entry it:</li>
+<li>identity-maps 1 GiB with 2 MiB pages, which is headroom, since the kernel lies in its first 2 MiB;</li>
+<li>enables PAE, <code>EFER.LME</code> and paging, loads a GDT, and far-jumps to 64-bit code;</li>
+<li>calls <code>kmain</code>, then writes 0x10 to QEMU's <code>isa-debug-exit</code> port: status 33.</li>
+<li><strong>The linker script</strong> keeps the header, code, constants and data in one image starting at 1 MiB, as the header's <code>load_end</code> describes it, with the bss after.</li>
+<li><strong>Keel needs nothing special.</strong> The freestanding-x86_64 target's flags (<code>-mno-red-zone</code>, <code>-mgeneral-regs-only</code>) mean no SSE state to enable and no red zone.</li>
+<li>The serial driver is proven over two trusted one-line asm functions, <code>outb</code> and <code>inb</code>. COM1 is port I/O, which std.mmio does not cover.</li>
+<li><code>@panic_handler</code> writes 0x11 to the exit port: status 35.</li>
+<li><strong>CI.</strong> <code>tools/ci/lane.sh boot &lt;preset&gt;</code> builds the example with that preset's keel and boots it with a minute's limit, the serial port to a file. It prints the file into the log and fails unless it is <code>hello from keel</code> and the status 33. ci.yml runs it on the Linux jobs.</li>
+<li>The <code>boot</code> ctest label has <code>boot/x86_64-hello.ktest</code> (gcc and clang at -O2) and <code>boot/x86_64-hello-panic.ktest</code> (a false contract caught under <code>--paranoid</code>).</li>
+<li><code>proofs/examples.ktest</code> proves the kernel and examples/uart.kl on every runner, macOS's included.</li>
+</ul><p class="srcline">Source: <code>docs/architecture/14-systems-layer.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#1-the-trust-boundary">1. The trust boundary</a></li><li class="l2"><a href="#2-constructs">2. Constructs</a></li><li class="l2"><a href="#3-mmio-with-contracts">3. MMIO with contracts</a></li><li class="l2"><a href="#4-freestanding-targets">4. Freestanding targets</a></li><li class="l2"><a href="#5-wave-8-additions-effects-and-concurrency">5. Wave 8 additions: effects and concurrency</a></li><li class="l2"><a href="#6-as-built-extern-c-and-export-keel-081">6. As built: extern "C" and @export (KEEL-081)</a></li><li class="l2"><a href="#7-as-built-inline-assembly-keel-082">7. As built: inline assembly (KEEL-082)</a></li><li class="l2"><a href="#8-as-built-layout-attributes-keel-083">8. As built: layout attributes (KEEL-083)</a></li><li class="l2"><a href="#9-as-built-freestanding-targets-keel-084">9. As built: freestanding targets (KEEL-084)</a></li><li class="l2"><a href="#10-as-built-stdmmio-keel-085">10. As built: std.mmio (KEEL-085)</a></li><li class="l2"><a href="#11-as-built-the-hello-kernel-and-its-ci-lane-keel-086">11. As built: the hello kernel and its CI lane (KEEL-086)</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

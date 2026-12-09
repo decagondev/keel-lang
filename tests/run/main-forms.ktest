@@ -1,0 +1,11 @@
+# The three forms of main (keel-functions(7) ENTRY POINT, KEEL-110): `fn main() -> i32` exits with
+# its value; `fn main(args: &[str]) -> i32` gets the program's name and its arguments, each a
+# UTF-8 str, and an argument that is not UTF-8 stops the program before main with status 2.
+# RUN: cd %t && { %{keel} run %S/Inputs/main/status.kl; echo "status $?"; %{keel} build %S/Inputs/main/args.kl > /dev/null && ./.keel/build/args one "two words" héllo; echo "args $?"; ./.keel/build/args "$(printf 'bad\377')" 2>&1; echo "bad $?"; }
+# EXPECT-OUT: status 7
+# EXPECT-OUT: one
+# EXPECT-OUT: two words
+# EXPECT-OUT: héllo
+# EXPECT-OUT: args 3
+# EXPECT-OUT: keel: an argument is not UTF-8
+# EXPECT-OUT: bad 2

@@ -1,0 +1,13 @@
+pub spec fn double(x: int) -> int = x + x
+
+pub fn twice(x: u16) -> u32
+    ensures result == double(x as int)
+= (x as u32) * 2
+
+pub fn third(x: u32) -> u32 = x / 3              // pure, `=` body: transparent in this module only
+
+law private_rule(x: int): double(x) >= x || x < 0 // no `pub`: a fact nowhere else
+
+pub struct Box { pub v: u32 }
+
+pub law third_at_most(x: u32): third(x) <= x     // pub, about a pure fn: a fact where lib is used (BUG-0045)

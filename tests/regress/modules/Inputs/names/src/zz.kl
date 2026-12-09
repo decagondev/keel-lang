@@ -1,0 +1,2 @@
+use relay.{Pt}                  // after relay's own imports are bound: still not relay's to give
+pub fn zz() -> u32 = 1

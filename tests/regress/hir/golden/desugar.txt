@@ -1,0 +1,61 @@
+exec fn f(a#0: u8, b#1: u8, c#2: u8) -> bool
+  body
+    block : bool
+      var x#3: u8
+        int 1 : u8
+      assign x#3
+        binary + : u8
+          local x#3 : u8
+          local a#0 : u8
+      assign x#3
+        binary << : u8
+          local x#3 : u8
+          int 1 : u8
+      block : bool
+        let %t#4: u8
+          local b#1 : u8
+        binary && : bool
+          binary < : bool
+            local a#0 : u8
+            local %t#4 : u8
+          binary <= : bool
+            local %t#4 : u8
+            local c#2 : u8
+exec fn g() -> i64
+  body
+    int -9223372036854775808 : i64
+ghost fn bigger(n#5: u32) -> ()
+  ensures
+    binary > : bool [spec]
+      binary + : int [spec]
+        local n#5 : u32 [spec]
+        int 1 : u32 [spec]
+      local n#5 : u32 [spec]
+  body
+    block : () [ghost]
+exec fn h(n#6: u32) -> u32
+  requires
+    binary < : bool [spec]
+      local n#6 : u32 [spec]
+      int 4294967295 : u32 [spec]
+  ensures
+    binary == : bool [spec]
+      result : u32 [spec]
+      binary + : int [spec]
+        local n#6 : u32 [spec]
+        int 1 : u32 [spec]
+  body
+    block : u32
+      ghost let before#7: u32
+        local n#6 : u32 [ghost]
+      assert
+        binary == : bool [spec]
+          local before#7 : u32 [spec]
+          local n#6 : u32 [spec]
+      ghost expr
+        call : () [ghost]
+          item bigger : fn(u32) -> () [ghost]
+          local n#6 : u32 [ghost]
+      binary + : u32
+        local n#6 : u32
+        int 1 : u32

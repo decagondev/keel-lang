@@ -1,0 +1,8 @@
+pub fn intern<A: Alloc>(&mut self, a: &mut A, s: str) -> Result<u32, AllocError>
+    ensures match result {
+        Ok(id) => id < self.count() && self.name(id) == seq.of(s) &&
+            ((self.count() == old(self.count()) && (forall i in 0..self.count(): self.name(i) == old(self.name(i)))) ||
+             (id == old(self.count()) && self.count() == old(self.count()) + 1 &&
+              (forall i in 0..old(self.count()): self.name(i) == old(self.name(i)))))
+        Err(_) => self.count() == old(self.count()) && (forall i in 0..self.count(): self.name(i) == old(self.name(i)))
+    }

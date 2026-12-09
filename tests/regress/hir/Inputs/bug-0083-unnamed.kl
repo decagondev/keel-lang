@@ -1,0 +1,7 @@
+// BUG-0083: `keel check --dump-hir` of a test block and of `const _ = assert(...)`. Neither has a
+// name, and the dump read one: an internal compiler error.
+const _ = assert(2 + 2 == 4)
+
+test "adds" {
+    assert 1 + 1 == 2
+}

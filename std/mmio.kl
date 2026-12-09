@@ -1,0 +1,20 @@
+// std.mmio: memory-mapped device registers (std.mmio(3), KEEL-085). A Reg is a type the compiler
+// represents itself: in C a volatile T, which only `at` can put in a program's hands. Its functions
+// are trusted: their contracts are assumed, and the compiler writes their C (cgen, mmio_builtin).
+// In proofs a read is a value nothing is known about, and a write changes nothing seen.
+
+/// One device register of T's width: u8, u16, u32 or u64.
+pub trusted struct Reg<T> {}
+
+impl<T> Reg<T> {
+    /// One volatile load.
+    pub trusted fn read(&self) -> T
+
+    /// One volatile store, through the shared reference `at` gives.
+    pub trusted fn write(&self, v: T)
+}
+
+/// The register block `R` at the device address `addr`: the one place an address becomes a
+/// reference. That `addr` is the device is the claim no proof checks.
+pub trusted fn at<R>(addr: usize) -> &R
+    requires addr != 0 && addr % align_of::<R>() == 0

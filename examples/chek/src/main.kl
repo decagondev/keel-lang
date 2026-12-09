@@ -1,0 +1,6 @@
+// chek: created by keel new (keel-new(1)).
+use std.io
+
+fn main() {
+    io.println("hello, chek")
+}

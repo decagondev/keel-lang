@@ -1,0 +1,4 @@
+# Golden: spans when a `>=` or `>>=` closes type arguments (KEEL-126). Each type ends after its own
+# `>` and the `=` is the body's, so spans nest (PARSE-002). READ it after --update.
+# RUN: %{keel} -C %S check --dump-ast Inputs/close-angle.kl
+# EXPECT-OUT-FILE: golden/close-angle-spans.txt

@@ -1,0 +1,5 @@
+# KEEL-111: the self-hosted compiler trusts nothing of its own. Every line of keelc/ is proven;
+# what it trusts is std's (keel audit --std budgets that).
+# RUN: cp -R %S/../../keelc/keel.toml %S/../../keelc/src %t/ && %{keel} -C %t audit --max-trusted 0 > %t/out; s=$?; grep "^keelc:" %t/out | sed 's/of [0-9]* code/of N code/'; echo "exit $s"
+# EXPECT-OUT: keelc: 0 of N code lines trusted (0.0%)
+# EXPECT-OUT: exit 0

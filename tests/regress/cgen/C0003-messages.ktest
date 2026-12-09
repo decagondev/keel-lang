@@ -1,0 +1,11 @@
+# What keel-build(1) TARGETS' C0003 says (KEEL-084): what is not available, and the help why, or
+# what to write instead. C0003-*.kl pin the places.
+# RUN: for f in main io heap; do %{keel} build --target freestanding-x86_64 %S/C0003-$f.kl; done 2>&1 | grep -E '^error|help:' | sed 's/^ *//'
+# EXPECT-OUT: error[C0003]: `fn main()` is not available in a freestanding program
+# EXPECT-OUT: = help: export an entry point instead: `@export("kmain") fn kmain()` (keel-build(1) TARGETS)
+# EXPECT-OUT: error[C0003]: `std.io` is not available in a freestanding program
+# EXPECT-OUT: = help: it prints, and a freestanding program has nowhere to print to (keel-build(1) TARGETS)
+# EXPECT-OUT: error[C0003]: `Vec` is not available in a freestanding program
+# EXPECT-OUT: = help: it allocates, and a freestanding program has no heap (keel-build(1) TARGETS, std(3))
+# EXPECT-OUT: error[C0003]: `Box` is not available in a freestanding program
+# EXPECT-OUT: = help: it allocates, and a freestanding program has no heap (keel-build(1) TARGETS, std(3))

@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel.toml(5) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a class="current" href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL.TOML(5)</span><span>Keel Manual</span><span>KEEL.TOML(5)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keeltoml5">keel.toml(5)</h1>
+<h2 id="name">NAME</h2>
+<p>keel.toml: the package manifest format</p>
+<p><strong>Available:</strong> W2. Freestanding targets since W5 (KEEL-084), cvc5 with W6 (KEEL-043), and dependencies other than <code>std</code> wait on the package manager question (Q-04, W6). Until modules span files (KEEL-025), a package is one file: <code>src/main.kl</code>, or <code>src/lib.kl</code> for a library.</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-sh">keel.toml   (at the package root)
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>A small TOML file at the root of a package. keel-new(1) writes one. <strong>Unknown keys are errors</strong> (D0002), so a typo cannot silently change a build.</p>
+<pre><code class="language-toml">[package]
+name    = &quot;ringbuf&quot;        # required
+version = &quot;0.1.0&quot;          # required, semver
+keel    = &quot;0.0&quot;            # minimum keel version
+
+[build]
+target  = &quot;native&quot;         # native | freestanding-x86_64 | freestanding-riscv64
+cc      = &quot;cc&quot;             # C compiler
+opt     = 2                # 0..3
+linker_script = &quot;link.ld&quot;  # freestanding only
+boot    = &quot;boot.S&quot;         # extra assembly linked first (freestanding)
+
+[proof]
+solver     = &quot;z3&quot;          # z3 | cvc5
+timeout_ms = 2000
+jobs       = 0             # 0 = number of cores
+
+[deps]
+std = { builtin = true }
+</code></pre>
+<h2 id="finding-the-package">FINDING THE PACKAGE</h2>
+<p>A command given a <code>.kl</code> file works on that file alone, and no <code>keel.toml</code> is read. Otherwise the command works on a package:</p>
+<ul>
+<li><strong>With no path</strong>, keel looks for <code>keel.toml</code> in the current directory (or the <code>-C</code> directory), then in each parent in turn, and uses the first it finds.</li>
+<li><strong>With a directory</strong>, that directory must hold a <code>keel.toml</code>.</li>
+<li>Neither finds one: <code>D0003</code>, exit <code>2</code>.</li>
+</ul>
+<p>The directory holding <code>keel.toml</code> is the <strong>package root</strong>. The package's source is <code>src/main.kl</code>, else <code>src/lib.kl</code>; neither is an error (exit <code>2</code>). Builds go to <code>.keel/build/</code> under the root, the program is named after <code>package.name</code>, and proofs are cached in <code>.keel/cache/</code> under the root. So <code>keel build</code> gives the same result from any directory inside the package.</p>
+<h2 id="syntax">SYNTAX</h2>
+<p>The subset of TOML 1.0 keel reads. Anything outside it is <code>D0001</code>, at the place it starts:</p>
+<ul>
+<li><strong>Comments</strong> run from <code>#</code> to the end of the line.</li>
+<li><strong>Tables:</strong> <code>[name]</code> on a line of its own. Each table may appear once.</li>
+<li><strong>Keys and values:</strong> <code>key = value</code>, one per line. A key is letters, digits, <code>_</code> and <code>-</code>. A key may appear once per table. Keys before the first table, and dotted keys (<code>a.b = 1</code>), are not allowed.</li>
+<li><strong>Strings:</strong> <code>"..."</code> on one line, with the escapes <code>\"</code>, <code>\\</code>, <code>\n</code>, <code>\t</code> and <code>\uXXXX</code>.</li>
+<li><strong>Integers:</strong> decimal digits, with an optional leading <code>-</code> and <code>_</code> between digits.</li>
+<li><strong>Booleans:</strong> <code>true</code>, <code>false</code>.</li>
+<li><strong>Inline tables:</strong> <code>{ key = value, ... }</code> on one line (used by <code>[deps]</code>). They do not nest.</li>
+<li><strong>Not read:</strong> arrays, literal strings (<code>'...'</code>), multi-line strings, floats, dates, and <code>[[array tables]]</code>.</li>
+</ul>
+<h2 id="keys">KEYS</h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>package.name</code></td>
+<td>string</td>
+<td>required</td>
+<td>The package's name: letters, digits, <code>_</code> and <code>-</code>, starting with a letter. The program is <code>.keel/build/&lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>package.version</code></td>
+<td>string</td>
+<td>required</td>
+<td><code>MAJOR.MINOR.PATCH</code>, three numbers without leading zeros (a <code>-pre</code> suffix is allowed)</td>
+</tr>
+<tr>
+<td><code>package.keel</code></td>
+<td>string</td>
+<td>any</td>
+<td>The oldest keel that may build the package, <code>MAJOR.MINOR</code>. An older keel stops with <code>D0001</code></td>
+</tr>
+<tr>
+<td><code>build.target</code></td>
+<td>string</td>
+<td><code>"native"</code></td>
+<td><code>native</code> builds a hosted program; <code>freestanding-x86_64</code> and <code>freestanding-riscv64</code> build code with no operating system (keel-build(1) TARGETS). <code>--target</code> overrides it</td>
+</tr>
+<tr>
+<td><code>build.cc</code></td>
+<td>string</td>
+<td><code>$CC</code>, then <code>cc</code></td>
+<td>The C compiler, a command with options if needed. It comes before <code>$CC</code></td>
+</tr>
+<tr>
+<td><code>build.opt</code></td>
+<td>integer</td>
+<td><code>1</code>, <code>2</code> with <code>--release</code></td>
+<td>The C optimization level, <code>0</code> to <code>3</code>, for every build</td>
+</tr>
+<tr>
+<td><code>build.linker_script</code></td>
+<td>string</td>
+<td>none</td>
+<td>A linker script, relative to the package root: the build links an <code>.elf</code> with it. Freestanding only: <code>D0001</code> with <code>native</code></td>
+</tr>
+<tr>
+<td><code>build.boot</code></td>
+<td>string</td>
+<td>none</td>
+<td>An assembly file (<code>.S</code>), relative to the package root, linked first into the <code>.elf</code>; it needs <code>linker_script</code> (<code>D0001</code> without one). Freestanding only: <code>D0001</code> with <code>native</code></td>
+</tr>
+<tr>
+<td><code>proof.solver</code></td>
+<td>string</td>
+<td><code>"z3"</code></td>
+<td><code>z3</code>, or <code>cvc5</code> for a keel built with it (<code>D0001</code> from one without: keel-prove(1) CROSS-CHECKING). The cache keeps each solver's proofs apart</td>
+</tr>
+<tr>
+<td><code>proof.timeout_ms</code></td>
+<td>integer</td>
+<td><code>2000</code></td>
+<td>The default per-obligation timeout, at least 1. <code>--timeout</code> overrides it</td>
+</tr>
+<tr>
+<td><code>proof.jobs</code></td>
+<td>integer</td>
+<td><code>0</code></td>
+<td>Proof workers; <code>0</code> means one per core. <code>-j</code> overrides it</td>
+</tr>
+<tr>
+<td><code>deps.&lt;name&gt;</code></td>
+<td>inline table</td>
+<td>none</td>
+<td>A dependency. Only <code>std = { builtin = true }</code> is read; any other is <code>D0001</code> until Q-04 is decided</td>
+</tr>
+</tbody>
+</table>
+<p>A key of the wrong type, or a value outside its range, is <code>D0001</code>. Every table is optional except <code>[package]</code>.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>D0001</code></td>
+<td>Not the TOML subset above, a missing required key, a value of the wrong type or range, or a feature not available yet</td>
+</tr>
+<tr>
+<td><code>D0002</code></td>
+<td>A table or key keel does not know, with a did-you-mean when one is close</td>
+</tr>
+<tr>
+<td><code>D0003</code></td>
+<td>No <code>keel.toml</code> here or in any parent</td>
+</tr>
+</tbody>
+</table>
+<p>Each is reported at its place in <code>keel.toml</code>, and the command exits <code>2</code> (a problem with the project, not the source).</p>
+<h2 id="examples">EXAMPLES</h2>
+<pre><code class="language-sh">keel new demo &amp;&amp; cd demo &amp;&amp; keel run      # prints: hello, demo
+</code></pre>
+<p>A misspelt key:</p>
+<pre><code class="language-toml">[build]
+optt = 2
+</code></pre>
+<pre><code class="language-text">error[D0002]: unknown key `optt` in [build]
+ --&gt; keel.toml:2:1
+  |
+2 | optt = 2
+  | ^^^^
+  = help: did you mean `opt`?
+</code></pre>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-new.1.html">keel-new(1)</a>, <a href="keel-build.1.html">keel-build(1)</a>, <a href="keel.1.html">keel(1)</a></p><p class="srcline">Source: <code>manual/keel.toml.5.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#finding-the-package">FINDING THE PACKAGE</a></li><li class="l2"><a href="#syntax">SYNTAX</a></li><li class="l2"><a href="#keys">KEYS</a></li><li class="l2"><a href="#diagnostics">DIAGNOSTICS</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

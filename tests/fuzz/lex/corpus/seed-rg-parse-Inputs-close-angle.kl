@@ -1,0 +1,3 @@
+fn none() -> Option<Option<u32>>= None
+
+fn one() -> Option<u8>= None

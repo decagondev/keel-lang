@@ -1,0 +1,10 @@
+// P0005: non-associative operators combined without parentheses.
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0005 @ 7:19
+// EXPECT-CODE: P0005 @ 8:18
+// EXPECT-CODE: P0005 @ 9:17
+fn f() = a <==> b <==> c
+fn g() = a ==> b <==> c
+fn h() = 0 .. 5 .. 9
+fn ok() = (a <==> b) <==> c

@@ -1,0 +1,44 @@
+# Long fuzz runs, started by hand (KEEL-019). The W2 exit gate is 24 hours of cumulative fuzzing of
+# lex and parse with no crash: about five runs of 330 minutes per target. Crashes are filed like
+# the nightly's. Record each run's hours in living/DEVLOG.md until the gate is met.
+name: fuzz-long
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Fuzz target"
+        type: choice
+        options: [parse, lex, diag_render, source_map]
+        default: parse
+      minutes:
+        description: "Minutes of fuzzing (at most 330, so the job fits its 360)"
+        default: "330"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: fuzz-long-${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360        # manual-only workflow budget (CI-003)
+    permissions:
+      contents: read
+      issues: write             # report_crash (CI-004)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: tools/ci/lane.sh deps fuzz
+      - run: tools/ci/lane.sh fuzz ${{ inputs.target }} ${{ inputs.minutes }}m
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: crash-${{ inputs.target }}
+          path: build/fuzz/artifacts/
+      - if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/lane.sh report_crash ${{ inputs.target }} "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

@@ -1,0 +1,5 @@
+# KEEL-039's acceptance: every .smt2 `keel prove --smt-out` writes for tests/proofs/must_pass/ replays
+# with the z3 binary to keel's own verdict. Registered only when CMake finds z3 (it comes with
+# the z3-solver pip package CI installs). The count pins how many queries were replayed.
+# RUN: sh %S/smt-replay.sh --proven %{keel} %{z3} $(ls %S/../proofs/must_pass/*.kl | grep -v -e '/map' -e '/intern')
+# EXPECT-OUT: 4286 queries replayed to keel's verdict

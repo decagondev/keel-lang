@@ -1,0 +1,37 @@
+// The laws a proof assumes are the ones it reaches (KEEL-091, docs/architecture/06 section on
+// facts): a lemma about products, in a module where the `Int` bound brings std.core's Ord and Eq
+// laws for several integer types, proves as it does alone. With every law assumed, the
+// quantifiers about `cmp` cost the solver its nonlinear arithmetic and it timed out (V0011).
+// RUN: %{keel} prove %s
+// EXPECT-EXIT: 0
+lemma mul_le(x: int, y: int, b: int)
+    requires x <= y && b >= 0
+    ensures x * b <= y * b
+{}
+
+lemma div_le(a: int, b: int, m: int)
+    requires a >= 0 && b > 0 && m >= 0
+    ensures (a <= m / b) == (a * b <= m)
+{
+    ghost let q = m / b
+    ghost let r = m - q * b
+    assert 0 <= r && r < b
+    if a <= q {
+        mul_le(a, q, b)
+    } else {
+        mul_le(q + 1, a, b)
+        ghost let s = q * b
+        assert (q + 1) * b == s + b
+    }
+}
+
+fn biggest<T: Int>(a: T, b: T) -> T
+    ensures result == a || result == b
+= if a.cmp(&b) == Less { b } else { a }
+
+fn uses() {
+    let w = biggest(1u8, 2)
+    let x = biggest(3u16, 4)
+    let y = biggest(5u32, 6)
+    let z = biggest(1i32, 2)
+}

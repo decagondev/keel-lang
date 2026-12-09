@@ -1,0 +1,4 @@
+# Tagged examples become ktest files; --max-wave gates by wave; untagged fragments are skipped.
+# RUN: %{python} %S/../../../tools/manual/extract_examples.py --manual %S/fixtures/good --out %t/out --max-wave 1
+# RUN: cd %t/out && for f in *.kl; do echo "== $f"; cat "$f"; done
+# EXPECT-OUT-FILE: golden/wave1.txt

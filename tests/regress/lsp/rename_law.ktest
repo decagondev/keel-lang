@@ -1,0 +1,5 @@
+# keel-lsp(1) Rename, law LSP-003 (KEEL-102): on every example, each definition a name goes to and
+# prepareRename accepts is renamed to a fresh name; each rename is accepted, and the renamed
+# example checks with the same diagnostic codes as before.
+# RUN: cp -r %S/../../../examples . && find examples -name .keel -prune -exec rm -rf {} + && %{python} %S/rename_law.py %{keel} examples
+# EXPECT-OUT-FILE: golden/rename_law.txt

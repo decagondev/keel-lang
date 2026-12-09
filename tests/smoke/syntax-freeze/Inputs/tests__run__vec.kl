@@ -1,0 +1,81 @@
+// run: Vec and Box (KEEL-074, std.vec(3), std.box(3)) on every compiler and level, and under ASan
+// and UBSan with leaks checked (the acceptance: a program using Vec runs clean): pushes that grow
+// the buffer past its first capacity, `len`, `get`, `set`, `pop`, `as_slice`; a Vec of values that
+// need dropping (`set` drops the old element; the Vec drops the rest in order when it goes); and a
+// Box made, taken apart with `into_inner`, and its value dropped; and a Box whose value `set`
+// replaces (the old value dropped then, the new one with the Box).
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 10
+// EXPECT-OUT: 9
+// EXPECT-OUT: 100
+// EXPECT-OUT: 81
+// EXPECT-OUT: 9
+// EXPECT-OUT: d2
+// EXPECT-OUT: 9
+// EXPECT-OUT: d9
+// EXPECT-OUT: d30
+// EXPECT-OUT: set
+// EXPECT-OUT: d31
+// EXPECT-OUT: end
+// EXPECT-OUT: d1
+// EXPECT-OUT: d20
+// EXPECT-OUT: d3
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use std.box.{Box}
+use std.io
+
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+        io.print("d")
+        io.println_u64(self.id as u64)
+    }
+}
+
+fn main() {
+    var heap = SysAlloc.new()
+    var v: Vec<u32> = Vec.new()
+    var i: u32 = 0
+    while i < 10
+        decreases 10 - i
+    {
+        let r = v.push(&mut heap, i * i)
+        i += 1
+    }
+    io.println_u64(v.len() as u64)
+    if v.len() > 3 {
+        io.println_u64(*v.get(3) as u64)
+        v.set(3, 100)
+        io.println_u64(*v.get(3) as u64)
+    }
+    let last = v.pop()
+    io.println_u64(last.unwrap_or(0) as u64)
+    let s = v.as_slice()
+    io.println_u64(s.len as u64)
+    var ns: Vec<N> = Vec.new()
+    let a = ns.push(&mut heap, N { id: 1 })
+    let b = ns.push(&mut heap, N { id: 2 })
+    let c = ns.push(&mut heap, N { id: 3 })
+    if ns.len() > 1 { ns.set(1, N { id: 20 }) }
+    let bx = Box.new(&mut heap, N { id: 9 })
+    match bx {
+        Ok(b) => {
+            let inner = b.into_inner()
+            io.println_u64(inner.id as u64)
+        }
+        Err(_) => {}
+    }
+    match Box.new(&mut heap, N { id: 30 }) {
+        Ok(b) => {
+            var c = b
+            c.set(N { id: 31 })
+            io.println("set")
+        }
+        Err(_) => {}
+    }
+    io.println("end")
+}

@@ -1,0 +1,17 @@
+fn add(a: u64, // inside the parameters
+       b: u64) -> u64 = a + b
+
+fn main() {
+    let x = add(1, // inside the arguments
+                2)
+    let y = x +
+        // inside an expression
+        1
+    let z = Point { a: 1, // inside a struct literal
+                    b: 2 }
+}
+
+struct Point {
+    a: u64
+    b: u64
+}

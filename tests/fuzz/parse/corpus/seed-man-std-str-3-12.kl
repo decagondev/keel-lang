@@ -1,0 +1,6 @@
+pub fn find(s: str, b: u8) -> Option<usize>
+    ensures match result {
+        Some(i) => i < s.len && s[i] == b && (forall j in 0..i: s[j] != b) &&
+            (b < 0x80 ==> is_boundary(s, i) && is_boundary(s, i + 1))
+        None => forall i in 0..s.len: s[i] != b
+    }

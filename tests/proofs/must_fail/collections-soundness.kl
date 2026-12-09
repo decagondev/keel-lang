@@ -1,0 +1,63 @@
+// must_fail: traps an unsound encoding of seq, set and map would prove (KEEL-096), and one for
+// the `if` join: what a branch learned holds only under its condition. Each assert is false for
+// some input, so each is V0008 (one function each: a failed assert is assumed after it). A map's
+// key count is the last two (KEEL-095).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 19:5
+// EXPECT-CODE: V0008 @ 22:5
+// EXPECT-CODE: V0008 @ 26:5
+// EXPECT-CODE: V0008 @ 30:5
+// EXPECT-CODE: V0008 @ 34:5
+// EXPECT-CODE: V0008 @ 39:5
+// EXPECT-CODE: V0008 @ 45:5
+// EXPECT-CODE: V0008 @ 49:5
+// EXPECT-CODE: V0008 @ 52:5
+// EXPECT-CODE: V0008 @ 57:5
+// EXPECT-CODE: V0008 @ 62:5
+fn push_grows(a: &[u8], x: u8) {
+    assert seq.of(a).push(x).len == seq.of(a).len      // one longer
+}
+fn concat_order(a: &[u8], b: &[u8]) {
+    assert seq.of(a) + seq.of(b) == seq.of(b) + seq.of(a)   // concatenation does not commute
+}
+fn insert_twice(x: u8, y: u8) {
+    ghost let e: set<u8> = set.empty()
+    assert e.insert(x).insert(y).len == 2              // not when y == x
+}
+fn only_inserted(x: u8, y: u8) {
+    ghost let e: set<u8> = set.empty()
+    assert e.insert(x).contains(y)                     // only x is in it
+}
+fn map_at_key(x: u8, y: u8) {
+    ghost let m: map<u8, u8> = map.empty()
+    assert m.insert(x, 1)[y] == 1                      // only at x
+}
+fn update_changes(a: &[u8], x: u8)
+    requires a.len > 0
+{
+    assert seq.of(a).update(0, x) == seq.of(a)         // unless a[0] == x
+}
+fn branch(n: u32) {
+    if n > 5 {
+        assert n > 0                                   // proven: learned under n > 5
+    }
+    assert n > 0                                       // not when n == 0
+}
+fn keys_of_empty(x: u8) {
+    ghost let m: map<u8, u8> = map.empty()
+    assert m.keys().contains(x)                        // no keys
+}
+fn longer_not_equal(a: &[u8], x: u8) {
+    assert seq.of(a) == seq.of(a).push(x)              // equal elements as far as a goes, not equal
+}
+fn map_len_insert(x: u8, y: u8) {
+    ghost let e: map<u8, u8> = map.empty()
+    ghost let m = e.insert(x, 1)
+    assert m.insert(y, 2).len == 2                     // y may be x: a new key only adds one
+}
+fn map_len_remove(x: u8, y: u8) {
+    ghost let e: map<u8, u8> = map.empty()
+    ghost let m = e.insert(x, 1)
+    assert m.remove(y).len == 0                        // y may not be a key
+}

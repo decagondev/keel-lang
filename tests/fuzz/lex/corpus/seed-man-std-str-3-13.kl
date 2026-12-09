@@ -1,0 +1,6 @@
+pub fn find_str(s: str, p: str) -> Option<usize>
+    ensures match result {
+        Some(i) => matches(s, p, i) && is_boundary(s, i) && is_boundary(s, i + p.len) &&
+            forall j in 0..i: !matches(s, p, j)
+        None => forall i in 0..s.len - p.len + 1: !matches(s, p, i)
+    }

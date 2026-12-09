@@ -1,0 +1,29 @@
+// std.box: a single owned heap value (std.box(3), KEEL-074). A Box is a type the compiler
+// represents itself: in proofs the value it holds (`view`), in C memory it frees when the Box is
+// dropped. Its functions are trusted: their contracts are assumed, and the compiler writes their C.
+use std.alloc.{Alloc, AllocError}
+
+pub trusted struct Box<T> {}
+
+impl<T> Box<T> {
+    /// `v` on the heap; when there is no memory for it, `v` is dropped.
+    pub trusted fn new<A: Alloc>(a: &mut A, v: T) -> Result<Box<T>, AllocError>
+        ensures match result {
+            Ok(b) => b.view() == v
+            Err(_) => true
+        }
+
+    /// The value it holds: what the proofs see.
+    pub trusted spec fn view(&self) -> T
+
+    pub trusted fn get(&self) -> &T
+        ensures *result == self.view()
+
+    /// The value replaced by `v`; the old one is dropped.
+    pub trusted fn set(&mut self, v: T)
+        ensures self.view() == v
+
+    /// The value, out of the box, which is freed.
+    pub trusted fn into_inner(self) -> T
+        ensures result == self.view()
+}

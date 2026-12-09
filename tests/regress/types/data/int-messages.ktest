@@ -1,0 +1,8 @@
+# What the `Int` bound's refusals say (keel-generics(7) BOUNDS, KEEL-091). int.kl pins their codes
+# and places; the messages tell which rule fired: a type argument names `Int` (not `Ord`, which
+# `Int` brings), a literal of a `T: Int` names the range every integer type holds, and a literal
+# too large for any integer names the limit (BUG-0044: refused, never wrapped).
+# RUN: %{keel} check %S/int.kl 2>&1 | grep -oE 'error\[T0001\]: (`bool` is not `Int`|a literal of a `T: Int`.*|the literal `18446744073709551616`.*)' | sort -u
+# EXPECT-OUT: error[T0001]: `bool` is not `Int`
+# EXPECT-OUT: error[T0001]: a literal of a `T: Int` fits every integer type: 0 to 127
+# EXPECT-OUT: error[T0001]: the literal `18446744073709551616` is larger than a literal can be: 18446744073709551615 (u64.MAX)

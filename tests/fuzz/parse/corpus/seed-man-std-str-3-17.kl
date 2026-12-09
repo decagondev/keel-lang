@@ -1,0 +1,7 @@
+pub fn char_len(s: str, i: usize) -> usize
+    requires is_boundary(s, i) && i < s.len
+    ensures result == width(s[i]) && 1 <= result && result <= 4
+    ensures i + result <= s.len && is_boundary(s, i + result)
+pub fn char_at(s: str, i: usize) -> u32
+    requires is_boundary(s, i) && i < s.len
+    ensures result == decode(s, i) && result < 0x110000 && !(0xD800 <= result && result <= 0xDFFF)

@@ -1,0 +1,4 @@
+# LIVING-001: a bad base ref is a clear error (exit 2), not a Python traceback.
+# RUN: sh %S/scenario.sh %t/r code
+# RUN: cd %t/r && %{python} %S/../../../tools/ci/check_living_docs.py --base no-such-branch
+# EXPECT-EXIT: 2

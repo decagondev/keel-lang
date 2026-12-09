@@ -1,0 +1,163 @@
+// run: more drops (KEEL-073): parameters after locals; Option's payload taken by an arm and a
+// generic instance passing a value on; a struct's own `drop` before its fields'; an array's
+// elements in order; `break`; temporaries of an `if`, a `while` (each test) and a `match`
+// subject; a value moved and given back in a loop; and a method taking `self`.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: take
+// EXPECT-OUT: d2
+// EXPECT-OUT: body
+// EXPECT-OUT: d3
+// EXPECT-OUT: d1
+// EXPECT-OUT: take
+// EXPECT-OUT: d10
+// EXPECT-OUT: option done
+// EXPECT-OUT: d11
+// EXPECT-OUT: built
+// EXPECT-OUT: outer
+// EXPECT-OUT: d20
+// EXPECT-OUT: d21
+// EXPECT-OUT: array
+// EXPECT-OUT: d30
+// EXPECT-OUT: d31
+// EXPECT-OUT: d40
+// EXPECT-OUT: d41
+// EXPECT-OUT: broke
+// EXPECT-OUT: d50
+// EXPECT-OUT: then
+// EXPECT-OUT: d51
+// EXPECT-OUT: round
+// EXPECT-OUT: d51
+// EXPECT-OUT: round
+// EXPECT-OUT: d51
+// EXPECT-OUT: take
+// EXPECT-OUT: d52
+// EXPECT-OUT: conditions done
+// EXPECT-OUT: take
+// EXPECT-OUT: d60
+// EXPECT-OUT: take
+// EXPECT-OUT: d61
+// EXPECT-OUT: in loop done
+// EXPECT-OUT: d62
+// EXPECT-OUT: eat
+// EXPECT-OUT: d70
+use std.io
+
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+        io.print("d")
+        io.println_u64(self.id as u64)
+    }
+}
+
+impl N {
+    fn eat(self) {
+        io.println("eat")
+    }
+}
+
+struct Outer {
+    a: N
+    b: N
+}
+
+impl Drop for Outer {
+    fn drop(&mut self) {
+        io.println("outer")
+    }
+}
+
+enum Two { One(N), Zero }
+
+fn make(id: u8) -> N = N { id: id }
+
+fn take(n: N) {
+    io.println("take")
+}
+
+fn keep<T>(x: T) -> T = x
+
+fn two(id: u8) -> Two = One(make(id))
+
+fn params(p: N, q: N) {
+    let r = make(3)
+    take(q)
+    io.println("body")
+}
+
+fn option() {
+    let o = Some(make(10))
+    let n: Option<N> = None
+    let m = n
+    match o {
+        Some(x) => take(x)
+        None => io.println("none")
+    }
+    let k = keep(make(11))
+    io.println("option done")
+}
+
+fn outer() {
+    let o = Outer { a: make(20), b: make(21) }
+    io.println("built")
+}
+
+fn arrays() {
+    let a = [make(30), make(31)]
+    io.println("array")
+}
+
+fn breaks() {
+    var i = 0u8
+    while i < 5
+        decreases 5 - i
+    {
+        let n = make(40 + i)
+        if i == 1 { break }
+        i += 1
+    }
+    io.println("broke")
+}
+
+fn conditions() {
+    if make(50).id == 50 { io.println("then") }
+    var i = 0u8
+    while make(51).id > i && i < 2
+        decreases 2 - i
+    {
+        io.println("round")
+        i += 1
+    }
+    match two(52) {
+        One(n) => take(n)
+        Zero => io.println("zero")
+    }
+    io.println("conditions done")
+}
+
+fn in_loop() {
+    var x = make(60)
+    var i = 0u8
+    while i < 2
+        decreases 2 - i
+    {
+        take(x)
+        x = make(61 + i)
+        i += 1
+    }
+    io.println("in loop done")
+}
+
+fn main() {
+    params(make(1), make(2))
+    option()
+    outer()
+    arrays()
+    breaks()
+    conditions()
+    in_loop()
+    make(70).eat()
+}

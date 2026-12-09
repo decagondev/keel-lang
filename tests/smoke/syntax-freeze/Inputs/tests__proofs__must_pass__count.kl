@@ -1,0 +1,24 @@
+// must_pass: counting occurrences in a slice, exactly: the invariant is a recursive spec fn of the
+// prefix, kept because `occ(a, key, i + 1)` unfolds to a body that mentions `occ(a, key, i)`, the
+// same function the invariant names (Q-15, KEEL-041) (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+spec fn occ(a: &[u32], key: u32, n: usize) -> nat
+    requires n <= a.len
+    decreases n
+= if n == 0 { 0 } else { occ(a, key, n - 1) + (if a[n - 1] == key { 1 } else { 0 }) }
+
+fn count(a: &[u32], key: u32) -> usize
+    ensures result == occ(a, key, a.len)
+    ensures result <= a.len
+    ensures result == 0 <==> (forall i in 0..a.len: a[i] != key)
+{
+    var n: usize = 0
+    for i in 0..a.len
+        invariant n <= i
+        invariant n == occ(a, key, i)
+        invariant n == 0 <==> (forall j in 0..i: a[j] != key)
+    {
+        if a[i] == key { n += 1 }
+    }
+    n
+}

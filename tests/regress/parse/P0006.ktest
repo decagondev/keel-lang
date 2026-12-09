@@ -1,0 +1,5 @@
+# P0006: nested too deeply. 100 000 open parentheses must give one diagnostic, not a stack overflow.
+# RUN: %{python} -c "import sys; sys.stdout.write('fn f() = ' + '(' * 100000 + '1' + ')' * 100000 + '\n')" > %t/deep.kl
+# RUN: %{keel} check --stop-after=parse --diag=json %t/deep.kl
+# EXPECT-EXIT: 1
+# EXPECT-CODE: P0006 @ 1:266

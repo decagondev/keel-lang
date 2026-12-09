@@ -1,0 +1,42 @@
+// run: std.num (KEEL-091, std.num(3)) at several widths on every compiler and level, and under
+// ASan and UBSan: truncation in both directions and from a negative value, a checked add that
+// overflows, a saturating multiply, the bit counts of a positive and a negative value, align_up,
+// is_pow2, pow2, and a checked add used to average without overflowing.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 44
+// EXPECT-OUT: -56
+// EXPECT-OUT: -1
+// EXPECT-OUT: none
+// EXPECT-OUT: -32768
+// EXPECT-OUT: 7
+// EXPECT-OUT: 3
+// EXPECT-OUT: 64
+// EXPECT-OUT: 16
+// EXPECT-OUT: pow2
+// EXPECT-OUT: 1024
+// EXPECT-OUT: 4000000000
+use std.num
+use std.io
+
+fn average(a: u32, b: u32) -> u32 = match num.checked_add(a, b) {
+    Some(s) => s / 2
+    None => a / 2 + b / 2
+}
+
+fn main() {
+    let t: u8 = num.trunc(300u32)
+    let s: i8 = num.trunc(200u32)
+    let n: i8 = num.trunc(-1i64)
+    io.println_u64(t as u64)
+    io.println_i64(s as i64)
+    io.println_i64(n as i64)
+    if num.checked_add(200u8, 100) == None { io.println("none") }
+    io.println_i64(num.saturating_mul(-100i16, 400) as i64)
+    io.println_u64(num.leading_zeros(1u8) as u64)
+    io.println_u64(num.trailing_zeros(-8i32) as u64)
+    io.println_u64(num.count_ones(-1i64) as u64)
+    io.println_u64(num.align_up(13, 8) as u64)
+    if num.is_pow2(64) && !num.is_pow2(96) { io.println("pow2") }
+    io.println_u64(num.pow2(10))
+    io.println_u64(average(4000000000, 4000000000) as u64)
+}

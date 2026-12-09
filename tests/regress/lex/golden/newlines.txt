@@ -1,0 +1,72 @@
+1:1 let
+1:5 ident a
+1:7 =
+1:9 int 1
+2:1 end let
+2:5 ident sum
+2:9 =
+2:11 ident a
+2:13 +
+3:5 nl ident b
+4:1 end let
+4:5 ident call
+4:10 =
+4:12 ident f
+4:13 (
+4:14 ident a
+4:15 ,
+5:5 nl ident b
+5:6 )
+6:1 end let
+6:5 ident xs
+6:8 =
+6:10 [
+6:11 int 1
+6:12 ,
+7:5 nl int 2
+7:6 ]
+8:1 end let
+8:5 ident chain
+8:11 =
+8:13 ident xs
+9:5 nl .
+9:6 ident len
+10:1 end let
+10:5 ident pitfall
+10:13 =
+10:15 ident a
+11:5 end -
+11:7 ident b
+12:1 end fn
+12:4 ident g
+12:5 (
+12:6 )
+12:8 ->
+12:11 ident u32
+13:5 nl ensures
+13:13 result
+13:20 >
+13:22 int 0
+14:1 end {
+15:5 nl ident f
+15:6 (
+15:7 {
+16:9 nl ident x
+17:9 end ident y
+18:5 end }
+18:6 )
+19:1 end }
+20:1 end if
+20:4 ident ok
+20:7 {
+20:9 ident a
+20:10 (
+20:11 )
+20:13 }
+21:1 nl else
+21:6 {
+21:8 ident b
+21:9 (
+21:10 )
+21:12 }
+22:1 end eof

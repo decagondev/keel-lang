@@ -1,0 +1,9 @@
+// must_fail V0011: an obligation the solver cannot decide within the budget is an error, never a
+// proof (keel-prove(1)): Fermat's cubic case, with 50 ms.
+// RUN: %{keel} prove --timeout 50 --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0011 @ 8:13
+fn fermat(x: u32, y: u32, z: u32) -> bool
+    requires 0 < x && 0 < y && 0 < z
+    ensures x * x * x + y * y * y != z * z * z
+= true

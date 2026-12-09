@@ -1,0 +1,8 @@
+# Golden: the C `keel build --paranoid` writes (KEEL-059, keel-build(1) PARANOID): each proven
+# operation also checked right before it, with its file, line and column: the index, the addition
+# (through the overflow builtin) and the division, and the runnable assert kept. READ it after
+# --update.
+# RUN: cp %S/Inputs/checked.kl %t/checked.kl
+# RUN: %{keel} -C %t build --emit c --paranoid checked.kl
+# RUN: cat %t/.keel/build/c/checked.c
+# EXPECT-OUT-FILE: golden/checked.txt

@@ -1,0 +1,6 @@
+pub enum FsError {
+    NotFound  // no such file, or a directory on the way does not exist
+    Denied    // the operating system refused it
+    NoMemory  // the allocator could not hold the file
+    Failed    // anything else: a read or write error, a zero byte in the path, a file over 2^62 bytes
+}

@@ -1,0 +1,15 @@
+// must_pass: casts proven to keep the value (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn low_byte(x: u32) -> u8
+    requires x < 256
+    ensures result == x
+= x as u8
+
+fn widen(x: i16) -> i64
+    ensures result == x
+= x as i64
+
+fn to_index(x: i32) -> usize
+    requires x >= 0
+    ensures result == x
+= x as usize

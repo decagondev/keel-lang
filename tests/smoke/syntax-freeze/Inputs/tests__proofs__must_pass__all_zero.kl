@@ -1,0 +1,13 @@
+// must_pass: a universal check over a slice (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn all_zero(a: &[u8]) -> bool
+    ensures result ==> (forall i in 0..a.len: a[i] == 0)
+    ensures !result ==> (exists i in 0..a.len: a[i] != 0)
+{
+    for i in 0..a.len
+        invariant forall j in 0..i: a[j] == 0
+    {
+        if a[i] != 0 { return false }
+    }
+    true
+}

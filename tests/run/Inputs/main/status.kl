@@ -1,0 +1,2 @@
+// fn main() -> i32 (keel-functions(7) ENTRY POINT, KEEL-110): its value is the exit status.
+fn main() -> i32 = 7

@@ -1,0 +1,43 @@
+1:1 doc /// Doc.
+2:1 end fn
+2:4 ident add
+2:7 (
+2:8 ident a
+2:9 :
+2:11 ident u32
+2:14 ,
+2:16 ident b
+2:17 :
+2:19 ident u32
+2:22 )
+2:24 ->
+2:27 ident u32
+3:5 nl ensures
+3:13 result
+3:20 ==
+3:23 ident a
+3:25 +
+3:27 ident b
+4:1 nl =
+4:3 ident a
+4:5 +
+4:7 ident b
+6:1 end let
+6:5 ident s
+6:7 =
+6:9 str "hi\n"
+7:1 end let
+7:5 ident c
+7:7 =
+7:9 byte b'x'
+8:1 end let
+8:5 _
+8:7 =
+8:9 ident x
+8:11 <==>
+8:16 ident y
+8:17 ;
+8:19 ident z
+8:21 ..=
+8:25 int 9
+9:1 end eof

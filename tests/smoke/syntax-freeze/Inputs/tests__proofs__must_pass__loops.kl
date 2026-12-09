@@ -1,0 +1,143 @@
+// must_pass: loops (KEEL-036). Invariants on entry and kept, what the loop does not change stays
+// known, for loops' automatic invariant and measure, break and continue, nested loops, and
+// termination of loops and of recursion (direct, mutual, lexicographic).
+// RUN: %{keel} prove --diag=json %s
+
+/// Gauss: the automatic invariant and measure of a for loop over 0..=n.
+fn sum_to(n: u32) -> u64
+    ensures result == n * (n + 1) / 2
+{
+    var total: u64 = 0
+    for i in 0..=n
+        invariant total == i * (i - 1) / 2
+    {
+        total += i as u64
+    }
+    total
+}
+
+/// A while with its own invariant and measure; `k` is not assigned in the loop, so what is known
+/// about it before the loop is still known inside and after.
+fn count_up(n: u32, k: u32) -> u32
+    requires k < 10
+    ensures result == n
+{
+    var i: u32 = 0
+    while i < n
+        invariant i <= n
+        decreases n - i
+    {
+        assert k < 10
+        i = i + 1
+    }
+    assert k < 10
+    i
+}
+
+/// After a loop over a..b the index has reached b (here through `steps`, which counts them).
+fn steps(a: u32, b: u32) -> u32
+    requires a <= b
+    ensures result == b - a
+{
+    var count: u32 = 0
+    for i in a..b
+        invariant count == i - a
+    {
+        count += 1
+    }
+    count
+}
+
+/// break: after the loop, either the condition is false or the break's state holds.
+fn first_multiple(n: u32, d: u32) -> u32
+    requires d > 0 && n < 1000
+    ensures result <= n
+    ensures result < n ==> result % d == 0
+{
+    var i: u32 = 0
+    while i < n
+        invariant i <= n
+        decreases n - i
+    {
+        if i % d == 0 { break }
+        i += 1
+    }
+    i
+}
+
+/// continue must keep the invariant, and runs a for loop's step: counting the odd numbers below n.
+fn odd_count(n: u32) -> u32
+    ensures result == n / 2
+{
+    var s: u32 = 0
+    for i in 0..n
+        invariant s == i / 2
+    {
+        if i % 2 == 0 { continue }
+        s += 1
+    }
+    s
+}
+
+/// Nested loops: the outer invariant survives the inner loop, which changes only `j` and `c`.
+/// (A constant inner bound keeps the arithmetic linear: `i * n` would be nonlinear, which the
+/// solver handles slowly and unstably. See keel-proving(7).)
+fn pairs(n: u32) -> u64
+    requires n <= 100
+    ensures result == n * 10
+{
+    var c: u64 = 0
+    for i in 0..n
+        invariant c == i * 10
+    {
+        for j in 0..10u32
+            invariant c == i * 10 + j
+        {
+            c += 1
+        }
+    }
+    c
+}
+
+/// An inclusive range to the type's maximum stops without overflowing its step.
+fn all_bytes() -> u32
+    ensures result == 256
+{
+    var c: u32 = 0
+    for b in 0u8..=255
+        invariant c == b
+    {
+        c += 1
+    }
+    c
+}
+
+/// Recursion: a decreasing measure, guarded by the condition that recurses.
+fn gcd(a: u64, b: u64) -> u64
+    decreases b
+= if b == 0 { a } else { gcd(b, a % b) }
+
+/// Mutual recursion: each call shrinks the other's measure.
+fn even(n: u32) -> bool
+    decreases n
+= if n == 0 { true } else { odd(n - 1) }
+
+fn odd(n: u32) -> bool
+    decreases n
+= if n == 0 { false } else { even(n - 1) }
+
+/// Lexicographic: the first measure may stay the same when the second shrinks.
+fn ack(m: u32, n: u32) -> u32
+    decreases m
+    decreases n
+{
+    if m == 0 { return 0 }
+    if n == 0 { return ack(m - 1, 1) }
+    let inner = ack(m, n - 1)
+    ack(m - 1, inner)
+}
+
+/// A recursive spec function terminates too.
+spec fn tri(n: nat) -> nat
+    decreases n
+= if n == 0 { 0 } else { n + tri(n - 1) }

@@ -1,0 +1,26 @@
+error[P0002]: expected `,` or `)`, found `b`
+ --> Inputs/errors.kl:1:15
+  |
+1 | fn add(a: u32 b: u32) -> u32 = a + b
+  |               ^
+
+error[P0002]: expected `;` or a new line, found `let`
+ --> Inputs/errors.kl:4:15
+  |
+4 |     let y = x let z = y
+  |               ^^^
+
+error[P0004]: `ensures` after the body: contracts go between the signature and the body
+  --> Inputs/errors.kl:10:1
+   |
+10 | ensures result == 1
+   | ^^^^^^^
+
+error[P0005]: `<==>` cannot be combined with `==>` or `<==>` without parentheses
+  --> Inputs/errors.kl:12:20
+   |
+12 | fn mix() = a ==> b <==> c
+   |                    ^^^^
+   = help: add parentheses to say which you mean
+
+4 errors

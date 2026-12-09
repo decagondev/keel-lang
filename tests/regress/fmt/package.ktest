@@ -1,0 +1,6 @@
+# keel-fmt(1) with no paths (KEEL-100): the package of the nearest keel.toml, every .kl under its
+# root, run from a subdirectory; its .keel state directory is skipped.
+# RUN: %{keel} new pkg > /dev/null && printf 'fn  main(){}\n' > pkg/src/main.kl && printf 'fn  helper()->u8=0\n' > pkg/src/extra.kl && mkdir -p pkg/.keel && printf 'fn  q()=1\n' > pkg/.keel/q.kl && cd pkg/src && %{keel} fmt && cat main.kl extra.kl ../.keel/q.kl
+# EXPECT-OUT: fn main() {}
+# EXPECT-OUT: fn helper() -> u8 = 0
+# EXPECT-OUT: fn  q()=1

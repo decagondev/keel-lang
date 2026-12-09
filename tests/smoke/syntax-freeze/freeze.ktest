@@ -1,0 +1,4 @@
+# The syntax freeze (keel-syntax(7) STABILITY, KEEL-110): every file of the corpus frozen on
+# 2026-11-27 (Inputs/) still parses to the same tree, as ast.sha256 pins.
+# RUN: %{python} %S/../../../tools/ci/syntax_freeze.py --keel %{keel}
+# EXPECT-OUT: syntax frozen: 122 files parse as they did on 2026-11-27

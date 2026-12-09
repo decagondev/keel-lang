@@ -1,0 +1,4 @@
+# Golden: the canonical form of examples/add.kl (comments other than /// are dropped until
+# KEEL-100). READ it after --update.
+# RUN: %{parsedump} --print %S/../../../examples/add.kl
+# EXPECT-OUT-FILE: golden/add.txt

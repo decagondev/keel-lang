@@ -1,0 +1,6 @@
+// examples/hello.kl: the smallest Keel program.
+use std.io
+
+fn main() {
+    io.println("hello, keel")
+}

@@ -1,0 +1,6 @@
+# The trusted line budget of std.alloc(3) NOTES (KEEL-074): what the prover assumes about Vec and
+# Box, at most 300 lines. That is the C the compiler writes for their functions and drops (between
+# TRUSTED BEGIN and END in cgen.cpp) and the contracts it assumes (all of std/vec.kl and
+# std/box.kl, whose every function is trusted).
+# RUN: n=$(awk '/TRUSTED BEGIN/{f=1} f{n++} /TRUSTED END/{f=0} END{print n}' %S/../../../compiler/cgen/src/cgen.cpp); s=$(cat %S/../../../std/vec.kl %S/../../../std/box.kl | wc -l); t=$((n + s)); [ "$n" -gt 50 ] && [ "$t" -le 300 ] && echo "within the budget" || echo "$t trusted lines ($n of C)"
+# EXPECT-OUT: within the budget

@@ -1,0 +1,72 @@
+// The refill rule (keel-ownership(7) MOVES, KEEL-091): a value may move out of `*r` or `a[i]` only
+// when this statement or the next puts one back. Each refusal at its place: the place read in the
+// statement that puts it back, after the move (O0001); and a move whose value comes back too late (after a call, or after a
+// computed `let`: only a constant, an index for the write, may come between),
+// never, or only on one branch, an element moved out for good, and an element put back at another
+// index (O0007). `a[1]` read in its own refill is O0001: two literal indexes are compared by value.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0001 @ 30:19
+// EXPECT-CODE: O0007 @ 34:13
+// EXPECT-CODE: O0007 @ 40:13
+// EXPECT-CODE: O0007 @ 47:13
+// EXPECT-CODE: O0007 @ 52:13
+// EXPECT-CODE: O0007 @ 60:13
+// EXPECT-CODE: O0001 @ 65:23
+// EXPECT-CODE: O0007 @ 69:13
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+fn keep(n: N) {}
+
+fn both(n: N, i: u8) -> N = n
+
+fn read_before(r: &mut N) {
+    *r = both(*r, (*r).id)
+}
+
+fn too_late(r: &mut N, v: N) {
+    let t = *r
+    keep(v)
+    *r = t
+}
+
+fn computed_between(r: &mut N, k: u8) -> u8 {
+    let t = *r
+    let j = k / 2
+    *r = t
+    j
+}
+
+fn no_refill(r: &mut N) {
+    let t = *r
+    keep(t)
+}
+
+fn one_branch(r: &mut N, c: bool, v: N) {
+    let t = *r
+    if c {
+        *r = v
+    }
+    keep(t)
+}
+
+fn element(a: &mut [N; 2]) {
+    let t = a[0]
+    keep(t)
+}
+
+fn element_read(a: &mut [N; 2]) {
+    a[1] = both(a[1], a[1].id)
+}
+
+fn other_element(a: &mut [N; 2], v: N) {
+    let t = a[0]
+    a[1] = v
+    keep(t)
+}

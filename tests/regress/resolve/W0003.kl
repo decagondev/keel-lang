@@ -1,0 +1,10 @@
+// W0003: a local that hides a parameter. A warning: the exit code is 0.
+// RUN: %{resolvedump} --diag=json %s
+// EXPECT-EXIT: 0
+// EXPECT-CODE: W0003 @ 8:9
+fn f(x: u32) -> u32
+    ensures result == old(x)
+{
+    let x = x + 1
+    x - 1
+}

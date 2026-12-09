@@ -1,0 +1,5 @@
+# KEEL-039's acceptance for std.map's corpus files (KEEL-095), apart from must_pass.ktest and
+# must_fail.ktest for ktest's per-command limit: every .smt2 replays with the z3 binary to keel's
+# verdict.
+# RUN: sh %S/smt-replay.sh %{keel} %{z3} %S/../proofs/must_pass/map.kl %S/../proofs/must_fail/map-*.kl
+# EXPECT-OUT: 1412 queries replayed to keel's verdict

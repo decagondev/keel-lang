@@ -1,0 +1,4 @@
+# keel-lsp(1) Formatting (KEEL-102): keel fmt's layout, comments kept, as one edit of the whole
+# text; no edit for a formatted file; a syntax error refuses.
+# RUN: cp %S/Inputs/fmt.kl . && %{python} %S/client.py %{keel} %S/Inputs/format.lsp
+# EXPECT-OUT-FILE: golden/format.txt

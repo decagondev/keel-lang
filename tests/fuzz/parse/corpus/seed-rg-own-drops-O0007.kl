@@ -1,0 +1,68 @@
+// O0007 for dropping (keel-ownership(7) DROP, KEEL-073): a part cannot be moved out of a value
+// whose type has its own Drop, which needs all of it: a field read, a field bound by a struct
+// pattern, a payload bound by value; and a match arm that would move part of a value that needs
+// dropping cannot have a guard (the arms after it test what it moved: O0001). Moving a part out
+// of a type without a Drop of its own is fine (drops-ok.kl), and so is reading a Copy field of
+// one with.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0007 @ 45:10
+// EXPECT-CODE: O0007 @ 52:17
+// EXPECT-CODE: O0007 @ 58:13
+// EXPECT-CODE: O0001 @ 66:9
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+    }
+}
+
+struct Owner {
+    n: N
+    k: u8
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+    }
+}
+
+enum Holder {
+    Has(N)
+    Empty
+}
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+    }
+}
+
+fn take(n: N) {}
+
+fn field_of_owner(o: Owner) {
+    take(o.n)
+}
+
+fn copy_field_is_fine(o: Owner) -> u8 = o.k
+
+fn struct_pattern(o: Owner) {
+    match o {
+        Owner { n, k } => take(n)
+    }
+}
+
+fn payload(h: Holder) {
+    match h {
+        Has(n) => take(n)
+        Empty => {}
+    }
+}
+
+fn guarded(o: Option<N>, c: bool) {
+    match o {
+        Some(n) if c => take(n)
+        _ => {}
+    }
+}

@@ -1,0 +1,15 @@
+// keel-trusted(7) EXTERN C (KEEL-081): a `...` in an extern's parameters is P0002, with a hint to
+// declare a fixed-arity C wrapper; a missing ABI string and a missing `fn` are P0002 too.
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0002 @ 9:32
+// EXPECT-CODE: P0002 @ 11:8
+// EXPECT-CODE: P0002 @ 13:12
+
+extern "C" fn printf(fmt: *u8, ...) -> i32
+
+extern fn no_abi(x: i32) -> i32
+
+extern "C" struct S {}
+
+extern "C" fn fine(x: i32) -> i32

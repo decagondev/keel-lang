@@ -1,0 +1,4 @@
+# KEEL-044 (VC-002): a survivor with no triage entry fails the run, whatever the score.
+# RUN: printf '# empty\n' > empty.txt
+# RUN: %{python} %S/../../../tools/mutate/keel_mutate.py --keel %{keel} --triage empty.txt --min-score 0 %S/Inputs/tiny.kl > /dev/null 2>&1; echo "rc=$?"
+# EXPECT-OUT: rc=1

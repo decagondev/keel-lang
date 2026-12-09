@@ -1,0 +1,25 @@
+// must_pass: filling and copying local arrays (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn fill(v: u16) -> [u16; 8]
+    ensures forall i in 0..8usize: result[i] == v
+{
+    var a = [0u16; 8]
+    for i in 0..8usize
+        invariant forall j in 0..i: a[j] == v
+    {
+        a[i] = v
+    }
+    a
+}
+
+fn copy(src: &[u16; 8]) -> [u16; 8]
+    ensures forall i in 0..8usize: result[i] == src[i]
+{
+    var a = [0u16; 8]
+    for i in 0..8usize
+        invariant forall j in 0..i: a[j] == src[j]
+    {
+        a[i] = src[i]
+    }
+    a
+}

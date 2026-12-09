@@ -1,0 +1,7 @@
+# Golden: KEEL-036's acceptance, a missing invariant gives a counterexample. `doubled`'s invariant
+# holds but is too weak for the ensures (V0002); `evens`'s cannot be kept without a fact nobody
+# stated (V0006). Values come from Z3's model, so this pins the pinned Z3's choice of witness.
+# READ it after --update: every listed state must really break the obligation.
+# RUN: %{keel} -C %S prove --no-cache Inputs/missing-invariant.kl
+# EXPECT-EXIT: 1
+# EXPECT-OUT-FILE: golden/missing-invariant.txt

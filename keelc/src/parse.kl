@@ -1,0 +1,3448 @@
+// keelc's parser (KEEL-112, docs/architecture/13-bootstrap.md section 8): compiler/parse/src/
+// parse.cpp in Keel, rule for rule, with the same error recovery and the same messages, so that
+// the tree and the diagnostics are the C++ parser's byte for byte (tests/selfhost).
+//
+// The nesting limit (P0006) bounds the recursion: every rule that can recur takes the nesting so
+// far, `nd`, and passes `nd + 1` to the rules it nests, so each recursive call decreases
+// (MAX_DEPTH - nd, rank) with rank falling along calls at the same nesting. Every loop either
+// consumes a token or stops: where the C++ parser relies on that (PARSE-003), this one also
+// checks it, so `decreases n - self.pos` holds without proving progress through every rule.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use std.str
+use token.{Kind, Token, spelling, has_text, is_item_keyword, same}
+use literal.{literal_closed}
+use diag.{Diags}
+use ast.{Tag, Node, Tree, node, NO_TOKEN}
+
+/// P0006's limit: parse.cpp's kMaxDepth.
+pub const MAX_DEPTH: usize = 256
+
+const NONE: usize = 18446744073709551615
+
+/// a[lo..] == b[lo2..], both to their ends.
+fn tails_equal(x: &[u8], i: usize, y: &[u8], j: usize) -> bool {
+    if i > x.len || j > y.len { return i >= x.len && j >= y.len }
+    if x.len - i != y.len - j { return false }
+    var k: usize = 0
+    while k < x.len - i
+        decreases x.len - i - k
+    {
+        if x[i + k] != y[j + k] { return false }
+        k = k + 1
+    }
+    true
+}
+
+/// One edit apart: a letter inserted, deleted, replaced, or two neighbours swapped
+/// (parse.cpp one_edit_apart, for "did you mean `requires`?").
+pub fn one_edit_apart(x: &[u8], ys: str) -> bool {
+    let y = str.bytes(ys)
+    if same(x, ys) || x.len < 2 { return false }
+    if x.len == y.len {
+        var first: usize = 0
+        while first < x.len && x[first] == y[first]
+            decreases x.len - first
+        {
+            first = first + 1
+        }
+        if first >= x.len { return false }
+        let replaced = tails_equal(x, first + 1, y, first + 1)
+        let swapped = first + 1 < x.len &&
+            x[first] == y[first + 1] &&
+            x[first + 1] == y[first] &&
+            tails_equal(x, first + 2, y, first + 2)
+        return replaced || swapped
+    }
+    // One longer by a letter: deleting some letter of the longer gives the shorter.
+    let x_longer = x.len > y.len
+    let long_n = if x_longer { x.len } else { y.len }
+    let short_n = if x_longer { y.len } else { x.len }
+    if long_n != short_n + 1 { return false }
+    for i in 0..long_n {
+        // longer without its i'th letter == shorter
+        var ok = true
+        var k: usize = 0
+        while k < short_n && ok
+            decreases short_n - k
+        {
+            let lk = if k < i { k } else { k + 1 }
+            let lb = if x_longer { x[lk] } else { y[lk] }
+            let sb = if x_longer { y[k] } else { x[k] }
+            if lb != sb { ok = false }
+            k = k + 1
+        }
+        if ok { return true }
+    }
+    false
+}
+
+/// An item's head, as the rule for its kind leaves it for item() to close.
+struct Head {
+    tag: Tag
+    label_lo: usize
+    label_hi: usize
+    abi: usize
+    is_extern: bool
+    is_spec: bool
+    is_lemma: bool
+    name: usize // the name's token (NO_TOKEN if none); a use's first segment's
+    segs: usize // a use's segments
+    braces: bool // `use a.{x, y}`
+}
+
+fn head(tag: Tag, lo: usize, hi: usize) -> Head = Head {
+    tag: tag,
+    label_lo: lo,
+    label_hi: hi,
+    abi: 0,
+    is_extern: false,
+    is_spec: false,
+    is_lemma: false,
+    name: NO_TOKEN,
+    segs: 0,
+    braces: false
+}
+
+/// The parser's state: parse.cpp's Parser.
+pub struct Parser {
+    pub toks: Vec<Token>
+    pub breaks: Vec<bool>
+    pub tree: Tree
+    pos: usize
+    last_error: usize // the token position of the last report; NONE before any
+    quiet: bool // an error in this statement was already reported
+    no_struct: bool // `Path {` is a block here, not a struct literal
+    impl_depth: u64
+    trait_depth: u64
+    in_trusted: bool // a `trusted fn`: it may have no body
+    in_extern: bool // an extern "C" fn: no body, and no `...`
+    abi: usize // its ABI string's token, or NONE
+    owed_impl_close: bool // an impl ended early at an unindented item
+    angle_depth: u64 // type argument lists open around the current type
+    rest: Option<Token> // the current token: the rest of one close_angle split
+    line_start: usize // the token where the current statement or item began
+    reported_depth: bool
+    last_expr_stmt: usize // the newest expression statement's node, for its `;`; NONE if none
+    path_end: usize // where path_label's label ended
+}
+
+impl Parser {
+    pub fn new(toks: Vec<Token>, breaks: Vec<bool>) -> Parser = Parser {
+        toks: toks,
+        breaks: breaks,
+        tree: Tree.new(),
+        pos: 0,
+        last_error: NONE,
+        quiet: false,
+        no_struct: false,
+        impl_depth: 0,
+        trait_depth: 0,
+        in_trusted: false,
+        in_extern: false,
+        abi: NONE,
+        owed_impl_close: false,
+        angle_depth: 0,
+        rest: Option.None,
+        line_start: 0,
+        reported_depth: false,
+        last_expr_stmt: NONE,
+        path_end: 0
+    }
+
+    // ---- Token access
+
+    /// The token `ahead` past the current one, the last (Eof) past the end. The rest of a split
+    /// `>>` is the current token while it lasts.
+    fn peek_at(&self, ahead: usize) -> Token {
+        if ahead == 0 {
+            match self.rest {
+                // Remade: a struct's invariant is not known for a value from a payload (BUG-0063).
+                Some(
+                    t
+                ) => { return Token { kind: t.kind, lo: t.lo, hi: if t.hi >= t.lo { t.hi } else { t.lo }, nl_before: t.nl_before, first_column: t.first_column } }
+                None => {}
+            }
+        }
+        let n = self.toks.len()
+        if n == 0 { return Token { kind: Kind.Eof, lo: 0, hi: 0, nl_before: false, first_column: false } }
+        let i = if self.pos < n && ahead < n - self.pos { self.pos + ahead } else { n - 1 }
+        *self.toks.get(i)
+    }
+
+    fn peek(&self) -> Token = self.peek_at(0)
+
+    fn kind(&self) -> Kind = self.peek().kind
+
+    fn at(&self, k: Kind) -> bool = self.kind() == k
+
+    /// A statement-ending newline comes before the current token (keel-lexical(7) NEWLINES).
+    fn at_break(&self) -> bool {
+        match self.rest {
+            Some(_) => { return false } // no break inside a token
+            None => {}
+        }
+        let n = self.breaks.len()
+        if n == 0 { return false }
+        *self.breaks.get(if self.pos < n { self.pos } else { n - 1 })
+    }
+
+    /// The current token continues the current statement: no break, not end of file.
+    fn on_line(&self) -> bool = !self.at_break() && !self.at(Kind.Eof)
+
+    fn bump(&mut self) -> Token {
+        let t = self.peek()
+        self.rest = None
+        if self.toks.len() > 0 && self.pos < self.toks.len() - 1 { self.pos = self.pos + 1 }
+        t
+    }
+
+    fn eat(&mut self, k: Kind) -> bool {
+        if self.at(k) {
+            let _ = self.bump()
+            return true
+        }
+        false
+    }
+
+    fn start(&self) -> usize = self.peek().lo
+
+    /// The end of the last token consumed: where a node that ends here ends.
+    fn prev_end(&self) -> usize {
+        match self.rest {
+            Some(t) => { return t.lo }
+            None => {}
+        }
+        if self.pos == 0 || self.pos > self.toks.len() { return self.peek().lo }
+        self.toks.get(self.pos - 1).hi
+    }
+
+    /// The span of a node that started at `lo`: empty at the last token's end if it consumed none.
+    fn from_hi(&self, lo: usize) -> usize =
+        if self.prev_end() > lo { self.prev_end() } else { self.prev_end() }
+
+    fn from_lo(&self, lo: usize) -> usize = if self.prev_end() > lo { lo } else { self.prev_end() }
+
+    /// A break before the current token means "the line ended" only once the current statement
+    /// or item has begun.
+    fn line_ended(&self) -> bool = self.at_break() && self.pos != self.line_start
+
+    /// The current token starts an item at the start of a line: every open construct ends here.
+    fn at_item_line(&self) -> bool {
+        let t = self.peek()
+        self.pos != self.line_start && t.nl_before && is_item_keyword(t.kind)
+    }
+
+    // ---- Labels: text written once into the tree
+
+    /// A token's text into the labels; `_` if it has none (Walker::text of an invalid symbol).
+    fn put_tok(&mut self, a: &mut SysAlloc, src: &[u8], t: Token) {
+        if t.lo <= t.hi &&
+            t.hi <= src.len &&
+            has_text(
+                t.kind
+            ) { self.tree.text.slice(a, &src[t.lo..t.hi]) } else if t.kind == Kind.KwSpec { self.tree.text.text(a, "spec") } else if t.kind == Kind.Underscore { self.tree.text.text(a, "_") } else { self.tree.text.text(a, "_") }
+    }
+
+    fn put(&mut self, a: &mut SysAlloc, s: str) {
+        self.tree.text.text(a, s)
+    }
+
+    /// A node with the label written since `label_lo`.
+    fn labelled(&self, tag: Tag, lo: usize, hi: usize, tok: usize, label_lo: usize) -> Node {
+        var n = node(tag, lo, hi, tok)
+        n.label_lo = label_lo
+        n.label_hi = self.tree.label_at()
+        n
+    }
+
+    /// A leaf with no label.
+    fn leaf(&mut self, a: &mut SysAlloc, tag: Tag, lo: usize, hi: usize) -> usize {
+        let tok = self.pos
+        self.tree.leaf(a, node(tag, lo, hi, tok))
+    }
+
+    /// A node with the stack from `at` as its children and no label, spanning lo to the last token.
+    fn close(&mut self, a: &mut SysAlloc, at: usize, tag: Tag, lo: usize, tok: usize) -> usize {
+        let l = self.from_lo(lo)
+        let h = self.from_hi(lo)
+        self.tree.close(a, at, node(tag, l, h, tok))
+    }
+
+    /// An error expression, empty at the last token's end.
+    fn error_expr(&mut self, a: &mut SysAlloc) -> usize {
+        let e = self.prev_end()
+        self.leaf(a, Tag.ErrorExpr, e, e)
+    }
+
+    fn error_type(&mut self, a: &mut SysAlloc) -> usize {
+        let e = self.prev_end()
+        self.leaf(a, Tag.ErrorType, e, e)
+    }
+
+    /// The node `id`, or a default if there is none.
+    fn get(
+        &self,
+        id: usize
+    ) -> Node = if id < self.tree.nodes.len() { *self.tree.nodes.get(id) } else { node(Tag.ErrorExpr, 0, 0, 0) }
+
+    fn set(&mut self, id: usize, n: Node) {
+        if id < self.tree.nodes.len() { self.tree.nodes.set(id, n) }
+    }
+
+    // ---- Diagnostics: one mistake, one message (keel-errors(7)).
+    //
+    // At most one per token position, and none while quiet: after an error the rest of the
+    // statement is assumed to be fallout. A new statement or item starts loud again.
+
+    /// What the user sees as "found ...".
+    fn found(&self, a: &mut SysAlloc, d: &mut Diags, src: &[u8]) {
+        if self.at(Kind.Eof) {
+            d.out.text(a, "end of file")
+            return
+        }
+        if self.line_ended() {
+            d.out.text(a, "end of line")
+            return
+        }
+        let t = self.peek()
+        d.out.byte(a, 96)
+        if has_text(t.kind) &&
+            t.lo <= t.hi &&
+            t.hi <= src.len { d.out.slice(a, &src[t.lo..t.hi]) } else { d.out.text(a, spelling(t.kind)) }
+        d.out.byte(a, 96)
+    }
+
+    /// Starts a report at the current token, or just after the last one at a line break; false,
+    /// writing nothing, when it would be fallout. The caller writes the message and ends it.
+    fn report_here(&mut self, a: &mut SysAlloc, d: &mut Diags, code: str) -> bool {
+        if self.quiet || self.last_error == self.pos { return false }
+        self.last_error = self.pos
+        self.quiet = true
+        if self.line_ended() || self.at(Kind.Eof) {
+            let e = self.prev_end()
+            d.begin(a, code, e, e)
+        } else {
+            let t = self.peek()
+            d.begin(a, code, t.lo, t.hi)
+        }
+        true
+    }
+
+    /// The same, at a given span.
+    fn report_at(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        code: str,
+        lo: usize,
+        hi: usize
+    ) -> bool {
+        if self.quiet || self.last_error == self.pos { return false }
+        self.last_error = self.pos
+        self.quiet = true
+        d.begin(a, code, lo, hi)
+        true
+    }
+
+    /// A help line after the message.
+    fn help(&mut self, a: &mut SysAlloc, d: &mut Diags, s: str) {
+        d.end(a)
+        d.help(a)
+        d.out.text(a, s)
+    }
+
+    /// P0002: "expected `a`, `b` or `c`, found ...", with n of the four options (parse.cpp one_of).
+    fn expected_n(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        n: u8,
+        o1: str,
+        o2: str,
+        o3: str,
+        o4: str
+    ) {
+        if !self.report_here(a, d, "P0002") { return }
+        d.out.text(a, "expected ")
+        d.out.text(a, o1)
+        if n >= 2 {
+            d.out.text(a, if n == 2 { " or " } else { ", " })
+            d.out.text(a, o2)
+        }
+        if n >= 3 {
+            d.out.text(a, if n == 3 { " or " } else { ", " })
+            d.out.text(a, o3)
+        }
+        if n >= 4 {
+            d.out.text(a, " or ")
+            d.out.text(a, o4)
+        }
+        d.out.text(a, ", found ")
+        self.found(a, d, src)
+        d.end(a)
+    }
+
+    fn expected1(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], o1: str) {
+        self.expected_n(a, d, src, 1, o1, "", "", "")
+    }
+
+    fn expected2(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], o1: str, o2: str) {
+        self.expected_n(a, d, src, 2, o1, o2, "", "")
+    }
+
+    fn expected3(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        o1: str,
+        o2: str,
+        o3: str
+    ) {
+        self.expected_n(a, d, src, 3, o1, o2, o3, "")
+    }
+
+    fn expected4(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        o1: str,
+        o2: str,
+        o3: str,
+        o4: str
+    ) {
+        self.expected_n(a, d, src, 4, o1, o2, o3, o4)
+    }
+
+    /// "expected `k`, found ..." unless the current token is `k` on this line, which it eats.
+    fn expect(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], k: Kind) -> bool {
+        if self.on_line() && self.eat(k) { return true }
+        if !self.report_here(a, d, "P0002") { return false }
+        d.out.text(a, "expected `")
+        d.out.text(a, spelling(k))
+        d.out.text(a, "`, found ")
+        self.found(a, d, src)
+        d.end(a)
+        false
+    }
+
+    // ---- Recovery
+
+    /// Skips to the end of the current statement: the next break or `}` at this nesting depth. At
+    /// the statement's first token it skips that token first, so recovery always makes progress.
+    fn sync_statement(&mut self) {
+        if self.pos == self.line_start && !self.at(Kind.RBrace) { let _ = self.bump() }
+        var depth: i64 = 0
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.Eof) && !self.at_item_line()
+            decreases n - self.pos
+        {
+            if depth == 0 &&
+                (self.at_break() || self.at(Kind.RBrace) || self.at(Kind.Semi)) { return }
+            let before = self.pos
+            let k = self.bump().kind
+            if k == Kind.LParen ||
+                k == Kind.LBracket ||
+                k == Kind.LBrace { if depth < 1000000 { depth = depth + 1 } }
+            if k == Kind.RParen ||
+                k == Kind.RBracket ||
+                k == Kind.RBrace { if depth > -1000000 { depth = depth - 1 } }
+            if depth < 0 { return }
+            if self.pos <= before { return }
+        }
+    }
+
+    /// Skips to the next token that can start an item at the start of a line.
+    fn sync_item(&mut self) {
+        if self.pos == self.line_start || !self.at_item_line() { let _ = self.bump() }
+        let n = self.toks.len()
+        while self.pos < n &&
+            !self.at(Kind.Eof) &&
+            !self.at_item_line() &&
+            !(self.at_break() && starts_item(self.kind()))
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let _ = self.bump()
+            if self.pos <= before { return }
+        }
+    }
+
+    /// Inside ( ) or [ ]: skips to the next `,` or the closer at this depth.
+    fn skip_in_list(&mut self, closer: Kind) {
+        var depth: i64 = 0
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.Eof)
+            decreases n - self.pos
+        {
+            if depth == 0 && (self.at(Kind.Comma) || self.at(closer)) { return }
+            if self.at_item_line() ||
+                (
+                    depth == 0 &&
+                        self.at_break() &&
+                        (self.at(Kind.LBrace) || starts_item(self.kind()))
+                ) { return }
+            let before = self.pos
+            let k = self.bump().kind
+            if k == Kind.LParen ||
+                k == Kind.LBracket ||
+                k == Kind.LBrace { if depth < 1000000 { depth = depth + 1 } }
+            if k == Kind.RParen ||
+                k == Kind.RBracket ||
+                k == Kind.RBrace { if depth > -1000000 { depth = depth - 1 } }
+            if self.pos <= before { return }
+        }
+    }
+
+    /// Expects the closer of a list; on a mismatch reports what would fit and skips to it.
+    fn close_list(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        closer: Kind,
+        n: u8,
+        o1: str,
+        o2: str
+    ) {
+        if !self.eat(closer) {
+            self.expected_n(a, d, src, n, o1, o2, "", "")
+            self.skip_in_list(closer)
+            let _ = self.eat(closer)
+        }
+    }
+
+    /// At the nesting limit: report once, then skip the rest of the over-deep region to the
+    /// closer that ends it, so each enclosing level finds its own closer.
+    fn too_deep(&mut self, a: &mut SysAlloc, d: &mut Diags, nd: usize) -> bool
+        ensures result || nd < MAX_DEPTH
+    {
+        if nd < MAX_DEPTH { return false }
+        if !self.reported_depth {
+            self.reported_depth = true
+            let t = self.peek()
+            d.helped(
+                a,
+                "P0006",
+                t.lo,
+                t.hi,
+                "nested more than 256 levels deep",
+                "split the expression with `let`, or move inner blocks into functions"
+            )
+        }
+        var open: u64 = 0
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.Eof)
+            decreases n - self.pos
+        {
+            let k = self.kind()
+            if k == Kind.LParen ||
+                k == Kind.LBracket ||
+                k == Kind.LBrace { if open < u64.MAX { open = open + 1 } } else if k == Kind.RParen ||
+                k == Kind.RBracket ||
+                k == Kind.RBrace {
+                if open == 0 { return true }
+                open = open - 1
+            }
+            let before = self.pos
+            let _ = self.bump()
+            if self.pos <= before { return true }
+        }
+        true
+    }
+}
+
+fn is_contract_keyword(k: Kind) -> bool =
+    k == Kind.KwRequires || k == Kind.KwEnsures || k == Kind.KwDecreases
+
+/// Keywords that start an item, for resynchronizing after an error at item level.
+fn starts_item(k: Kind) -> bool = k == Kind.KwFn ||
+    k == Kind.KwPub ||
+    k == Kind.KwUse ||
+    k == Kind.KwSpec ||
+    k == Kind.KwLemma ||
+    k == Kind.KwTrusted ||
+    k == Kind.KwStruct ||
+    k == Kind.KwEnum ||
+    k == Kind.KwType ||
+    k == Kind.KwTrait ||
+    k == Kind.KwImpl ||
+    k == Kind.KwLaw ||
+    k == Kind.KwConst ||
+    k == Kind.KwExtern ||
+    k == Kind.KwTest ||
+    k == Kind.Doc
+
+/// A generic's parameter: its name's token, and whether it is a const one (KEEL-125).
+struct GParam {
+    tok: usize
+    is_const: bool
+}
+
+impl Parser {
+    // ---- Items
+
+    /// The module: every item, until the end of the file.
+    pub fn module(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8]) -> usize {
+        let at = self.tree.mark()
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.Eof)
+            decreases n - self.pos
+        {
+            // The `}` of an impl that an unindented item already ended: its message was given.
+            if self.owed_impl_close && self.at(Kind.RBrace) && self.peek().first_column {
+                self.owed_impl_close = false
+                let before = self.pos
+                let _ = self.bump()
+                if self.pos <= before { break }
+                continue
+            }
+            let before = self.pos
+            let _ = self.item(a, d, src, 0)
+            if self.pos == before { let _ = self.bump() }
+            if self.pos <= before { break }
+        }
+        let count = self.toks.len()
+        let hi = if count > 0 { self.toks.get(count - 1).hi } else { 0 }
+        self.tree.close(a, at, node(Tag.Module, 0, hi, 0))
+    }
+
+    /// One item, with its attributes before it; false if there was none (a trailing doc
+    /// comment, or a contract after a body, reported).
+    fn item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> bool
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 40
+    {
+        let n = self.toks.len()
+        while self.pos < n && self.at(Kind.Doc)
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let _ = self.bump()
+            if self.pos <= before { break }
+        }
+        if self.at(Kind.Eof) { return false }
+        if is_contract_keyword(self.kind()) {
+            if self.report_here(a, d, "P0004") {
+                d.out.byte(a, 96)
+                d.out.text(a, spelling(self.kind()))
+                d.out.text(a, "` after the body: contracts go between the signature and the body")
+                d.end(a)
+            }
+            let _ = self.bump()
+            let m = self.tree.mark()
+            let _ = self.expr(a, d, src, nd, 1)
+            self.tree.drop_to(m)
+            return false
+        }
+        self.line_start = self.pos
+        self.quiet = false
+        self.attrs(a, d, src, nd)
+        let lo = self.start()
+        let tok = self.pos
+        let is_pub = self.eat(Kind.KwPub)
+        let is_trusted = self.eat(Kind.KwTrusted)
+        let at = self.tree.mark()
+        var h = head(Tag.ErrorItem, 0, 0)
+        if is_trusted && !self.at(Kind.KwFn) && !self.at(Kind.KwSpec) && !self.at(Kind.KwStruct) {
+            self.expected3(a, d, src, "`fn`", "`spec`", "`struct`")
+            self.sync_item()
+        } else if self.at(Kind.KwFn) || self.at(Kind.KwLemma) || self.at(Kind.KwSpec) {
+            self.in_trusted = is_trusted
+            h = self.fn_item(a, d, src, nd)
+            self.in_trusted = false
+        } else if self.at(Kind.KwConst) { h = self.const_item(a, d, src, nd) } else if self.at(
+            Kind.KwExtern
+        ) &&
+            !is_trusted { h = self.extern_fn(a, d, src, nd) } else if self.at(
+                Kind.KwStruct
+            ) { h = self.struct_item(a, d, src, nd) } else if self.at(
+                Kind.KwLaw
+            ) { h = self.law_item(a, d, src, nd) } else if self.at(
+                Kind.KwEnum
+            ) { h = self.enum_item(a, d, src, nd) } else if self.at(
+                Kind.KwType
+            ) { h = self.alias_item(a, d, src, nd) } else if self.at(
+                Kind.KwTrait
+            ) { h = self.trait_item(a, d, src, nd) } else if !is_pub &&
+            self.at(Kind.KwImpl) { h = self.impl_item(a, d, src, nd) } else if !is_pub &&
+            self.at(
+                Kind.KwTest
+            ) { h = self.test_item(a, d, src, nd) } else if self.at(Kind.KwUse) &&
+            !is_pub { h = self.use_item(a, d, src) } else { self.not_an_item(a, d, src, is_pub) }
+        if h.tag == Tag.ErrorItem { self.tree.drop_to(at) }
+        var it = node(h.tag, self.from_lo(lo), self.from_hi(lo), tok)
+        it.label_lo = h.label_lo
+        it.label_hi = h.label_hi
+        it.is_pub = is_pub
+        it.is_trusted = is_trusted
+        it.is_extern = h.is_extern
+        it.abi = h.abi
+        it.is_spec = h.is_spec
+        it.is_lemma = h.is_lemma
+        it.name = h.name
+        it.segs = h.segs
+        if h.braces { it.op = 1 }
+        let _ = self.tree.close(a, at, it)
+        let resume_here = (self.last_error == self.pos && starts_item(self.kind())) ||
+            (self.impl_depth > 0 && self.at(Kind.RBrace))
+        if self.on_line() &&
+            !self.eat(Kind.Semi) &&
+            !is_contract_keyword(self.kind()) &&
+            !resume_here {
+            self.expected1(a, d, src, "a new line after the item")
+            self.sync_item()
+        }
+        true
+    }
+
+    /// Where an item should start, something else: P0002, and skip to the next item.
+    fn not_an_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], is_pub: bool) {
+        var help: str = ""
+        if self.at(Kind.Ident) {
+            let t = self.peek()
+            if t.lo <= t.hi && t.hi <= src.len {
+                let w = &src[t.lo..t.hi]
+                if one_edit_apart(w, "fn") { help = "did you mean `fn`?" } else if one_edit_apart(
+                    w,
+                    "use"
+                ) { help = "did you mean `use`?" } else if one_edit_apart(
+                    w,
+                    "pub"
+                ) { help = "did you mean `pub`?" }
+            }
+        }
+        if self.report_here(a, d, "P0002") {
+            d.out.text(
+                a,
+                if is_pub { "expected `fn`, `spec`, `lemma`, `law`, `const`, `extern`, `struct`, `enum`, `type` or `trait`" } else { "expected an item (`fn`, `spec`, `lemma`, `law`, `const`, `extern`, `use`, `struct`, `enum`, `type`, `trait`, `impl` or `test`)" }
+            )
+            d.out.text(a, ", found ")
+            self.found(a, d, src)
+            if help.len > 0 { self.help(a, d, help) }
+            d.end(a)
+        }
+        self.sync_item()
+    }
+
+    /// { "@" ident [ "(" [ expr { "," expr } ] ")" ] }: each an `attr` node, before the item.
+    fn attrs(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize)
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 39
+    {
+        let n = self.toks.len()
+        while self.pos < n && self.at(Kind.At)
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let lo = self.start()
+            let tok = self.pos
+            let _ = self.bump()
+            if !self.on_line() || !self.at(Kind.Ident) {
+                self.expected1(a, d, src, "an attribute name")
+                if self.pos <= before { break }
+                continue
+            }
+            let label = self.tree.label_at()
+            let name = self.bump()
+            self.put_tok(a, src, name)
+            let label_hi = self.tree.label_at()
+            let at = self.tree.mark()
+            if self.on_line() && self.eat(Kind.LParen) {
+                while self.pos < n && !self.at(Kind.RParen) && !self.at(Kind.Eof)
+                    decreases n - self.pos
+                {
+                    let b2 = self.pos
+                    let _ = self.open_expr(a, d, src, nd)
+                    if !self.eat(Kind.Comma) { break }
+                    if self.pos <= b2 { break }
+                }
+                self.close_list(a, d, src, Kind.RParen, 2, "`,`", "`)`")
+            }
+            var x = node(Tag.Attr, self.from_lo(lo), self.from_hi(lo), tok)
+            x.label_lo = label
+            x.label_hi = label_hi
+            let _ = self.tree.close(a, at, x)
+            if self.pos <= before { break }
+        }
+    }
+
+    /// A name after `struct`, `enum`, `type`, `trait` or `law`, on the same line; written as the
+    /// label. False, having reported and skipped the item, if there is none.
+    fn item_name(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], what: str) -> usize {
+        if !self.on_line() || !self.at(Kind.Ident) {
+            self.expected1(a, d, src, what)
+            self.sync_item()
+            return NO_TOKEN
+        }
+        let at = self.pos
+        let t = self.bump()
+        self.put_tok(a, src, t)
+        at
+    }
+
+    /// SEP between the elements of a braced list: `,` or a new line. False (after reporting)
+    /// when neither is there.
+    fn list_separator(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8]) -> bool {
+        if self.eat(Kind.Comma) {
+            self.quiet = false
+            return true
+        }
+        if self.at(Kind.RBrace) || self.at_break() || self.peek().nl_before {
+            self.quiet = false
+            return true
+        }
+        self.expected3(a, d, src, "`,`", "a new line", "`}`")
+        self.skip_in_list(Kind.RBrace)
+        self.eat(Kind.Comma) || self.at_break()
+    }
+
+    /// A braced list's loop condition (parse.cpp braced_elements).
+    fn more_elements(&self, pub_fields: bool) -> bool = !self.at(Kind.RBrace) &&
+        !self.at(Kind.Eof) &&
+        (!self.at_item_line() || self.at_pub_field(pub_fields))
+
+    fn at_pub_field(&self, pub_fields: bool) -> bool =
+        pub_fields && self.at(Kind.KwPub) && self.peek_at(1).kind == Kind.Ident
+
+    /// A broken element of a braced list: reported, and skipped; false if that consumed nothing.
+    fn bad_element(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        o1: str,
+        o2: str,
+        from: usize
+    ) -> bool {
+        self.expected2(a, d, src, o1, o2)
+        self.skip_in_list(Kind.RBrace)
+        self.pos != from
+    }
+
+    /// struct ident [ generics ] "{" [ field { SEP field } ] "}" [ "invariant" expr ]
+    fn struct_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 37
+    {
+        let _ = self.bump() // struct
+        let label = self.tree.label_at()
+        let name = self.item_name(a, d, src, "a struct name")
+        if name == NO_TOKEN { return head(Tag.ErrorItem, 0, 0) }
+        var h = head(Tag.Struct, label, self.tree.label_at())
+        h.name = name
+        self.generics(a, d, src, nd)
+        if self.expect(a, d, src, Kind.LBrace) {
+            let n = self.toks.len()
+            while self.pos < n && self.more_elements(true)
+                decreases n - self.pos
+            {
+                let from = self.pos
+                if self.at(Kind.Ident) || self.at_pub_field(true) {
+                    let lo = self.start()
+                    let tok = self.pos
+                    let is_pub = self.eat(Kind.KwPub)
+                    let fl = self.tree.label_at()
+                    let name_tok = self.pos
+                    let name = self.bump()
+                    self.put_tok(a, src, name)
+                    let fh = self.tree.label_at()
+                    let at = self.tree.mark()
+                    if self.expect(
+                        a,
+                        d,
+                        src,
+                        Kind.Colon
+                    ) { let _ = self.type_(a, d, src, nd, true) } else { let _ = self.error_type(a) }
+                    var f = node(Tag.Field, self.from_lo(lo), self.from_hi(lo), tok)
+                    f.label_lo = fl
+                    f.label_hi = fh
+                    f.is_pub = is_pub
+                    f.name = name_tok
+                    let _ = self.tree.close(a, at, f)
+                } else if !self.bad_element(a, d, src, "a field name", "`}`", from) { break }
+                if !self.list_separator(a, d, src) { break }
+                if self.pos <= from { break }
+            }
+            self.close_list(a, d, src, Kind.RBrace, 1, "`}`", "")
+        }
+        if self.at(Kind.KwInvariant) {
+            let lo = self.start()
+            let tok = self.pos
+            let _ = self.bump()
+            let at = self.tree.mark()
+            let _ = self.head_expr(a, d, src, nd)
+            // The wrapper has the expression's span.
+            let e = self.get_top()
+            let _ = lo
+            let _ = self.tree.close(a, at, node(Tag.Invariant, e.lo, e.hi, tok))
+        }
+        h
+    }
+
+    /// The node on top of the stack.
+    fn get_top(&self) -> Node = match self.tree.top() {
+        Some(id) => self.get(id)
+        None => node(Tag.ErrorExpr, 0, 0, 0)
+    }
+
+    /// A wrapper (`returns`, `body`, `tail`, ...) around the node on top of the stack, with its span.
+    fn wrap(&mut self, a: &mut SysAlloc, tag: Tag, tok: usize) -> usize {
+        let e = self.get_top()
+        let at = self.tree.top_mark()
+        self.tree.close(a, at, node(tag, e.lo, e.hi, tok))
+    }
+
+    /// enum ident [ generics ] "{" variant { SEP variant } "}"
+    fn enum_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 37
+    {
+        let _ = self.bump() // enum
+        let label = self.tree.label_at()
+        let name = self.item_name(a, d, src, "an enum name")
+        if name == NO_TOKEN { return head(Tag.ErrorItem, 0, 0) }
+        var h = head(Tag.Enum, label, self.tree.label_at())
+        h.name = name
+        self.generics(a, d, src, nd)
+        if self.expect(a, d, src, Kind.LBrace) {
+            let n = self.toks.len()
+            while self.pos < n && self.more_elements(false)
+                decreases n - self.pos
+            {
+                let from = self.pos
+                if self.at(Kind.Ident) {
+                    // variant = ident [ "(" type { "," type } ")" ]
+                    let lo = self.start()
+                    let tok = self.pos
+                    let vl = self.tree.label_at()
+                    let name = self.bump()
+                    self.put_tok(a, src, name)
+                    let vh = self.tree.label_at()
+                    let at = self.tree.mark()
+                    if self.on_line() && self.eat(Kind.LParen) {
+                        while self.pos < n && !self.at(Kind.RParen) && !self.at(Kind.Eof)
+                            decreases n - self.pos
+                        {
+                            let b2 = self.pos
+                            let _ = self.type_(a, d, src, nd, true)
+                            if !self.eat(Kind.Comma) { break }
+                            if self.pos <= b2 { break }
+                        }
+                        self.close_list(a, d, src, Kind.RParen, 2, "`,`", "`)`")
+                    }
+                    var v = node(Tag.Variant, self.from_lo(lo), self.from_hi(lo), tok)
+                    v.name = tok
+                    v.label_lo = vl
+                    v.label_hi = vh
+                    let _ = self.tree.close(a, at, v)
+                } else if !self.bad_element(a, d, src, "a variant name", "`}`", from) { break }
+                if !self.list_separator(a, d, src) { break }
+                if self.pos <= from { break }
+            }
+            self.close_list(a, d, src, Kind.RBrace, 1, "`}`", "")
+        }
+        h
+    }
+
+    /// type ident "=" type [ "where" expr ]
+    fn alias_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 37
+    {
+        let _ = self.bump() // type
+        let label = self.tree.label_at()
+        let name = self.item_name(a, d, src, "a type name")
+        if name == NO_TOKEN { return head(Tag.ErrorItem, 0, 0) }
+        var h = head(Tag.Alias, label, self.tree.label_at())
+        h.name = name
+        if self.expect(
+            a,
+            d,
+            src,
+            Kind.Eq
+        ) { let _ = self.type_(a, d, src, nd, true) } else { let _ = self.error_type(a) }
+        if self.at(Kind.KwWhere) {
+            let tok = self.pos
+            let _ = self.bump()
+            let _ = self.head_expr(a, d, src, nd)
+            let _ = self.wrap(a, Tag.Where, tok)
+        }
+        h
+    }
+
+    /// trait ident [ generics ] "{" { fn_sig | law } "}": its items indented, as an impl's are.
+    fn trait_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 37
+    {
+        let _ = self.bump() // trait
+        let label = self.tree.label_at()
+        let name = self.item_name(a, d, src, "a trait name")
+        if name == NO_TOKEN { return head(Tag.ErrorItem, 0, 0) }
+        var h = head(Tag.Trait, label, self.tree.label_at())
+        h.name = name
+        self.generics(a, d, src, nd)
+        if self.expect(a, d, src, Kind.LBrace) {
+            if self.too_deep(a, d, nd) { // items nest too (BUG-0071)
+                let _ = self.eat(Kind.RBrace)
+                return h
+            }
+            if self.trait_depth < u64.MAX { self.trait_depth = self.trait_depth + 1 }
+            let n = self.toks.len()
+            while self.pos < n && !self.at(Kind.RBrace) && !self.at(Kind.Eof)
+                decreases n - self.pos
+            {
+                if self.at_item_line() && self.peek().first_column {
+                    if self.report_at(a, d, "P0002", self.peek().lo, self.peek().hi) {
+                        d.out.text(a, "expected `}` to close the trait, found `")
+                        d.out.text(a, spelling(self.kind()))
+                        d.out.byte(a, 96)
+                        self.help(
+                            a,
+                            d,
+                            "indent the trait's items, or close the trait with `}` before this item"
+                        )
+                        d.end(a)
+                    }
+                    if self.trait_depth > 0 { self.trait_depth = self.trait_depth - 1 }
+                    return h
+                }
+                let before = self.pos
+                let _ = self.item(a, d, src, nd + 1)
+                if self.pos == before { let _ = self.bump() }
+                if self.pos <= before { break }
+            }
+            if self.trait_depth > 0 { self.trait_depth = self.trait_depth - 1 }
+            self.line_start = self.pos
+            self.close_list(a, d, src, Kind.RBrace, 1, "`}`", "")
+        }
+        h
+    }
+
+    /// law ident "(" params ")" ":" expr [ "by" block ]
+    fn law_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 37
+    {
+        let _ = self.bump() // law
+        let label = self.tree.label_at()
+        let name = self.item_name(a, d, src, "a law name")
+        if name == NO_TOKEN { return head(Tag.ErrorItem, 0, 0) }
+        var h = head(Tag.Law, label, self.tree.label_at())
+        h.name = name
+        self.params(a, d, src, nd, true)
+        if self.expect(
+            a,
+            d,
+            src,
+            Kind.Colon
+        ) { let _ = self.expr(a, d, src, nd, 1) } else { let _ = self.error_expr(a) }
+        if self.at(Kind.KwBy) {
+            let tok = self.pos
+            let _ = self.bump()
+            let _ = self.block(a, d, src, nd)
+            let _ = self.wrap(a, Tag.By, tok)
+        }
+        h
+    }
+
+    /// impl [ generics ] [ path "for" ] type "{" { item } "}"
+    fn impl_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 37
+    {
+        let _ = self.bump() // impl
+        var gs: Vec<GParam> = Vec.new()
+        self.generics_into(a, d, src, nd, &mut gs)
+        let first_at = self.tree.mark()
+        let _ = self.type_(a, d, src, nd, true)
+        let first = self.get_top()
+        var trait_lo: usize = 0
+        var trait_hi: usize = 0
+        if self.on_line() && self.eat(Kind.KwFor) {
+            if first.tag == Tag.Type &&
+                first.tok < self.toks.len() &&
+                self.toks.get(first.tok).kind == Kind.Ident {
+                trait_lo = first.label_lo
+                trait_hi = first.label_hi
+                // `Path<>`: the trait's path is the label without its `<>`.
+                let bytes = self.tree.text.bytes.as_slice()
+                if trait_hi >= trait_lo &&
+                    trait_hi - trait_lo >= 2 &&
+                    trait_hi <= bytes.len &&
+                    bytes[trait_hi - 1] == 62 &&
+                    bytes[trait_hi - 2] == 60 { trait_hi = trait_hi - 2 }
+            }
+            self.tree.hide_top()
+            let _ = first_at
+            let _ = self.type_(a, d, src, nd, true)
+        }
+        // The label: `<T, const N> ` and the trait's path, copied from the first type's label.
+        let label = self.tree.label_at()
+        self.put_generics(a, src, &gs)
+        if gs.len() > 0 { self.put(a, " ") }
+        var k = trait_lo
+        while k < trait_hi
+            decreases trait_hi - k
+        {
+            let bytes = self.tree.text.bytes.as_slice()
+            if k >= bytes.len { break }
+            let b = bytes[k]
+            self.tree.text.byte(a, b)
+            k = k + 1
+        }
+        let h = head(Tag.Impl, label, self.tree.label_at())
+        if self.expect(a, d, src, Kind.LBrace) {
+            if self.too_deep(a, d, nd) { // items nest too (BUG-0071)
+                let _ = self.eat(Kind.RBrace)
+                return h
+            }
+            if self.impl_depth < u64.MAX { self.impl_depth = self.impl_depth + 1 }
+            let n = self.toks.len()
+            while self.pos < n && !self.at(Kind.RBrace) && !self.at(Kind.Eof)
+                decreases n - self.pos
+            {
+                if self.at_item_line() && self.peek().first_column {
+                    if self.report_at(a, d, "P0002", self.peek().lo, self.peek().hi) {
+                        d.out.text(a, "expected `}` to close the impl, found `")
+                        d.out.text(a, spelling(self.kind()))
+                        d.out.byte(a, 96)
+                        self.help(
+                            a,
+                            d,
+                            "indent the impl's items, or close the impl with `}` before this item"
+                        )
+                        d.end(a)
+                    }
+                    self.owed_impl_close = true
+                    if self.impl_depth > 0 { self.impl_depth = self.impl_depth - 1 }
+                    return h
+                }
+                let before = self.pos
+                let _ = self.item(a, d, src, nd + 1)
+                if self.pos == before { let _ = self.bump() }
+                if self.pos <= before { break }
+            }
+            if self.impl_depth > 0 { self.impl_depth = self.impl_depth - 1 }
+            self.line_start = self.pos
+            self.close_list(a, d, src, Kind.RBrace, 1, "`}`", "")
+        }
+        h
+    }
+
+    /// test string block
+    fn test_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 37
+    {
+        let _ = self.bump() // test
+        if !self.on_line() || !self.at(Kind.Str) {
+            self.expected1(a, d, src, "the test's name as a string")
+            self.sync_item()
+            return head(Tag.ErrorItem, 0, 0)
+        }
+        let label = self.tree.label_at()
+        let name = self.pos
+        let t = self.bump()
+        self.put_tok(a, src, t)
+        var h = head(Tag.Test, label, self.tree.label_at())
+        h.name = name
+        let _ = self.block(a, d, src, nd)
+        h
+    }
+
+    /// const ident ":" type "=" expr, or a static assertion `const _ = assert(cond)`.
+    fn const_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 37
+    {
+        let _ = self.bump() // const
+        if self.on_line() &&
+            self.at(Kind.Underscore) { return self.static_assertion(a, d, src, nd) }
+        if !self.on_line() || !self.at(Kind.Ident) {
+            self.expected1(a, d, src, "a constant name")
+            self.sync_item()
+            return head(Tag.ErrorItem, 0, 0)
+        }
+        let label = self.tree.label_at()
+        let name = self.pos
+        let t = self.bump()
+        self.put_tok(a, src, t)
+        var h = head(Tag.Const, label, self.tree.label_at())
+        h.name = name
+        if self.expect(
+            a,
+            d,
+            src,
+            Kind.Colon
+        ) { let _ = self.type_(a, d, src, nd, true) } else { let _ = self.error_type(a) }
+        if self.on_line() && self.eat(Kind.Eq) { let _ = self.expr(a, d, src, nd, 1) } else {
+            self.expected1(a, d, src, "`=`")
+            let _ = self.error_expr(a)
+        }
+        h
+    }
+
+    /// "const" "_" [ ":" type ] "=" "assert" "(" expr ")"
+    fn static_assertion(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 36
+    {
+        let label = self.tree.label_at()
+        let name = self.pos
+        let _ = self.bump() // _
+        self.put(a, "_")
+        var h = head(Tag.ConstAssert, label, self.tree.label_at())
+        h.name = name
+        if self.on_line() && self.eat(Kind.Colon) { let _ = self.type_(a, d, src, nd, true) }
+        if !self.on_line() || !self.eat(Kind.Eq) {
+            self.expected1(a, d, src, "`=`")
+            let _ = self.error_expr(a)
+            return h
+        }
+        if !self.on_line() || !self.at(Kind.KwAssert) {
+            if self.report_here(a, d, "P0002") {
+                d.out.text(a, "a `const _` holds a static assertion, found ")
+                self.found(a, d, src)
+                self.help(a, d, "write `const _ = assert(cond)` (keel-layout(7) STATIC CHECKS)")
+                d.end(a)
+            }
+            let _ = self.error_expr(a)
+            return h
+        }
+        let _ = self.bump() // assert
+        if !self.on_line() || !self.eat(Kind.LParen) {
+            self.expected1(a, d, src, "`(` after `assert`")
+            let _ = self.error_expr(a)
+            return h
+        }
+        let _ = self.open_expr(a, d, src, nd)
+        self.close_list(a, d, src, Kind.RParen, 1, "`)`", "")
+        h
+    }
+
+    /// "use" path [ "." "{" ident { "," ident } "}" ]
+    fn use_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8]) -> Head {
+        let _ = self.bump() // use
+        let label = self.tree.label_at()
+        let first = self.pos
+        var braces = false
+        var segments: u64 = 0
+        let n = self.toks.len()
+        while self.pos < n
+            decreases n - self.pos
+        {
+            let before = self.pos
+            // `spec` names a module after a `.`: `use std.spec.{sorted}`
+            let keyword_segment = segments > 0 && self.at(Kind.KwSpec)
+            if !self.on_line() || (!self.at(Kind.Ident) && !keyword_segment) {
+                self.expected1(a, d, src, "a name")
+                break
+            }
+            if segments > 0 { self.put(a, ".") }
+            let t = self.bump()
+            self.put_tok(a, src, t)
+            if segments < u64.MAX { segments = segments + 1 }
+            if !self.on_line() || !self.eat(Kind.Dot) { break }
+            if self.on_line() && self.eat(Kind.LBrace) { // `use a.b.{x, y}`
+                braces = true
+                self.put(a, ".{")
+                self.names_in_braces(a, d, src)
+                self.put(a, "}")
+                break
+            }
+            if self.pos <= before { break }
+        }
+        var h = head(Tag.Use, label, self.tree.label_at())
+        h.name = first
+        h.segs = segments as usize
+        h.braces = braces
+        h
+    }
+
+    /// ident { "," ident } [ "," ] "}", after the "{": the names into the label, `, ` between.
+    fn names_in_braces(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8]) {
+        var names: u64 = 0
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.RBrace)
+            decreases n - self.pos
+        {
+            let before = self.pos
+            if !self.at(Kind.Ident) {
+                self.expected1(a, d, src, "a name")
+                return
+            }
+            if names > 0 { self.put(a, ", ") }
+            let tok = self.pos
+            let t = self.bump()
+            self.put_tok(a, src, t)
+            var id = node(Tag.Ident, t.lo, t.hi, tok)
+            id.name = tok
+            id.hidden = true
+            let _ = self.tree.leaf(a, id)
+            if names < u64.MAX { names = names + 1 }
+            if !self.eat(Kind.Comma) { break }
+            if self.pos <= before { break }
+        }
+        if names == 0 { self.expected1(a, d, src, "a name") }
+        if !self.eat(Kind.RBrace) { self.expected1(a, d, src, "`}`") }
+    }
+
+    /// "extern" string fn_sig: a C function's declaration.
+    fn extern_fn(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 38
+    {
+        let _ = self.bump() // extern
+        var abi = NONE
+        if self.on_line() && self.at(Kind.Str) {
+            abi = self.pos
+            let _ = self.bump()
+        } else { self.expected1(a, d, src, "an ABI string (`\"C\"`)") }
+        if !self.on_line() || !self.at(Kind.KwFn) {
+            self.expected1(a, d, src, "`fn`")
+            self.sync_item()
+            return head(Tag.ErrorItem, 0, 0)
+        }
+        self.in_extern = true
+        self.abi = abi
+        let h = self.fn_item(a, d, src, nd)
+        self.in_extern = false
+        h
+    }
+
+    /// [ "spec" ] ( "fn" | "lemma" ) ident [ generics ] params [ "->" type ] contracts body
+    fn fn_item(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> Head
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 37
+    {
+        let is_spec = self.eat(Kind.KwSpec)
+        let same_line = !is_spec || self.on_line()
+        let is_lemma = same_line && self.at(Kind.KwLemma)
+        if !is_lemma && !(same_line && self.at(Kind.KwFn)) {
+            self.expected2(a, d, src, "`fn`", "`lemma`")
+            self.sync_item()
+            return head(Tag.ErrorItem, 0, 0)
+        }
+        let _ = self.bump() // fn or lemma
+        if !self.on_line() || !self.at(Kind.Ident) {
+            self.expected1(a, d, src, "a function name")
+            self.sync_item()
+            return head(Tag.ErrorItem, 0, 0)
+        }
+        let name_tok = self.pos
+        let name = self.bump()
+        var gs: Vec<GParam> = Vec.new()
+        self.generics_into(a, d, src, nd, &mut gs)
+        let label = self.tree.label_at()
+        self.put_tok(a, src, name)
+        self.put_generics(a, src, &gs)
+        var h = head(Tag.Fn, label, self.tree.label_at())
+        h.name = name_tok
+        h.is_spec = is_spec
+        h.is_lemma = is_lemma
+        h.is_extern = self.in_extern
+        h.abi = if self.in_extern { self.abi } else { NONE }
+        self.params(a, d, src, nd, true)
+        var has_ret = false
+        if self.at(Kind.Arrow) {
+            let tok = self.pos
+            let _ = self.bump()
+            let _ = self.type_(a, d, src, nd, true)
+            let _ = self.wrap(a, Tag.Returns, tok)
+            has_ret = true
+        }
+        let has_contracts = self.contracts(a, d, src, nd)
+        let btok = self.pos
+        if self.eat(Kind.Eq) {
+            let _ = self.expr(a, d, src, nd, 1)
+            let id = self.wrap(a, Tag.Body, btok)
+            var b = self.get(id)
+            b.eq_body = true
+            self.set(id, b)
+        } else if self.at(Kind.LBrace) {
+            let _ = self.block(a, d, src, nd)
+            let _ = self.wrap(a, Tag.Body, btok)
+        } else if self.trait_depth > 0 || self.in_trusted || self.in_extern {
+            // a trait's method, a trusted fn the compiler implements, an extern: no body
+        } else {
+            self.missing_body(a, d, src, has_ret, has_contracts)
+            let _ = self.error_expr(a)
+            let _ = self.wrap(a, Tag.Body, btok)
+        }
+        h
+    }
+
+    /// No `=` or `{` where the body should start. A misspelled contract keyword gets its own
+    /// message at the word.
+    fn missing_body(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        has_ret: bool,
+        has_contracts: bool
+    ) {
+        if self.at(Kind.Ident) {
+            let t = self.peek()
+            if t.lo <= t.hi && t.hi <= src.len {
+                let w = &src[t.lo..t.hi]
+                var kw: str = ""
+                if one_edit_apart(
+                    w,
+                    "requires"
+                ) { kw = "requires" } else if one_edit_apart(
+                    w,
+                    "ensures"
+                ) { kw = "ensures" } else if one_edit_apart(
+                    w,
+                    "decreases"
+                ) { kw = "decreases" }
+                if kw.len > 0 {
+                    if self.report_at(a, d, "P0002", t.lo, t.hi) {
+                        d.out.text(a, "expected a contract, `=` or `{`, found `")
+                        d.out.slice(a, w)
+                        d.out.byte(a, 96)
+                        d.end(a)
+                        d.help(a)
+                        d.out.text(a, "did you mean `")
+                        d.out.text(a, kw)
+                        d.out.text(a, "`?")
+                        d.end(a)
+                    }
+                    return
+                }
+            }
+        }
+        if !has_ret &&
+            !has_contracts { self.expected4(a, d, src, "`->`", "a contract", "`=`", "`{`") } else { self.expected3(a, d, src, "a contract", "`=`", "`{`") }
+    }
+
+    /// `<T, const N>` into the label, if there are any.
+    fn put_generics(&mut self, a: &mut SysAlloc, src: &[u8], gs: &Vec<GParam>) {
+        if gs.len() == 0 { return }
+        self.put(a, "<")
+        for i in 0..gs.len() {
+            if i > 0 { self.put(a, ", ") }
+            let g = *gs.get(i)
+            if g.is_const { self.put(a, "const ") }
+            if g.tok < self.toks.len() {
+                let t = *self.toks.get(g.tok)
+                self.put_tok(a, src, t)
+            }
+        }
+        self.put(a, ">")
+    }
+
+    /// Generics whose names the item's label does not show.
+    fn generics(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize)
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 8
+    {
+        var gs: Vec<GParam> = Vec.new()
+        self.generics_into(a, d, src, nd, &mut gs)
+    }
+
+    /// [ "<" gparam { "," gparam } ">" ], gparam = ident [ ":" ident { "+" ident } ]
+    /// | "const" ident ":" type. A const parameter's type is a hidden node of the item.
+    fn generics_into(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        gs: &mut Vec<GParam>
+    )
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 6
+    {
+        let lo = self.start()
+        let tok = self.pos
+        if !self.on_line() || !self.eat(Kind.Lt) { return }
+        let at = self.tree.mark()
+        let n = self.toks.len()
+        while self.pos < n && (self.at(Kind.Ident) || self.at(Kind.KwConst))
+            decreases n - self.pos
+        {
+            let before = self.pos
+            if self.eat(Kind.KwConst) { // `const N: usize`
+                if !self.at(Kind.Ident) {
+                    self.expected1(a, d, src, "a const parameter's name")
+                    break
+                }
+                let tok = self.pos
+                let ct = self.bump()
+                let cat = self.tree.mark()
+                if self.expect(
+                    a,
+                    d,
+                    src,
+                    Kind.Colon
+                ) { let _ = self.type_(a, d, src, nd, true) } else { let _ = self.error_type(a) }
+                var c = node(Tag.ConstParam, ct.lo, ct.hi, tok)
+                c.name = tok
+                let _ = self.tree.close(a, cat, c)
+                let _ = gs.push(a, GParam { tok: tok, is_const: true })
+                if !self.eat(Kind.Comma) { break }
+                if self.pos <= before { break }
+                continue
+            }
+            let tok = self.pos
+            let pt = self.bump()
+            var tp = node(Tag.TypeParam, pt.lo, pt.hi, tok)
+            tp.name = tok
+            let _ = self.tree.leaf(a, tp)
+            let _ = gs.push(a, GParam { tok: tok, is_const: false })
+            var more = self.eat(Kind.Colon) // `T: Ord + Copy`
+            while self.pos < n && more
+                decreases n - self.pos
+            {
+                if !self.at(Kind.Ident) {
+                    self.expected1(a, d, src, "a bound (`Eq`, `Ord` or `Copy`)")
+                    break
+                }
+                let b2 = self.pos
+                let bt = self.bump()
+                var b = node(Tag.Bound, bt.lo, bt.hi, b2)
+                b.name = b2
+                let _ = self.tree.leaf(a, b)
+                more = self.eat(Kind.Plus)
+                if self.pos <= b2 { break }
+            }
+            if !self.eat(Kind.Comma) { break }
+            if self.pos <= before { break }
+        }
+        if gs.len() == 0 { self.expected1(a, d, src, "a type parameter") }
+        if !self.eat(Kind.Gt) { self.expected1(a, d, src, "`>`") }
+        // Hidden, with everything in it: the resolver's (KEEL-113), not the dump's.
+        var g = node(Tag.Generics, self.from_lo(lo), self.from_hi(lo), tok)
+        g.hidden = true
+        let _ = self.tree.close(a, at, g)
+    }
+
+    /// `( name: T, ... )`: each a `param` node. A function's list may hold `self`; a
+    /// quantifier's may not.
+    fn params(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize, allow_self: bool)
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 7
+    {
+        if !self.expect(a, d, src, Kind.LParen) { return }
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.RParen) && !self.at(Kind.Eof)
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let lo = self.start()
+            let tok = self.pos
+            let self_kind = if allow_self { self.self_param() } else { 0 }
+            if self_kind > 0 {
+                let label = self.tree.label_at()
+                self.put(
+                    a,
+                    if self_kind == 1 { "self" } else if self_kind == 2 { "&self" } else { "&mut self" }
+                )
+                let nn1 = self.labelled(Tag.Param, self.from_lo(lo), self.from_hi(lo), tok, label)
+                let _ = self.tree.leaf(a, nn1)
+            } else if self.in_extern && self.at(Kind.DotDot) { // `...`: `..` then `.`
+                if self.report_at(a, d, "P0002", self.peek().lo, self.peek().hi) {
+                    d.out.text(a, "variadic C functions are not supported")
+                    self.help(
+                        a,
+                        d,
+                        "declare a fixed-arity wrapper written in C as the extern (keel-trusted(7) EXTERN C)"
+                    )
+                    d.end(a)
+                }
+                self.skip_in_list(Kind.RParen)
+            } else if !self.at(Kind.Ident) {
+                self.expected2(a, d, src, "a parameter name", "`)`")
+                self.skip_in_list(Kind.RParen)
+            } else {
+                let label = self.tree.label_at()
+                let name_tok = self.pos
+                let name = self.bump()
+                self.put_tok(a, src, name)
+                let label_hi = self.tree.label_at()
+                let at = self.tree.mark()
+                // `a u32`: report the missing `:` once, then read the type that is clearly there.
+                let colon = self.expect(a, d, src, Kind.Colon)
+                if colon ||
+                    (
+                        self.on_line() && self.at(Kind.Ident)
+                    ) { let _ = self.type_(a, d, src, nd, true) } else { let _ = self.error_type(a) }
+                var p = node(Tag.Param, self.from_lo(lo), self.from_hi(lo), tok)
+                p.label_lo = label
+                p.label_hi = label_hi
+                p.name = name_tok
+                let _ = self.tree.close(a, at, p)
+            }
+            if !self.eat(Kind.Comma) { break }
+            self.quiet = false // a `,` resynchronizes
+            if self.pos <= before { break }
+        }
+        if !self.eat(Kind.RParen) {
+            self.expected2(a, d, src, "`,`", "`)`")
+            self.skip_in_list(Kind.RParen)
+            let _ = self.eat(Kind.RParen)
+        }
+    }
+
+    /// self, &self, &mut self: 1, 2, 3; 0 if none is here.
+    fn self_param(&mut self) -> u8 {
+        if self.eat(Kind.KwSelf) { return 1 }
+        if self.at(Kind.Amp) && self.peek_at(1).kind == Kind.KwSelf {
+            let _ = self.bump()
+            let _ = self.bump()
+            return 2
+        }
+        if self.at(Kind.Amp) &&
+            self.peek_at(1).kind == Kind.KwMut &&
+            self.peek_at(2).kind == Kind.KwSelf {
+            let _ = self.bump()
+            let _ = self.bump()
+            let _ = self.bump()
+            return 3
+        }
+        0
+    }
+
+    /// { requires | ensures | decreases expr }: each a wrapper with the expression's span; true if
+    /// there were any.
+    fn contracts(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> bool
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 35
+    {
+        var any = false
+        let n = self.toks.len()
+        while self.pos < n && (is_contract_keyword(self.kind()) || self.at(Kind.KwInvariant))
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let lo = self.start()
+            let tok = self.pos
+            if self.at(Kind.KwInvariant) {
+                if self.report_here(a, d, "P0004") {
+                    d.out.text(a, "`invariant` belongs to loops and structs, not functions")
+                    d.end(a)
+                }
+                let _ = self.bump()
+                let m = self.tree.mark()
+                let _ = self.expr(a, d, src, nd, 1)
+                self.tree.drop_to(m)
+                if self.pos <= before { break }
+                continue
+            }
+            let k = self.bump().kind
+            let tag = if k == Kind.KwRequires { Tag.Requires } else if k == Kind.KwEnsures { Tag.Ensures } else { Tag.Decreases }
+            let at = self.tree.mark()
+            let _ = self.head_expr(a, d, src, nd)
+            let nn2 = node(tag, self.from_lo(lo), self.from_hi(lo), tok)
+            let _ = self.tree.close(a, at, nn2)
+            any = true
+            if self.pos <= before { break }
+        }
+        any
+    }
+}
+
+impl Parser {
+    // ---- Types
+
+    /// `>` closing type arguments. A `>>`, `>=` or `>>=` begins with it: it closes this level, and
+    /// the rest of the token is left as the current one.
+    fn close_angle(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8]) {
+        if self.eat(Kind.Gt) { return }
+        var rest = Kind.Eof
+        if self.at(Kind.GtEq) { rest = Kind.Eq } else if self.at(Kind.Shr) &&
+            self.angle_depth >= 2 { rest = Kind.Gt } else if self.at(Kind.ShrEq) &&
+            self.angle_depth >= 2 { rest = Kind.GtEq }
+        if rest == Kind.Eof {
+            self.expected2(a, d, src, "`,`", "`>`")
+            let _ = self.eat(Kind.Shr)
+            return
+        }
+        var left = self.peek()
+        if left.lo < left.hi {
+            left.kind = rest
+            left.lo = left.lo + 1
+            self.rest = Some(left)
+        }
+    }
+
+    fn closes_angle(&self) -> bool =
+        self.at(Kind.Gt) || self.at(Kind.Shr) || self.at(Kind.GtEq) || self.at(Kind.ShrEq)
+
+    /// garg = type | int: a type argument, or a const argument written as a literal.
+    fn type_arg(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 6
+    {
+        if self.on_line() && self.at(Kind.Int) {
+            let lo = self.start()
+            let tok = self.pos
+            let at = self.tree.mark()
+            let _ = self.literal(a, src, Tag.Int)
+            let label = self.tree.label_at()
+            self.put(a, "const")
+            var c = node(Tag.Type, self.from_lo(lo), self.from_hi(lo), tok)
+            c.label_lo = label
+            c.label_hi = self.tree.label_at()
+            return self.tree.close(a, at, c)
+        }
+        self.type_(a, d, src, nd, true)
+    }
+
+    /// A path type, with its type arguments: `u32`, `Option<u32>`; its label the path, `<>` after
+    /// it if it has arguments.
+    fn named_type(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        lo: usize,
+        args_ok: bool
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 7
+    {
+        let tok = self.pos
+        let label = self.tree.label_at()
+        let segs = self.path_label(a, d, src, false)
+        let path_hi = self.path_end
+        let at = self.tree.mark()
+        var has_args = false
+        if args_ok && self.on_line() && self.at(Kind.Lt) {
+            let _ = self.bump()
+            if self.angle_depth < u64.MAX { self.angle_depth = self.angle_depth + 1 }
+            let n = self.toks.len()
+            while self.pos < n && !self.closes_angle() && !self.at(Kind.Eof)
+                decreases n - self.pos
+            {
+                let before = self.pos
+                let _ = self.type_arg(a, d, src, nd)
+                has_args = true
+                if !self.eat(Kind.Comma) { break }
+                if self.pos <= before { break }
+            }
+            self.close_angle(a, d, src)
+            if self.angle_depth > 0 { self.angle_depth = self.angle_depth - 1 }
+        }
+        // The label is the path, then `<>`: written after the arguments' labels, so copy it.
+        var t = node(Tag.Type, self.from_lo(lo), self.from_hi(lo), tok)
+        t.label_lo = label
+        t.label_hi = path_hi
+        t.name = tok
+        t.segs = segs as usize
+        if has_args {
+            let copy_lo = self.tree.label_at()
+            var k = label
+            while k < path_hi
+                decreases path_hi - k
+            {
+                let bytes = self.tree.text.bytes.as_slice()
+                if k >= bytes.len { break }
+                let b = bytes[k]
+                self.tree.text.byte(a, b)
+                k = k + 1
+            }
+            self.put(a, "<>")
+            t.label_lo = copy_lo
+            t.label_hi = self.tree.label_at()
+        }
+        self.tree.close(a, at, t)
+    }
+
+    /// A type (keel-types(7)); `args_ok` false for a cast's target, a plain path.
+    fn type_(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        args_ok: bool
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 5
+    {
+        if self.too_deep(a, d, nd) { return self.error_type(a) }
+        let lo = self.start()
+        let tok = self.pos
+        if self.on_line() &&
+            self.at(Kind.Ident) { return self.named_type(a, d, src, nd + 1, lo, args_ok) }
+        if self.on_line() && (self.at(Kind.Star) || self.at(Kind.Amp)) { // *T, *mut T, &T, &mut T
+            let is_ptr = self.at(Kind.Star)
+            let _ = self.bump()
+            let is_mut = self.on_line() && self.eat(Kind.KwMut)
+            let at = self.tree.mark()
+            let _ = self.type_(a, d, src, nd + 1, true)
+            let label = self.tree.label_at()
+            self.put(
+                a,
+                if is_ptr { if is_mut { "*mut" } else { "*" } } else if is_mut { "&mut" } else { "&" }
+            )
+            var r = node(Tag.Type, self.from_lo(lo), self.from_hi(lo), tok)
+            r.label_lo = label
+            r.label_hi = self.tree.label_at()
+            return self.tree.close(a, at, r)
+        }
+        if self.on_line() && self.at(Kind.LBracket) { // [T; n] or [T]
+            let _ = self.bump()
+            let at = self.tree.mark()
+            let _ = self.type_(a, d, src, nd + 1, true)
+            let is_array = self.eat(Kind.Semi)
+            if is_array {
+                let _ = self.open_expr(a, d, src, nd + 1)
+                self.close_list(a, d, src, Kind.RBracket, 1, "`]`", "")
+            } else { self.close_list(a, d, src, Kind.RBracket, 2, "`;`", "`]`") }
+            let label = self.tree.label_at()
+            self.put(a, if is_array { "[;]" } else { "[]" })
+            var t = node(Tag.Type, self.from_lo(lo), self.from_hi(lo), tok)
+            t.label_lo = label
+            t.label_hi = self.tree.label_at()
+            return self.tree.close(a, at, t)
+        }
+        if self.on_line() && self.eat(Kind.KwNever) {
+            let label = self.tree.label_at()
+            self.put(a, "never")
+            let nn3 = self.labelled(Tag.Type, self.from_lo(lo), self.from_hi(lo), tok, label)
+            return self.tree.leaf(a, nn3)
+        }
+        if self.on_line() && self.at(Kind.LParen) && self.peek_at(1).kind == Kind.RParen {
+            let _ = self.bump()
+            let _ = self.bump()
+            let label = self.tree.label_at()
+            self.put(a, "()")
+            let nn4 = self.labelled(Tag.Type, self.from_lo(lo), self.from_hi(lo), tok, label)
+            return self.tree.leaf(a, nn4)
+        }
+        self.expected1(a, d, src, "a type")
+        self.error_type(a)
+    }
+
+    /// ident { "." ident }, into the label with `.` between; its end in `path_end`. With
+    /// `at_line_start`, the first segment may begin a line (a match arm's pattern). The number of
+    /// segments.
+    fn path_label(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        at_line_start: bool
+    ) -> u64 {
+        var segments: u64 = 0
+        let n = self.toks.len()
+        while self.pos < n
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let may_break = at_line_start && segments == 0
+            if (!may_break && !self.on_line()) || !self.at(Kind.Ident) {
+                self.expected1(a, d, src, "a name")
+                break
+            }
+            if segments > 0 { self.put(a, ".") }
+            let t = self.bump()
+            self.put_tok(a, src, t)
+            if segments < u64.MAX { segments = segments + 1 }
+            if !self.on_line() || !self.eat(Kind.Dot) { break }
+            if self.pos <= before { break }
+        }
+        self.path_end = self.tree.label_at()
+        segments
+    }
+}
+
+impl Parser {
+    // ---- Blocks and statements
+
+    /// "{" { stmt SEP } [ expr ] "}": the statements, the last expression statement without a
+    /// `;` turned into the block's `tail`.
+    fn block(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 14
+    {
+        if self.too_deep(a, d, nd) {
+            let e = self.prev_end()
+            return self.leaf(a, Tag.Block, e, e)
+        }
+        let lo = self.start()
+        let tok = self.pos
+        let open = self.peek()
+        if !self.eat(Kind.LBrace) {
+            self.expected1(a, d, src, "`{`")
+            let e = self.prev_end()
+            return self.leaf(a, Tag.Block, e, e)
+        }
+        let saved = self.no_struct
+        self.no_struct = false
+        let at = self.tree.mark()
+        var last: usize = NONE
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.RBrace) && !self.at(Kind.Eof) && !self.at_item_line()
+            decreases n - self.pos
+        {
+            let before = self.pos
+            last = self.stmt(a, d, src, nd + 1)
+            if self.at(Kind.RBrace) || self.at(Kind.Eof) || self.at_item_line() { break }
+            if self.eat(Kind.Semi) {
+                if last == self.last_expr_stmt && last != NONE {
+                    var s = self.get(last)
+                    s.semicolon = true
+                    self.set(last, s)
+                }
+                if self.pos <= before { break }
+                continue
+            }
+            if !self.at_break() { self.missing_separator(a, d, src, last) }
+            if self.pos == before { let _ = self.bump() }
+            if self.pos <= before { break }
+        }
+        if !self.eat(Kind.RBrace) && !self.quiet && self.last_error != self.pos {
+            self.last_error = self.pos
+            self.quiet = true
+            let e = self.prev_end()
+            d.begin(a, "P0002", e, e)
+            d.out.text(a, "expected `}`, found ")
+            self.found(a, d, src)
+            d.end(a)
+            d.label(a, open.lo, open.hi)
+            d.out.text(a, "this block is not closed")
+            d.end(a)
+        }
+        // The last statement, an expression without `;`, is the block's value.
+        if last != NONE && self.tree.stack.len() > at {
+            let top = self.get_top()
+            match self.tree.top() {
+                Some(id) => if id == last &&
+                    top.tag == Tag.ExprStmt &&
+                    !top.semicolon &&
+                    top.kids_n == 1 &&
+                    top.kids_lo < self.tree.kids.len() {
+                    let kid = *self.tree.kids.get(top.kids_lo)
+                    let e = self.get(kid)
+                    var t = top
+                    t.tag = Tag.Tail
+                    t.lo = e.lo
+                    t.hi = e.hi
+                    self.set(id, t)
+                }
+                None => {}
+            }
+        }
+        self.no_struct = saved
+        let nn5 = node(Tag.Block, self.from_lo(lo), self.from_hi(lo), tok)
+        self.tree.close(a, at, nn5)
+    }
+
+    /// Two statements on one line. If the first is a lone name one edit from a statement keyword
+    /// (`lte x = 1`), the user meant the keyword: say so.
+    fn missing_separator(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], last: usize) {
+        var help: str = ""
+        if last == self.last_expr_stmt && last != NONE {
+            let s = self.get(last)
+            if s.kids_n == 1 && s.kids_lo < self.tree.kids.len() {
+                let kid = *self.tree.kids.get(s.kids_lo)
+                let e = self.get(kid)
+                if e.tag == Tag.Name && e.tok < self.toks.len() {
+                    let t = *self.toks.get(e.tok)
+                    if t.lo <= t.hi && t.hi <= src.len {
+                        let w = &src[t.lo..t.hi]
+                        if one_edit_apart(
+                            w,
+                            "let"
+                        ) { help = "did you mean `let`?" } else if one_edit_apart(
+                            w,
+                            "var"
+                        ) { help = "did you mean `var`?" } else if one_edit_apart(
+                            w,
+                            "return"
+                        ) { help = "did you mean `return`?" } else if one_edit_apart(
+                            w,
+                            "assert"
+                        ) { help = "did you mean `assert`?" }
+                    }
+                }
+            }
+        }
+        if self.report_here(a, d, "P0002") {
+            d.out.text(a, "expected `;` or a new line, found ")
+            self.found(a, d, src)
+            if help.len > 0 { self.help(a, d, help) }
+            d.end(a)
+        }
+        self.sync_statement()
+        let _ = self.eat(Kind.Semi)
+    }
+
+    /// One statement; its node.
+    fn stmt(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 27
+    {
+        self.line_start = self.pos
+        self.quiet = false
+        let lo = self.start()
+        let n = self.toks.len()
+        while self.pos < n && self.at(Kind.Doc)
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let _ = self.bump() // a doc comment in a body documents nothing
+            if self.pos <= before { break }
+        }
+        let tok = self.pos
+        let k = self.kind()
+        if k == Kind.KwLet || k == Kind.KwVar { return self.binding(a, d, src, nd, lo, false) }
+        if k == Kind.KwGhost || k == Kind.KwReveal { return self.spec_stmt(a, d, src, nd, lo) }
+        if k == Kind.KwReturn {
+            let _ = self.bump()
+            let at = self.tree.mark()
+            if self.on_line() &&
+                !self.at(Kind.RBrace) &&
+                !self.at(Kind.Semi) { let _ = self.expr(a, d, src, nd, 1) }
+            return self.close(a, at, Tag.Return, lo, tok)
+        }
+        if k == Kind.KwWhile || k == Kind.KwFor { return self.loop_stmt(a, d, src, nd, lo) }
+        if k == Kind.KwBreak || k == Kind.KwContinue {
+            let _ = self.bump()
+            let at = self.tree.mark()
+            return self.close(
+                a,
+                at,
+                if k == Kind.KwBreak { Tag.Break } else { Tag.Continue },
+                lo,
+                tok
+            )
+        }
+        if k == Kind.KwAssert || k == Kind.KwAssume {
+            let _ = self.bump()
+            let at = self.tree.mark()
+            let _ = self.expr(a, d, src, nd, 1)
+            return self.close(
+                a,
+                at,
+                if k == Kind.KwAssert { Tag.Assert } else { Tag.Assume },
+                lo,
+                tok
+            )
+        }
+        if k == Kind.KwTrusted && self.peek_at(1).kind == Kind.LBrace {
+            let _ = self.bump()
+            let at = self.tree.mark()
+            let _ = self.block(a, d, src, nd)
+            return self.close(a, at, Tag.TrustedStmt, lo, tok)
+        }
+        if is_contract_keyword(k) || k == Kind.KwInvariant {
+            if self.report_here(a, d, "P0004") {
+                d.out.byte(a, 96)
+                d.out.text(a, spelling(k))
+                d.out.text(a, "` inside a block: contracts go between the signature and the body")
+                d.end(a)
+            }
+            self.sync_statement()
+            let at = self.tree.mark()
+            return self.close(a, at, Tag.ErrorStmt, lo, tok)
+        }
+        let at = self.tree.mark()
+        let e = self.expr(a, d, src, nd, 1)
+        let en = self.get(e)
+        if self.on_line() {
+            let op = assign_op(self.kind())
+            if op < 11 {
+                let _ = self.bump()
+                let _ = self.expr(a, d, src, nd, 1)
+                let label = self.tree.label_at()
+                self.put(a, assign_spelling(op))
+                var s = node(
+                    Tag.Assign,
+                    en.lo,
+                    if en.hi > self.prev_end() { en.hi } else { self.prev_end() },
+                    tok
+                )
+                s.op = op
+                s.label_lo = label
+                s.label_hi = self.tree.label_at()
+                return self.tree.close(a, at, s)
+            }
+        }
+        if en.tag == Tag.ErrorExpr { self.sync_statement() }
+        let hi = if en.hi > self.prev_end() { en.hi } else { self.prev_end() }
+        let id = self.tree.close(a, at, node(Tag.ExprStmt, en.lo, hi, tok))
+        self.last_expr_stmt = id
+        id
+    }
+
+    /// { "invariant" expr | "decreases" expr } after a loop's header.
+    fn loop_clauses(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize)
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 24
+    {
+        let n = self.toks.len()
+        while self.pos < n &&
+            (
+                self.at(Kind.KwInvariant) ||
+                    self.at(Kind.KwDecreases) ||
+                    self.at(Kind.KwRequires) ||
+                    self.at(Kind.KwEnsures)
+            )
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let lo = self.start()
+            let tok = self.pos
+            if self.at(Kind.KwRequires) || self.at(Kind.KwEnsures) {
+                if self.report_here(a, d, "P0004") {
+                    d.out.byte(a, 96)
+                    d.out.text(a, spelling(self.kind()))
+                    d.out.text(
+                        a,
+                        "` on a loop: loops take `invariant` and `decreases`; contracts belong to functions"
+                    )
+                    d.end(a)
+                }
+                let _ = self.bump()
+                let m = self.tree.mark()
+                let _ = self.expr(a, d, src, nd, 1)
+                self.tree.drop_to(m)
+                if self.pos <= before { break }
+                continue
+            }
+            let tag = if self.bump().kind == Kind.KwInvariant { Tag.LoopInvariant } else { Tag.LoopDecreases }
+            let at = self.tree.mark()
+            let _ = self.head_expr(a, d, src, nd)
+            let _ = self.close(a, at, tag, lo, tok)
+            if self.pos <= before { break }
+        }
+    }
+
+    /// while expr { loop_clause } block  |  for ident in expr { loop_clause } block
+    fn loop_stmt(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        lo: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 25
+    {
+        let tok = self.pos
+        let at = self.tree.mark()
+        if self.bump().kind == Kind.KwWhile {
+            let _ = self.head_expr(a, d, src, nd)
+            self.loop_clauses(a, d, src, nd)
+            let _ = self.block(a, d, src, nd)
+            return self.close(a, at, Tag.While, lo, tok)
+        }
+        if !self.on_line() || !self.at(Kind.Ident) {
+            self.expected1(a, d, src, "a loop variable")
+            self.sync_statement()
+            return self.close(a, at, Tag.ErrorStmt, lo, tok)
+        }
+        let label = self.tree.label_at()
+        let var_tok = self.pos
+        let v = self.bump()
+        self.put_tok(a, src, v)
+        let label_hi = self.tree.label_at()
+        if !self.expect(a, d, src, Kind.KwIn) {
+            self.sync_statement()
+            return self.close(a, at, Tag.ErrorStmt, lo, tok)
+        }
+        let _ = self.head_expr(a, d, src, nd)
+        self.loop_clauses(a, d, src, nd)
+        let _ = self.block(a, d, src, nd)
+        var f = node(Tag.For, self.from_lo(lo), self.from_hi(lo), tok)
+        f.label_lo = label
+        f.label_hi = label_hi
+        f.name = var_tok
+        self.tree.close(a, at, f)
+    }
+
+    /// "ghost" "let" ...  |  "reveal" path [ "with" "fuel" int ]
+    fn spec_stmt(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        lo: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 26
+    {
+        let tok = self.pos
+        let at = self.tree.mark()
+        if self.bump().kind == Kind.KwGhost {
+            if !self.on_line() || !self.at(Kind.KwLet) {
+                self.expected1(a, d, src, "`let` after `ghost`")
+                self.sync_statement()
+                return self.close(a, at, Tag.ErrorStmt, lo, tok)
+            }
+            return self.binding(a, d, src, nd, lo, true)
+        }
+        let label = self.tree.label_at()
+        let path_tok = self.pos
+        let segs = self.path_label(a, d, src, false)
+        if self.on_line() && self.eat(Kind.KwWith) {
+            if !(self.on_line() && self.eat(Kind.KwFuel)) ||
+                !(self.on_line() && self.at(Kind.Int)) {
+                self.expected1(a, d, src, "`fuel` and a number")
+                self.sync_statement()
+                return self.close(a, at, Tag.ErrorStmt, lo, tok)
+            }
+            self.put(a, " fuel ")
+            let f = self.bump()
+            self.put_tok(a, src, f)
+        }
+        var r = node(Tag.Reveal, self.from_lo(lo), self.from_hi(lo), tok)
+        r.name = path_tok
+        r.segs = segs as usize
+        r.label_lo = label
+        r.label_hi = self.tree.label_at()
+        self.tree.close(a, at, r)
+    }
+
+    /// let pattern [: type] = expr  |  var ident [: type] = expr
+    fn binding(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        lo: usize,
+        is_ghost: bool
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 25
+    {
+        let tok = self.pos
+        let at = self.tree.mark()
+        let is_let = self.bump().kind == Kind.KwLet
+        let label = self.tree.label_at()
+        let name_tok = self.pos // an ident or `_`
+        if self.on_line() && self.at(Kind.Ident) {
+            let t = self.bump()
+            self.put_tok(a, src, t)
+        } else if is_let && self.on_line() && self.at(Kind.Underscore) {
+            let _ = self.bump()
+            self.put(a, "_")
+        } else {
+            if is_let { self.expected1(a, d, src, "a name or `_`") } else { self.expected1(a, d, src, "a name") }
+            self.sync_statement()
+            return self.close(a, at, Tag.ErrorStmt, lo, tok)
+        }
+        let label_hi = self.tree.label_at()
+        var has_type = false
+        if self.on_line() && self.eat(Kind.Colon) {
+            let _ = self.type_(a, d, src, nd, true)
+            has_type = true
+        }
+        if self.on_line() && self.eat(Kind.Eq) { let _ = self.expr(a, d, src, nd, 1) } else {
+            if has_type { self.expected1(a, d, src, "`=`") } else { self.expected2(a, d, src, "`:`", "`=`") }
+            self.sync_statement()
+            let _ = self.error_expr(a)
+        }
+        var s = node(
+            if is_let { Tag.Let } else { Tag.Var },
+            self.from_lo(lo),
+            self.from_hi(lo),
+            tok
+        )
+        s.label_lo = label
+        s.label_hi = label_hi
+        s.is_ghost = is_ghost
+        s.name = name_tok
+        self.tree.close(a, at, s)
+    }
+}
+
+/// The assignment operator a token spells (ast::AssignOp's order), 11 if none.
+fn assign_op(k: Kind) -> u8 = match k {
+    Kind.Eq => 0
+    Kind.PlusEq => 1
+    Kind.MinusEq => 2
+    Kind.StarEq => 3
+    Kind.SlashEq => 4
+    Kind.PercentEq => 5
+    Kind.AmpEq => 6
+    Kind.PipeEq => 7
+    Kind.CaretEq => 8
+    Kind.ShlEq => 9
+    Kind.ShrEq => 10
+    _ => 11
+}
+
+fn assign_spelling(
+    op: u8
+) -> str = if op == 0 { "=" } else if op == 1 { "+=" } else if op == 2 { "-=" } else if op == 3 { "*=" } else if op == 4 { "/=" } else if op == 5 { "%=" } else if op == 6 { "&=" } else if op == 7 { "|=" } else if op == 8 { "^=" } else if op == 9 { "<<=" } else { ">>=" }
+
+/// The binary operator a token spells (ast::BinOp's order), 25 if none.
+fn bin_op(k: Kind) -> u8 = match k {
+    Kind.Iff => 0
+    Kind.Implies => 1
+    Kind.OrOr => 2
+    Kind.AndAnd => 3
+    Kind.EqEq => 4
+    Kind.NotEq => 5
+    Kind.Lt => 6
+    Kind.LtEq => 7
+    Kind.Gt => 8
+    Kind.GtEq => 9
+    Kind.Pipe => 10
+    Kind.Caret => 11
+    Kind.Amp => 12
+    Kind.Shl => 13
+    Kind.Shr => 14
+    Kind.DotDot => 15
+    Kind.DotDotEq => 16
+    Kind.Plus => 17
+    Kind.Minus => 18
+    Kind.PlusWrap => 19
+    Kind.MinusWrap => 20
+    Kind.Star => 21
+    Kind.Slash => 22
+    Kind.Percent => 23
+    Kind.StarWrap => 24
+    _ => 25
+}
+
+/// keel-syntax(7) PRECEDENCE: 1 (<==>) to 12 (* / % *%) (ast::op_info).
+fn bin_level(op: u8) -> u64
+    ensures result >= 1 && result <= 12
+= if op == 0 { 1 } else if op == 1 { 2 } else if op == 2 { 3 } else if op == 3 { 4 } else if op <= 9 { 5 } else if op == 10 { 6 } else if op == 11 { 7 } else if op == 12 { 8 } else if op <= 14 { 9 } else if op <= 16 { 10 } else if op <= 20 { 11 } else { 12 }
+
+/// 0 left, 1 right, 2 none, 3 chain.
+fn bin_assoc(op: u8) -> u8 =
+    if op == 0 { 2 } else if op == 1 { 1 } else if op >= 4 && op <= 9 { 3 } else if op == 15 ||
+    op == 16 { 2 } else { 0 }
+
+fn bin_spelling(
+    op: u8
+) -> str = if op == 0 { "<==>" } else if op == 1 { "==>" } else if op == 2 { "||" } else if op == 3 { "&&" } else if op == 4 { "==" } else if op == 5 { "!=" } else if op == 6 { "<" } else if op == 7 { "<=" } else if op == 8 { ">" } else if op == 9 { ">=" } else if op == 10 { "|" } else if op == 11 { "^" } else if op == 12 { "&" } else if op == 13 { "<<" } else if op == 14 { ">>" } else if op == 15 { ".." } else if op == 16 { "..=" } else if op == 17 { "+" } else if op == 18 { "-" } else if op == 19 { "+%" } else if op == 20 { "-%" } else if op == 21 { "*" } else if op == 22 { "/" } else if op == 23 { "%" } else { "*%" }
+
+fn un_spelling(
+    op: u8
+) -> str = if op == 0 { "-" } else if op == 1 { "!" } else if op == 2 { "*" } else if op == 3 { "&" } else { "&mut" }
+
+impl Parser {
+    // ---- Expressions: precedence climbing
+
+    /// The labels' bytes [lo, hi) again at the end, then `suffix`; the new range's start.
+    fn relabel(&mut self, a: &mut SysAlloc, lo: usize, hi: usize, suffix: str) -> usize {
+        let at = self.tree.label_at()
+        var k = lo
+        while k < hi
+            decreases hi - k
+        {
+            let bytes = self.tree.text.bytes.as_slice()
+            if k >= bytes.len { break }
+            let b = bytes[k]
+            self.tree.text.byte(a, b)
+            k = k + 1
+        }
+        self.put(a, suffix)
+        at
+    }
+
+    /// An expression whose `Path {` would be a block: an `if`, `while` or `match` head, a `for`
+    /// range, a contract, a loop clause, an invariant, a `where`.
+    fn head_expr(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 10
+    {
+        let saved = self.no_struct
+        self.no_struct = true
+        let e = self.expr(a, d, src, nd, 1)
+        self.no_struct = saved
+        e
+    }
+
+    /// Inside brackets or a block: struct literals are fine again.
+    fn open_expr(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 10
+    {
+        let saved = self.no_struct
+        self.no_struct = false
+        let e = self.expr(a, d, src, nd, 1)
+        self.no_struct = saved
+        e
+    }
+
+    /// Operators of level `min_level` and up, around casts.
+    fn expr(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        min_level: u64
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 9
+    {
+        if self.too_deep(a, d, nd) { return self.error_expr(a) }
+        var lhs = self.cast(a, d, src, nd + 1)
+        let n = self.toks.len()
+        while self.pos < n && self.on_line()
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let op = bin_op(self.kind())
+            if op >= 25 || bin_level(op) < min_level { break }
+            if bin_assoc(op) == 3 {
+                lhs = self.comparison(a, d, src, nd + 1, lhs)
+                if self.pos <= before { break }
+                continue
+            }
+            let m = self.tree.top_mark()
+            let op_tok = self.bump()
+            let next = if bin_assoc(op) == 1 { bin_level(op) } else { bin_level(op) + 1 }
+            let rhs = self.expr(a, d, src, nd + 1, next)
+            self.check_associativity(a, d, op, op_tok, lhs, rhs)
+            let l = self.get(lhs)
+            let label = self.tree.label_at()
+            self.put(a, bin_spelling(op))
+            var b = node(
+                Tag.Binary,
+                l.lo,
+                if l.hi > self.prev_end() { l.hi } else { self.prev_end() },
+                l.tok
+            )
+            b.op = op
+            b.label_lo = label
+            b.label_hi = self.tree.label_at()
+            lhs = self.tree.close(a, m, b)
+            if self.pos <= before { break }
+        }
+        lhs
+    }
+
+    /// a < b <= c: one comparison is Binary; two or more form a Chain.
+    fn comparison(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        first: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 10
+    {
+        let m = self.tree.top_mark()
+        var ops: Vec<u8> = Vec.new()
+        let n = self.toks.len()
+        while self.pos < n && self.on_line()
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let op = bin_op(self.kind())
+            if op >= 25 || bin_assoc(op) != 3 { break }
+            let _ = self.bump()
+            let _ = ops.push(a, op)
+            let _ = self.expr(a, d, src, nd, bin_level(op) + 1)
+            if self.pos <= before { break }
+        }
+        let f = self.get(first)
+        let label = self.tree.label_at()
+        for i in 0..ops.len() {
+            if i > 0 { self.put(a, " ") }
+            self.put(a, bin_spelling(*ops.get(i)))
+        }
+        var c = node(
+            if ops.len() == 1 { Tag.Binary } else { Tag.Chain },
+            f.lo,
+            if f.hi > self.prev_end() { f.hi } else { self.prev_end() },
+            f.tok
+        )
+        if ops.len() > 0 { c.op = *ops.get(0) }
+        c.label_lo = label
+        c.label_hi = self.tree.label_at()
+        self.tree.close(a, m, c)
+    }
+
+    /// P0005: `<==>` with an unparenthesized `==>`/`<==>` operand, or a range of a range.
+    fn check_associativity(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        op: u8,
+        op_tok: Token,
+        lhs: usize,
+        rhs: usize
+    ) {
+        if bin_assoc(op) != 2 { return }
+        let l = self.get(lhs)
+        let r = self.get(rhs)
+        let clash_l = l.tag == Tag.Binary &&
+            (if op == 0 { l.op == 0 || l.op == 1 } else { l.op == 15 || l.op == 16 })
+        let clash_r = r.tag == Tag.Binary &&
+            (if op == 0 { r.op == 0 || r.op == 1 } else { r.op == 15 || r.op == 16 })
+        if (clash_l || clash_r) && !self.quiet {
+            self.quiet = true
+            d.begin(a, "P0005", op_tok.lo, op_tok.hi)
+            d.out.text(
+                a,
+                if op == 0 { "`<==>` cannot be combined with `==>` or `<==>`" } else { "ranges cannot be chained" }
+            )
+            d.out.text(a, " without parentheses")
+            d.end(a)
+            d.help(a)
+            d.out.text(a, "add parentheses to say which you mean")
+            d.end(a)
+        }
+    }
+
+    /// cast = prefix { "as" type }
+    fn cast(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 22
+    {
+        var e = self.prefix(a, d, src, nd)
+        let n = self.toks.len()
+        while self.pos < n && self.on_line() && self.at(Kind.KwAs)
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let m = self.tree.top_mark()
+            let _ = self.bump()
+            let _ = self.type_(a, d, src, nd, false)
+            let x = self.get(e)
+            let nn6 = node(
+                Tag.Cast,
+                x.lo,
+                if x.hi > self.prev_end() { x.hi } else { self.prev_end() },
+                x.tok
+            )
+            e = self.tree.close(a, m, nn6)
+            if self.pos <= before { break }
+        }
+        e
+    }
+
+    /// prefix = { "-" | "!" | "*" | "&" [ "mut" ] } postfix
+    fn prefix(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 21
+    {
+        var op: u8 = 5
+        if self.at(
+            Kind.Minus
+        ) { op = 0 } else if self.at(
+            Kind.Bang
+        ) { op = 1 } else if self.at(Kind.Star) { op = 2 } else if self.at(Kind.Amp) { op = 3 }
+        if op == 5 { return self.postfix(a, d, src, nd) }
+        if self.too_deep(a, d, nd) { return self.error_expr(a) }
+        let lo = self.start()
+        let tok = self.pos
+        let _ = self.bump()
+        if op == 3 && self.on_line() && self.at(Kind.KwMut) {
+            op = 4
+            let _ = self.bump()
+        }
+        let at = self.tree.mark()
+        let _ = self.prefix(a, d, src, nd + 1)
+        let label = self.tree.label_at()
+        self.put(a, un_spelling(op))
+        var u = node(Tag.Unary, self.from_lo(lo), self.from_hi(lo), tok)
+        u.op = op
+        u.label_lo = label
+        u.label_hi = self.tree.label_at()
+        self.tree.close(a, at, u)
+    }
+
+    /// postfix = primary { call | "::" type args call | "." ident | "[" expr "]" | "?" }
+    fn postfix(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 20
+    {
+        var e = self.primary(a, d, src, nd)
+        let n = self.toks.len()
+        while self.pos < n && self.on_line()
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let next = self.postfix_step(a, d, src, nd, e)
+            if next == e { return e }
+            e = next
+            if self.pos <= before { break }
+        }
+        e
+    }
+
+    /// Is the expression `e` a path: a name, or a field of a path?
+    fn is_path(&self, e: usize) -> bool {
+        var k = e
+        while k < self.tree.nodes.len()
+            decreases k
+        {
+            let x = self.get(k)
+            if x.tag == Tag.Name { return true }
+            if x.tag != Tag.FieldExpr ||
+                x.kids_n != 1 ||
+                x.kids_lo >= self.tree.kids.len() { return false }
+            let base = *self.tree.kids.get(x.kids_lo)
+            if base >= k { return false }
+            k = base
+        }
+        false
+    }
+
+    /// The path `e` spells into the labels, `.` between its names; its number of names.
+    fn put_path_of(&mut self, a: &mut SysAlloc, e: usize) -> usize {
+        // The names from the innermost (the Name) out: collect the chain, then write it in reverse.
+        var chain: Vec<usize> = Vec.new()
+        var k = e
+        while k < self.tree.nodes.len()
+            decreases k
+        {
+            let _ = chain.push(a, k)
+            let x = self.get(k)
+            if x.tag != Tag.FieldExpr ||
+                x.kids_n != 1 ||
+                x.kids_lo >= self.tree.kids.len() { break }
+            let base = *self.tree.kids.get(x.kids_lo)
+            if base >= k { break }
+            k = base
+        }
+        var i = chain.len()
+        while i > 0
+            invariant i <= chain.len()
+            decreases i
+        {
+            i = i - 1
+            let x = self.get(*chain.get(i))
+            let _ = self.relabel(a, x.label_lo, x.label_hi, if i > 0 { "." } else { "" })
+        }
+        chain.len()
+    }
+
+    /// One postfix operator applied to `e`, or `e` itself when the next token is not one.
+    fn postfix_step(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        e: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 19
+    {
+        let x = self.get(e)
+        if self.at(Kind.LBrace) && self.is_path(e) {
+            let shaped = self.peek_at(1).kind == Kind.Ident && self.peek_at(2).kind == Kind.Colon
+            if !self.no_struct { return self.struct_literal(a, d, src, nd, e) }
+            if shaped { // `if Point { x: 1 } == p {`: say so, then read it anyway
+                if self.report_at(a, d, "P0003", x.lo, x.hi) {
+                    d.out.text(a, "a struct literal here needs parentheses")
+                    self.help(a, d, "write `(Path { ... })`: without them `{` starts the block")
+                    d.end(a)
+                }
+                return self.struct_literal(a, d, src, nd, e)
+            }
+            return e
+        }
+        if self.at(Kind.LParen) { return self.call(a, d, src, nd, e, self.tree.top_mark()) }
+        if self.at(Kind.ColonColon) { return self.type_args_call(a, d, src, nd, e) }
+        let m = self.tree.top_mark()
+        if self.at(Kind.LBracket) {
+            let _ = self.bump()
+            let _ = self.open_expr(a, d, src, nd)
+            self.close_list(a, d, src, Kind.RBracket, 1, "`]`", "")
+            let nn7 = node(Tag.Index, x.lo, self.after(x.hi), x.tok)
+            return self.tree.close(a, m, nn7)
+        }
+        if self.at(Kind.Question) {
+            let _ = self.bump()
+            let nn8 = node(Tag.Try, x.lo, self.after(x.hi), x.tok)
+            return self.tree.close(a, m, nn8)
+        }
+        if self.at(Kind.Dot) {
+            let _ = self.bump()
+            if !self.on_line() || !self.at(Kind.Ident) {
+                self.expected1(a, d, src, "a field or method name")
+                return e
+            }
+            let label = self.tree.label_at()
+            let field_tok = self.pos
+            let f = self.bump()
+            self.put_tok(a, src, f)
+            var n = node(Tag.FieldExpr, x.lo, self.after(x.hi), x.tok)
+            n.name = field_tok
+            n.label_lo = label
+            n.label_hi = self.tree.label_at()
+            return self.tree.close(a, m, n)
+        }
+        e
+    }
+
+    /// The end of a node that began at an operand ending at `hi`: from_operand's.
+    fn after(&self, hi: usize) -> usize = if hi > self.prev_end() { hi } else { self.prev_end() }
+
+    /// `f::<u32>(x)`: type arguments, then the call. Its arguments are a `type-args` node.
+    fn type_args_call(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        e: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 18
+    {
+        let m = self.tree.top_mark()
+        let _ = self.bump() // ::
+        let args_at = self.tree.mark()
+        if self.expect(a, d, src, Kind.Lt) {
+            if self.angle_depth < u64.MAX { self.angle_depth = self.angle_depth + 1 }
+            let n = self.toks.len()
+            while self.pos < n && !self.closes_angle() && !self.at(Kind.Eof)
+                decreases n - self.pos
+            {
+                let before = self.pos
+                let _ = self.type_arg(a, d, src, nd)
+                if !self.eat(Kind.Comma) { break }
+                if self.pos <= before { break }
+            }
+            self.close_angle(a, d, src)
+            if self.angle_depth > 0 { self.angle_depth = self.angle_depth - 1 }
+        }
+        if !self.on_line() || !self.at(Kind.LParen) {
+            self.expected1(a, d, src, "`(`: type arguments come just before a call's arguments")
+            self.tree.drop_to(args_at)
+            return e
+        }
+        if self.tree.stack.len() > args_at {
+            let first_id = *self.tree.stack.get(args_at)
+            let first = self.get(first_id)
+            let last = self.get_top()
+            let _ = self.tree.close(a, args_at, node(Tag.TypeArgs, first.lo, last.hi, first.tok))
+        }
+        self.call(a, d, src, nd, e, m)
+    }
+
+    /// callee "(" [ expr { "," expr } [ "," ] ] ")"; the callee's place on the stack is `m`.
+    fn call(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        e: usize,
+        m: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 17
+    {
+        let x = self.get(e)
+        let _ = self.bump() // (
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.RParen) && !self.at(Kind.Eof)
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let arg = self.open_expr(a, d, src, nd)
+            if self.get(arg).tag == Tag.ErrorExpr { self.skip_in_list(Kind.RParen) }
+            if !self.eat(Kind.Comma) { break }
+            self.quiet = false // a `,` resynchronizes
+            if self.pos <= before { break }
+        }
+        self.close_list(a, d, src, Kind.RParen, 2, "`,`", "`)`")
+        let nn9 = node(Tag.Call, x.lo, self.after(x.hi), x.tok)
+        self.tree.close(a, m, nn9)
+    }
+
+    /// Path "{" [ ident ":" expr { SEP ident ":" expr } ] "}": the path a hidden child.
+    fn struct_literal(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        e: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 18
+    {
+        let x = self.get(e)
+        let m = self.tree.top_mark()
+        let _ = self.bump() // {
+        let saved = self.no_struct
+        self.no_struct = false
+        let label = self.tree.label_at()
+        let segs = self.put_path_of(a, e)
+        let label_hi = self.tree.label_at()
+        self.tree.hide_top()
+        let n = self.toks.len()
+        while self.pos < n && self.more_elements(false)
+            decreases n - self.pos
+        {
+            let from = self.pos
+            if self.at(Kind.Ident) {
+                let lo = self.start()
+                let tok = self.pos
+                let fl = self.tree.label_at()
+                let name = self.bump()
+                self.put_tok(a, src, name)
+                let fh = self.tree.label_at()
+                let at = self.tree.mark()
+                if self.expect(
+                    a,
+                    d,
+                    src,
+                    Kind.Colon
+                ) { let _ = self.expr(a, d, src, nd, 1) } else { let _ = self.error_expr(a) }
+                var f = node(Tag.FieldInit, self.from_lo(lo), self.from_hi(lo), tok)
+                f.name = tok
+                f.label_lo = fl
+                f.label_hi = fh
+                let _ = self.tree.close(a, at, f)
+            } else if !self.bad_element(a, d, src, "a field name", "`}`", from) { break }
+            if !self.list_separator(a, d, src) { break }
+            if self.pos <= from { break }
+        }
+        self.close_list(a, d, src, Kind.RBrace, 1, "`}`", "")
+        self.no_struct = saved
+        var s = node(Tag.StructLit, x.lo, self.after(x.hi), x.tok)
+        s.label_lo = label
+        s.label_hi = label_hi
+        s.name = x.tok
+        s.segs = segs
+        self.tree.close(a, m, s)
+    }
+}
+
+impl Parser {
+    /// A literal token: its text the label. An unterminated string or byte makes the rest of the
+    /// statement fallout (L0002 said it).
+    fn literal(&mut self, a: &mut SysAlloc, src: &[u8], tag: Tag) -> usize {
+        let t = self.peek()
+        if (t.kind == Kind.Str || t.kind == Kind.Byte) &&
+            t.lo <= t.hi &&
+            t.hi <= src.len &&
+            !literal_closed(t.kind == Kind.Str, &src[t.lo..t.hi]) { self.quiet = true }
+        let tok = self.pos
+        let label = self.tree.label_at()
+        let _ = self.bump()
+        self.put_tok(a, src, t)
+        let nn10 = self.labelled(tag, t.lo, t.hi, tok, label)
+        self.tree.leaf(a, nn10)
+    }
+
+    /// `true` or `false`.
+    fn boolean(&mut self, a: &mut SysAlloc) -> usize {
+        let t = self.peek()
+        let tok = self.pos
+        let label = self.tree.label_at()
+        let is_true = self.bump().kind == Kind.KwTrue
+        self.put(a, if is_true { "true" } else { "false" })
+        let nn11 = self.labelled(Tag.Bool, t.lo, t.hi, tok, label)
+        self.tree.leaf(a, nn11)
+    }
+
+    fn primary(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 16
+    {
+        let lo = self.start()
+        let tok = self.pos
+        let k = self.kind()
+        if k == Kind.Int { return self.literal(a, src, Tag.Int) }
+        if k == Kind.Str { return self.literal(a, src, Tag.Str) }
+        if k == Kind.Byte { return self.literal(a, src, Tag.Byte) }
+        if k == Kind.KwTrue || k == Kind.KwFalse { return self.boolean(a) }
+        if k == Kind.Ident { return self.literal(a, src, Tag.Name) }
+        if k == Kind.KwSelf || k == Kind.KwResult {
+            let t = self.bump()
+            return self.tree.leaf(
+                a,
+                node(if k == Kind.KwSelf { Tag.SelfValue } else { Tag.ResultExpr }, t.lo, t.hi, tok)
+            )
+        }
+        if k == Kind.KwMatch { return self.match_expr(a, d, src, nd) }
+        if k == Kind.LParen {
+            let _ = self.bump()
+            let at = self.tree.mark()
+            let _ = self.open_expr(a, d, src, nd)
+            if !self.eat(Kind.RParen) { self.expected1(a, d, src, "`)`") }
+            return self.close(a, at, Tag.Paren, lo, tok)
+        }
+        if k == Kind.KwIf { return self.if_expr(a, d, src, nd) }
+        if k == Kind.LBracket { return self.array_literal(a, d, src, nd) }
+        if k == Kind.KwOld {
+            let _ = self.bump()
+            let at = self.tree.mark()
+            if !self.on_line() || !self.eat(Kind.LParen) {
+                self.expected1(a, d, src, "`(` after `old`")
+                let _ = self.error_expr(a)
+            } else {
+                let _ = self.open_expr(a, d, src, nd)
+                self.close_list(a, d, src, Kind.RParen, 1, "`)`", "")
+            }
+            return self.close(a, at, Tag.Old, lo, tok)
+        }
+        if k == Kind.KwForall || k == Kind.KwExists { return self.quantifier(a, d, src, nd) }
+        if k == Kind.KwAsm { return self.asm_expr(a, d, src, nd) }
+        if k == Kind.LBrace { return self.block(a, d, src, nd) }
+        if k == Kind.Error { // the lexer already reported it (L0001)
+            self.quiet = true
+            let _ = self.bump()
+            let at = self.tree.mark()
+            return self.close(a, at, Tag.ErrorExpr, lo, tok)
+        }
+        if self.report_here(a, d, "P0001") {
+            d.out.text(a, "expected an expression, found ")
+            self.found(a, d, src)
+            d.end(a)
+        }
+        self.error_expr(a)
+    }
+
+    /// if cond { } [else (if ... | { })]
+    fn if_expr(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 15
+    {
+        if self.too_deep(a, d, nd) { return self.error_expr(a) }
+        let lo = self.start()
+        let tok = self.pos
+        let _ = self.bump() // if
+        let at = self.tree.mark()
+        let _ = self.head_expr(a, d, src, nd + 1)
+        let _ = self.block(a, d, src, nd + 1)
+        if self.eat(
+            Kind.KwElse
+        ) { if self.at(Kind.KwIf) { let _ = self.if_expr(a, d, src, nd + 1) } else { let _ = self.block(a, d, src, nd + 1) } }
+        self.close(a, at, Tag.If, lo, tok)
+    }
+
+    /// "[" [ expr { "," expr } [","] ] "]"  |  "[" expr ";" expr "]"
+    fn array_literal(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 15
+    {
+        let lo = self.start()
+        let tok = self.pos
+        let _ = self.bump() // [
+        let saved = self.no_struct
+        self.no_struct = false
+        let at = self.tree.mark()
+        if !self.at(Kind.RBracket) {
+            let _ = self.expr(a, d, src, nd, 1)
+            if self.eat(Kind.Semi) {
+                let _ = self.expr(a, d, src, nd, 1)
+                self.close_list(a, d, src, Kind.RBracket, 1, "`]`", "")
+                self.no_struct = saved
+                return self.close(a, at, Tag.Repeat, lo, tok)
+            }
+            let n = self.toks.len()
+            while self.pos < n
+                decreases n - self.pos
+            {
+                let before = self.pos
+                if !self.eat(Kind.Comma) || self.at(Kind.RBracket) { break }
+                self.quiet = false // a `,` resynchronizes
+                let _ = self.expr(a, d, src, nd, 1)
+                if self.pos <= before { break }
+            }
+        }
+        self.close_list(a, d, src, Kind.RBracket, 2, "`,`", "`]`")
+        self.no_struct = saved
+        self.close(a, at, Tag.Array, lo, tok)
+    }
+
+    /// ("forall" | "exists") binder [ "@trigger" "(" expr ")" ] ":" expr
+    fn quantifier(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 15
+    {
+        let lo = self.start()
+        let tok = self.pos
+        let at = self.tree.mark()
+        let is_forall = self.bump().kind == Kind.KwForall
+        let label = self.tree.label_at()
+        var label_hi = label
+        var var_tok = NO_TOKEN
+        if self.at(Kind.LParen) {
+            self.put(a, "(typed)")
+            label_hi = self.tree.label_at()
+            self.params(a, d, src, nd, false)
+        } else if self.on_line() && self.at(Kind.Ident) {
+            var_tok = self.pos
+            let v = self.bump()
+            self.put_tok(a, src, v)
+            label_hi = self.tree.label_at()
+            if self.expect(
+                a,
+                d,
+                src,
+                Kind.KwIn
+            ) { let _ = self.expr(a, d, src, nd, 1) } else { let _ = self.error_expr(a) }
+        } else {
+            self.put(a, "(typed)")
+            label_hi = self.tree.label_at()
+            self.expected2(a, d, src, "a variable", "`(`")
+            let _ = self.error_expr(a)
+            var q = node(Tag.Quant, self.from_lo(lo), self.from_hi(lo), tok)
+            q.is_forall = is_forall
+            q.label_lo = label
+            q.label_hi = label_hi
+            return self.tree.close(a, at, q)
+        }
+        if self.on_line() && self.at(Kind.At) {
+            let _ = self.bump()
+            let t = self.peek()
+            if self.on_line() &&
+                self.at(Kind.Ident) &&
+                t.lo <= t.hi &&
+                t.hi <= src.len &&
+                same(&src[t.lo..t.hi], "trigger") {
+                let _ = self.bump()
+                if self.expect(a, d, src, Kind.LParen) {
+                    let ttok = self.pos
+                    let _ = self.open_expr(a, d, src, nd)
+                    let _ = self.wrap(a, Tag.Trigger, ttok)
+                    self.close_list(a, d, src, Kind.RParen, 1, "`)`", "")
+                }
+            } else { self.expected1(a, d, src, "`trigger`") }
+        }
+        if self.expect(
+            a,
+            d,
+            src,
+            Kind.Colon
+        ) { let _ = self.expr(a, d, src, nd, 1) } else { let _ = self.error_expr(a) }
+        var q = node(Tag.Quant, self.from_lo(lo), self.from_hi(lo), tok)
+        q.is_forall = is_forall
+        q.label_lo = label
+        q.label_hi = label_hi
+        q.name = var_tok
+        self.tree.close(a, at, q)
+    }
+
+    /// "asm" "(" string { "," asm_operand } ")"
+    fn asm_expr(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 15
+    {
+        let lo = self.start()
+        let tok = self.pos
+        let _ = self.bump() // asm
+        let at = self.tree.mark()
+        let label = self.tree.label_at()
+        if !self.on_line() || !self.eat(Kind.LParen) {
+            self.expected1(a, d, src, "`(` after `asm`")
+            return self.close(a, at, Tag.Asm, lo, tok)
+        }
+        if self.at(Kind.Str) {
+            let t = self.bump()
+            self.put_tok(a, src, t)
+        } else { self.expected1(a, d, src, "the asm template, a string") }
+        let label_hi = self.tree.label_at()
+        let n = self.toks.len()
+        while self.pos < n
+            decreases n - self.pos
+        {
+            let before = self.pos
+            if !self.eat(Kind.Comma) || self.at(Kind.RParen) { break }
+            let _ = self.asm_operand(a, d, src, nd)
+            if self.pos <= before { break }
+        }
+        self.close_list(a, d, src, Kind.RParen, 2, "`,`", "`)`")
+        var x = node(Tag.Asm, self.from_lo(lo), self.from_hi(lo), tok)
+        x.label_lo = label
+        x.label_hi = label_hi
+        self.tree.close(a, at, x)
+    }
+
+    /// ( "in" | "out" | "inout" ) "(" ( "reg" | string ) ")" expr  |  "clobber" "(" string ")"
+    fn asm_operand(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 14
+    {
+        let lo = self.start()
+        let tok = self.pos
+        let at = self.tree.mark()
+        let t = self.peek()
+        let word_ok = self.at(Kind.Ident) && t.lo <= t.hi && t.hi <= src.len
+        var tag = Tag.AsmIn
+        var known = true
+        if self.at(Kind.KwIn) { tag = Tag.AsmIn } else if word_ok &&
+            same(&src[t.lo..t.hi], "out") { tag = Tag.AsmOut } else if word_ok &&
+            same(&src[t.lo..t.hi], "inout") { tag = Tag.AsmInOut } else if word_ok &&
+            same(&src[t.lo..t.hi], "clobber") { tag = Tag.AsmClobber } else { known = false }
+        let label = self.tree.label_at()
+        if !known {
+            self.expected1(a, d, src, "an asm operand (`in`, `out`, `inout` or `clobber`)")
+            self.skip_in_list(Kind.RParen)
+            self.put(a, "reg")
+            let x = self.labelled(Tag.AsmIn, self.from_lo(lo), self.from_hi(lo), tok, label)
+            return self.tree.close(a, at, x)
+        }
+        let _ = self.bump()
+        if !self.eat(Kind.LParen) {
+            self.expected1(a, d, src, "`(`")
+            self.skip_in_list(Kind.RParen)
+            self.put(a, "reg")
+            let x = self.labelled(tag, self.from_lo(lo), self.from_hi(lo), tok, label)
+            return self.tree.close(a, at, x)
+        }
+        let class_ok = tag != Tag.AsmClobber
+        let r = self.peek()
+        if self.at(Kind.Str) {
+            let _ = self.bump()
+            self.put_tok(a, src, r)
+        } else if class_ok &&
+            self.at(Kind.Ident) &&
+            r.lo <= r.hi &&
+            r.hi <= src.len &&
+            same(&src[r.lo..r.hi], "reg") {
+            let _ = self.bump()
+            self.put(a, "reg")
+        } else {
+            if class_ok { self.expected1(a, d, src, "`reg` or a register name (`\"al\"`)") } else { self.expected1(a, d, src, "a clobber (`\"memory\"`)") }
+            self.put(a, "reg")
+        }
+        let label_hi = self.tree.label_at()
+        self.close_list(a, d, src, Kind.RParen, 1, "`)`", "")
+        if tag != Tag.AsmClobber { let _ = self.open_expr(a, d, src, nd) }
+        var x = node(tag, self.from_lo(lo), self.from_hi(lo), tok)
+        x.label_lo = label
+        x.label_hi = label_hi
+        self.tree.close(a, at, x)
+    }
+
+    // ---- match and patterns
+
+    /// match expr "{" arm { SEP arm } "}"
+    fn match_expr(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 15
+    {
+        let lo = self.start()
+        let tok = self.pos
+        let _ = self.bump() // match
+        let at = self.tree.mark()
+        let _ = self.head_expr(a, d, src, nd)
+        if self.expect(a, d, src, Kind.LBrace) {
+            let saved = self.no_struct
+            self.no_struct = false
+            let n = self.toks.len()
+            while self.pos < n &&
+                !self.at(Kind.RBrace) &&
+                !self.at(Kind.Eof) &&
+                !self.at_item_line()
+                decreases n - self.pos
+            {
+                let from = self.pos
+                if !self.arm(a, d, src, nd) {
+                    self.skip_in_list(Kind.RBrace)
+                    if self.pos == from { break } // not a pattern, and a closer that is not ours
+                }
+                if !self.list_separator(a, d, src) { break }
+                if self.pos <= from { break }
+            }
+            self.close_list(a, d, src, Kind.RBrace, 1, "`}`", "")
+            self.no_struct = saved
+        }
+        self.close(a, at, Tag.Match, lo, tok)
+    }
+
+    /// arm = pattern [ "if" expr ] "=>" expr. False, having consumed nothing, if no pattern is
+    /// here.
+    fn arm(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> bool
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 14
+    {
+        let before = self.pos
+        let lo = self.start()
+        let tok = self.pos
+        let at = self.tree.mark()
+        let _ = self.pattern(a, d, src, nd)
+        if self.pos == before {
+            self.tree.drop_to(at)
+            return false
+        }
+        if self.on_line() && self.at(Kind.KwIf) {
+            let gtok = self.pos
+            let _ = self.bump()
+            let _ = self.expr(a, d, src, nd, 1)
+            let _ = self.wrap(a, Tag.Guard, gtok)
+        }
+        if self.expect(
+            a,
+            d,
+            src,
+            Kind.FatArrow
+        ) { let _ = self.expr(a, d, src, nd, 1) } else { let _ = self.error_expr(a) }
+        let _ = self.close(a, at, Tag.Arm, lo, tok)
+        true
+    }
+
+    /// pattern = "_" | literal [ (".." | "..=") literal ] | path [ "(" patterns ")" | "{" fields "}" ]
+    fn pattern(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8], nd: usize) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 11
+    {
+        if self.too_deep(a, d, nd) {
+            let e = self.prev_end()
+            return self.leaf(a, Tag.ErrorPattern, e, e)
+        }
+        let lo = self.start()
+        let tok = self.pos
+        if self.eat(Kind.Underscore) {
+            let label = self.tree.label_at()
+            self.put(a, "_")
+            let nn12 = self.labelled(Tag.Pattern, self.from_lo(lo), self.from_hi(lo), tok, label)
+            return self.tree.leaf(a, nn12)
+        }
+        if self.pattern_literal(
+            a,
+            src,
+            nd + 1
+        ) { return self.literal_pattern(a, d, src, nd + 1, lo, tok) }
+        if !self.at(Kind.Ident) {
+            self.expected1(a, d, src, "a pattern")
+            let e = self.prev_end()
+            return self.leaf(a, Tag.ErrorPattern, e, e)
+        }
+        let label = self.tree.label_at()
+        let segs = self.path_label(a, d, src, true) as usize
+        let path_hi = self.path_end
+        if self.on_line() && self.eat(Kind.LParen) {
+            let id = self.tuple_pattern(a, d, src, nd + 1, lo, tok, label, path_hi)
+            self.path_pattern(id, 2, segs)
+            return id
+        }
+        if self.on_line() && self.eat(Kind.LBrace) {
+            let id = self.struct_pattern(a, d, src, nd + 1, lo, tok, label, path_hi)
+            self.path_pattern(id, 3, segs)
+            return id
+        }
+        // One name is a binding, more a path: either way the label is the path.
+        var nn13 = self.labelled(Tag.Pattern, self.from_lo(lo), self.from_hi(lo), tok, label)
+        nn13.op = 1
+        nn13.name = tok
+        nn13.segs = segs
+        self.tree.leaf(a, nn13)
+    }
+
+    /// The path pattern `id` (op 1 a name or path, 2 `P(...)`, 3 `P { ... }`): its path starts at
+    /// its first token.
+    fn path_pattern(&mut self, id: usize, op: u8, segs: usize) {
+        if id >= self.tree.nodes.len() { return }
+        var p = *self.tree.nodes.get(id)
+        p.op = op
+        p.name = p.tok
+        p.segs = segs
+        self.tree.nodes.set(id, p)
+    }
+
+    /// A literal, or a range of two: `1`, `-1..9`, `b'a'..=b'z'`; the literal is on the stack.
+    fn literal_pattern(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        lo: usize,
+        tok: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 12
+    {
+        let at = self.tree.top_mark()
+        if !self.on_line() || !(self.at(Kind.DotDot) || self.at(Kind.DotDotEq)) {
+            let label = self.tree.label_at()
+            self.put(a, "literal")
+            let x = self.labelled(Tag.Pattern, self.from_lo(lo), self.from_hi(lo), tok, label)
+            return self.tree.close(a, at, x)
+        }
+        let inclusive = self.bump().kind == Kind.DotDotEq
+        if !self.pattern_literal(a, src, nd) {
+            self.expected1(a, d, src, "a literal")
+            let _ = self.error_expr(a)
+        }
+        let label = self.tree.label_at()
+        self.put(a, if inclusive { "..=" } else { ".." })
+        let x = self.labelled(Tag.Pattern, self.from_lo(lo), self.from_hi(lo), tok, label)
+        self.tree.close(a, at, x)
+    }
+
+    /// path "(" [ pattern { "," pattern } ] ")", after the `(`.
+    fn tuple_pattern(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        lo: usize,
+        tok: usize,
+        path_lo: usize,
+        path_hi: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 12
+    {
+        let at = self.tree.mark()
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.RParen) && !self.at(Kind.Eof)
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let _ = self.pattern(a, d, src, nd)
+            if !self.eat(Kind.Comma) { break }
+            if self.pos <= before { break }
+        }
+        self.close_list(a, d, src, Kind.RParen, 2, "`,`", "`)`")
+        let label = self.relabel(a, path_lo, path_hi, "()")
+        let x = self.labelled(Tag.Pattern, self.from_lo(lo), self.from_hi(lo), tok, label)
+        self.tree.close(a, at, x)
+    }
+
+    /// path "{" [ ident [ ":" pattern ] { "," ... } ] "}", after the `{`.
+    fn struct_pattern(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        nd: usize,
+        lo: usize,
+        tok: usize,
+        path_lo: usize,
+        path_hi: usize
+    ) -> usize
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 12
+    {
+        let at = self.tree.mark()
+        let n = self.toks.len()
+        while self.pos < n && !self.at(Kind.RBrace) && !self.at(Kind.Eof)
+            decreases n - self.pos
+        {
+            let before = self.pos
+            let flo = self.start()
+            let ftok = self.pos
+            if !self.at(Kind.Ident) {
+                self.expected2(a, d, src, "a field name", "`}`")
+                self.skip_in_list(Kind.RBrace)
+            } else {
+                let fl = self.tree.label_at()
+                let name = self.bump()
+                self.put_tok(a, src, name)
+                let fh = self.tree.label_at()
+                let fat = self.tree.mark()
+                if self.on_line() && self.eat(Kind.Colon) { let _ = self.pattern(a, d, src, nd) }
+                var f = node(Tag.PatternField, self.from_lo(flo), self.from_hi(flo), ftok)
+                f.name = ftok
+                f.label_lo = fl
+                f.label_hi = fh
+                let _ = self.tree.close(a, fat, f)
+            }
+            if !self.eat(Kind.Comma) { break }
+            if self.pos <= before { break }
+        }
+        self.close_list(a, d, src, Kind.RBrace, 2, "`,`", "`}`")
+        let label = self.relabel(a, path_lo, path_hi, "{}")
+        let x = self.labelled(Tag.Pattern, self.from_lo(lo), self.from_hi(lo), tok, label)
+        self.tree.close(a, at, x)
+    }
+
+    /// A literal in a pattern: an int (maybe negated), string, byte or bool, onto the stack; false
+    /// if none is here.
+    fn pattern_literal(&mut self, a: &mut SysAlloc, src: &[u8], nd: usize) -> bool
+        requires nd <= MAX_DEPTH
+        decreases MAX_DEPTH - nd
+        decreases 10
+    {
+        let lo = self.start()
+        let tok = self.pos
+        if self.at(Kind.Minus) && self.peek_at(1).kind == Kind.Int {
+            let _ = self.bump()
+            let at = self.tree.mark()
+            let _ = self.literal(a, src, Tag.Int)
+            let label = self.tree.label_at()
+            self.put(a, "-")
+            var u = node(Tag.Unary, self.from_lo(lo), self.from_hi(lo), tok)
+            u.label_lo = label
+            u.label_hi = self.tree.label_at()
+            let _ = self.tree.close(a, at, u)
+            return true
+        }
+        if self.at(Kind.Int) {
+            let _ = self.literal(a, src, Tag.Int)
+            return true
+        }
+        if self.at(Kind.Str) {
+            let _ = self.literal(a, src, Tag.Str)
+            return true
+        }
+        if self.at(Kind.Byte) {
+            let _ = self.literal(a, src, Tag.Byte)
+            return true
+        }
+        if self.at(Kind.KwTrue) || self.at(Kind.KwFalse) {
+            let _ = self.boolean(a)
+            return true
+        }
+        false
+    }
+}

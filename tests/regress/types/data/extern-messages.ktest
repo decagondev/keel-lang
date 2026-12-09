@@ -1,0 +1,13 @@
+# What keel-trusted(7) EXTERN C's refusals say (KEEL-081). extern.kl and export-requires.kl pin
+# their codes and places; the messages name the rule, and the help says what C can take.
+# RUN: { %{keel} check %S/extern.kl; %{keel} check %S/export-requires.kl; %{keel} check --stop-after=parse %S/../../parse/extern-variadic.kl; } 2>&1 | grep -E '^error|help:' | sed 's/^ *//' | sort -u | grep -E 'unknown ABI|`r` is a `&u8`|unknown attribute|not available yet|exported twice|k_math|help: pass a raw|help: C.s calls|variadic|help: declare a fixed'
+# EXPECT-OUT: = help: C's calls are checked at run time: compare parameters, constants, fields and `.len` with `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||` and `!`, without arithmetic or calls (keel-trusted(7))
+# EXPECT-OUT: = help: declare a fixed-arity wrapper written in C as the extern (keel-trusted(7) EXTERN C)
+# EXPECT-OUT: = help: pass a raw pointer (`*T`): C's types here are integers, `bool`, @repr(C) types and raw pointers to those (keel-trusted(7) THE C ABI)
+# EXPECT-OUT: error[P0002]: variadic C functions are not supported
+# EXPECT-OUT: error[T0001]: `@inline` is not available yet
+# EXPECT-OUT: error[T0001]: `k_math` cannot check this `requires` when C calls it
+# EXPECT-OUT: error[T0001]: `k_twice` is exported twice
+# EXPECT-OUT: error[T0001]: an extern's parameter `r` is a `&u8`, which C cannot take
+# EXPECT-OUT: error[T0001]: unknown ABI "Rust"
+# EXPECT-OUT: error[T0001]: unknown attribute `@frobnicate`

@@ -1,0 +1,58 @@
+// run, unproven (KEEL-056): slices. &[T; n] passed as &[T], slicing a..b and a..=b of arrays and
+// of slices, .len, writes through &mut [T], an empty slice, and str bytes. Moves to tests/run/
+// once KEEL-037 proves indexing.
+// RUN: sh %S/../run_matrix.sh %{keel} %s %{cgendump}
+// EXPECT-OUT: 15 5
+// EXPECT-OUT: 9 3
+// EXPECT-OUT: 12 3
+// EXPECT-OUT: 7 2
+// EXPECT-OUT: 0 0
+// EXPECT-OUT: 2 4 6 8 10
+// EXPECT-OUT: 104 5
+// EXPECT-OUT: 28
+// EXPECT-OUT: 9
+use std.io
+
+fn total(a: &[u32]) -> u64 {
+    var t: u64 = 0
+    for i in 0..a.len { t += a[i] as u64 }
+    t
+}
+
+fn show(a: &[u32]) {
+    io.print_u64(total(a))
+    io.print(" ")
+    io.println_u64(a.len as u64)
+}
+
+fn double_all(a: &mut [u32]) {
+    for i in 0..a.len { a[i] = a[i] * 2 }
+}
+
+fn tail(a: &[u32]) -> u64 = total(&a[1..a.len])
+
+// `*s` of a slice reference is the slice itself.
+fn second(s: &[u32]) -> u64 = (*s)[1] as u64 + (*s).len as u64
+
+fn main() {
+    var xs: [u32; 5] = [1, 2, 3, 4, 5]
+    show(&xs) // the whole array as a slice
+    show(&xs[1..4]) // 2 + 3 + 4
+    show(&xs[2..=4]) // 3 + 4 + 5
+    let s: &[u32] = &xs[2..4]
+    show(&s[0..2]) // a slice of a slice: 3 + 4
+    show(&xs[3..3]) // empty
+    double_all(&mut xs)
+    io.print_u64(xs[0] as u64)
+    for i in 1..xs.len {
+        io.print(" ")
+        io.print_u64(xs[i] as u64)
+    }
+    io.println("")
+    let word = "hello"
+    io.print_u64(word[0] as u64)
+    io.print(" ")
+    io.println_u64(word.len as u64)
+    io.println_u64(tail(&xs))
+    io.println_u64(second(&xs)) // 4 + 5
+}

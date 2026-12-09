@@ -1,0 +1,128 @@
+// std.core: the core traits (std.core(3), keel-generics(7), KEEL-028), in every program's prelude.
+// Ordering and the integer limits are the compiler's. std's impls are proven in the programs that
+// use them, as std's generic code is.
+
+/// Equality: `==` in compiled code calls `eq` (keel-generics(7) OPERATORS AND EQUALITY).
+pub trait Eq {
+    fn eq(&self, other: &Self) -> bool
+
+    law reflexive(a: Self): a.eq(&a)
+
+    law symmetric(a: Self, b: Self): a.eq(&b) == b.eq(&a)
+
+    law transitive(a: Self, b: Self, c: Self): a.eq(&b) && b.eq(&c) ==> a.eq(&c)
+}
+
+/// A total order: `< <= > >=` call `cmp`. A type with `impl Ord` has `impl Eq` too.
+pub trait Ord {
+    fn cmp(&self, other: &Self) -> Ordering
+
+    law antisymmetric(a: Self, b: Self): (a.cmp(&b) == Less) == (b.cmp(&a) == Greater)
+
+    law transitive(a: Self, b: Self, c: Self):
+        a.cmp(&b) == Less && b.cmp(&c) == Less ==> a.cmp(&c) == Less
+
+    law consistent(a: Self, b: Self): (a.cmp(&b) == Equal) == a.eq(&b)
+
+    law transitive_le(a: Self, b: Self, c: Self):
+        a.cmp(&b) != Greater && b.cmp(&c) != Greater ==> a.cmp(&c) != Greater
+}
+
+/// Called exactly once when an owned value goes out of scope (from KEEL-073).
+pub trait Drop {
+    fn drop(&mut self)
+}
+
+impl Eq for u8 {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for u16 {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for u32 {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for u64 {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for usize {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for i8 {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for i16 {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for i32 {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for i64 {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for isize {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Eq for bool {
+    fn eq(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Ord for u8 {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}
+
+impl Ord for u16 {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}
+
+impl Ord for u32 {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}
+
+impl Ord for u64 {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}
+
+impl Ord for usize {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}
+
+impl Ord for i8 {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}
+
+impl Ord for i16 {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}
+
+impl Ord for i32 {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}
+
+impl Ord for i64 {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}
+
+impl Ord for isize {
+    fn cmp(&self, other: &Self) -> Ordering =
+        if *self < *other { Less } else if *self == *other { Equal } else { Greater }
+}

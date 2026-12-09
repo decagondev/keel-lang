@@ -1,0 +1,40 @@
+// keel-proving(7) BIT-VECTOR PROOFS (KEEL-088): `@bitvector` goes on a fn or a lemma, not a spec
+// fn or a struct; it takes no arguments, once; and its function's parameters and result are
+// integers, bools or `()`. Each refusal is T0001: at the attribute when it is misplaced, given
+// arguments or twice; at the parameter or the function's name for a type. `ok` is accepted.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 18:1
+// EXPECT-CODE: T0001 @ 21:1
+// EXPECT-CODE: T0001 @ 26:1
+// EXPECT-CODE: T0001 @ 30:1
+// EXPECT-CODE: T0001 @ 34:16
+// EXPECT-CODE: T0001 @ 37:4
+
+@bitvector
+fn ok(x: u32, b: bool) -> u64
+= x as u64
+
+@bitvector
+spec fn spec_one(x: u32) -> int = x
+
+@bitvector
+struct S {
+    x: u32,
+}
+
+@bitvector("fast")
+fn with_args(x: u32) -> u32 = x
+
+@bitvector
+@bitvector
+fn twice(x: u32) -> u32 = x
+
+@bitvector
+fn array_param(a: [u8; 4]) -> u8 = a[0]
+
+@bitvector
+fn option_result(x: u32) -> Option<u32> = Some(x)
+
+fn main() {
+}

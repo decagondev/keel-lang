@@ -1,0 +1,24 @@
+// must_pass: the built-ins (keel-functions(7) BUILT-INS). `unreachable()` where every path that
+// gets there is impossible (V0014 proven), and `panic` ending a path, so nothing after it needs
+// proving (KEEL-044, BUG-0029).
+// RUN: %{keel} prove --diag=json %s
+fn sign(x: i32) -> i32
+    ensures x > 0 ==> result == 1
+    ensures x <= 0 ==> result == -1
+{
+    if x > 0 { return 1 }
+    if x <= 0 { return -1 }
+    unreachable()
+}
+
+fn checked_inc(x: u8) -> u8
+    ensures result == x + 1
+{
+    if x == 255 { panic("would overflow") }
+    x + 1
+}
+
+fn pick(a: &[u32], i: usize) -> u32 {
+    if i >= a.len { panic("index out of range") }
+    a[i]
+}

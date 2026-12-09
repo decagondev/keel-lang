@@ -1,0 +1,5 @@
+# Generic code across modules (KEEL-027): a generic function, struct and enum of one module are
+# instantiated, proven and compiled for another, which imports them by name.
+# RUN: mkdir -p %t && cp -r %S/Inputs/generics %t/ && cd %t/generics && %{keel} run 2>&1
+# EXPECT-OUT: 3
+# EXPECT-OUT: 9

@@ -1,0 +1,2 @@
+pub fn checked_div<T: Int>(a: T, b: T) -> Option<T>
+    ensures result == (if b == 0 || a / b > T.MAX { None } else { Some(a / b) })

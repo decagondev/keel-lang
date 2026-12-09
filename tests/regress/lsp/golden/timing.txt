@@ -1,0 +1,174 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> open examples/add.kl
+> proof examples/add.kl
+  add line 6: proven
+  main line 11: proven
+> timed examples/add.kl
+  in time: yes (cached, cached)
+> timed examples/add.kl
+  in time: yes (cached, cached)
+> close examples/add.kl
+> open examples/basics.kl
+> proof examples/basics.kl
+  add line 5: proven
+  clamp line 11: proven
+  abs line 18: proven
+  main line 23: proven
+> timed examples/basics.kl
+  in time: yes (cached, cached, cached, cached)
+> timed examples/basics.kl
+  in time: yes (cached, cached, cached, cached)
+> close examples/basics.kl
+> open examples/binary_search.kl
+> proof examples/binary_search.kl
+  sorted line 5: empty
+  find line 8: proven
+  main line 30: proven
+> timed examples/binary_search.kl
+  in time: yes (empty, cached, cached)
+> timed examples/binary_search.kl
+  in time: yes (empty, cached, cached)
+> close examples/binary_search.kl
+> open examples/bitmap_alloc.kl
+> proof examples/bitmap_alloc.kl
+  new line 10: empty
+  FrameMap.alloc line 14: proven
+  FrameMap.free line 36: proven
+> timed examples/bitmap_alloc.kl
+  in time: yes (empty, cached, cached)
+> timed examples/bitmap_alloc.kl
+  in time: yes (empty, cached, cached)
+> close examples/bitmap_alloc.kl
+> open examples/chek/src/main.kl
+> proof examples/chek/src/main.kl
+  main line 4: empty
+> timed examples/chek/src/main.kl
+  in time: yes (empty)
+> timed examples/chek/src/main.kl
+  in time: yes (empty)
+> close examples/chek/src/main.kl
+> open examples/door.kl
+> proof examples/door.kl
+  step line 7: empty
+  no_lock_while_open line 18: proven
+  locked_needs_unlock line 21: proven
+  always_escapable line 24: proven
+> timed examples/door.kl
+  in time: yes (empty, cached, cached, cached)
+> timed examples/door.kl
+  in time: yes (empty, cached, cached, cached)
+> close examples/door.kl
+> open examples/hello.kl
+> proof examples/hello.kl
+  main line 4: empty
+> timed examples/hello.kl
+  in time: yes (empty)
+> timed examples/hello.kl
+  in time: yes (empty)
+> close examples/hello.kl
+> open examples/kernel/hello/src/main.kl
+> proof examples/kernel/hello/src/main.kl
+  outb line 14: trusted
+  inb line 19: trusted
+  serial_init line 26: proven
+  put line 37: proven
+  write_all line 52: proven
+  kmain line 67: empty
+  on_panic line 92: empty
+> timed examples/kernel/hello/src/main.kl
+  in time: yes (trusted, trusted, cached, cached, cached, empty, empty)
+> timed examples/kernel/hello/src/main.kl
+  in time: yes (trusted, trusted, cached, cached, cached, empty, empty)
+> close examples/kernel/hello/src/main.kl
+> open examples/max_of.kl
+> proof examples/max_of.kl
+  max_of line 5: proven
+  main line 20: proven
+> timed examples/max_of.kl
+  in time: yes (cached, cached)
+> timed examples/max_of.kl
+  in time: yes (cached, cached)
+> close examples/max_of.kl
+> open examples/overflow_bug.kl
+> proof examples/overflow_bug.kl
+  add line 6: failed V0003
+> timed examples/overflow_bug.kl
+  in time: yes (failed)
+> timed examples/overflow_bug.kl
+  in time: yes (failed)
+> close examples/overflow_bug.kl
+> open examples/parse_u32.kl
+> proof examples/parse_u32.kl
+  parse_u32 line 8: proven
+  add_text line 35: proven
+> timed examples/parse_u32.kl
+  in time: yes (cached, cached)
+> timed examples/parse_u32.kl
+  in time: yes (cached, cached)
+> close examples/parse_u32.kl
+> open examples/ring.kl
+> proof examples/ring.kl
+  new line 11: proven
+  Ring.is_empty line 14: empty
+  Ring.is_full line 16: empty
+  Ring.back line 19: proven
+  Ring.push line 24: proven
+  Ring.pop line 36: proven
+  empty_is_not_full line 50: proven
+  back_in_bounds line 53: proven
+  room_unless_full line 56: proven
+> timed examples/ring.kl
+  in time: yes (cached, empty, empty, cached, cached, cached, cached, cached, cached)
+> timed examples/ring.kl
+  in time: yes (cached, empty, empty, cached, cached, cached, cached, cached, cached)
+> close examples/ring.kl
+> open examples/stats/src/main.kl
+> proof examples/stats/src/main.kl
+  main line 7: proven
+> timed examples/stats/src/main.kl
+  in time: yes (cached)
+> timed examples/stats/src/main.kl
+  in time: yes (cached)
+> close examples/stats/src/main.kl
+> open examples/stats/src/math/mean.kl
+> proof examples/stats/src/math/mean.kl
+  mean line 4: cached
+  by_parts line 13: cached
+> timed examples/stats/src/math/mean.kl
+  in time: yes (cached, cached)
+> timed examples/stats/src/math/mean.kl
+  in time: yes (cached, cached)
+> close examples/stats/src/math/mean.kl
+> open examples/stats/src/math/sum.kl
+> proof examples/stats/src/math/sum.kl
+  total line 5: cached
+  bounded line 11: cached
+  sum line 16: cached
+> timed examples/stats/src/math/sum.kl
+  in time: yes (cached, cached, cached)
+> timed examples/stats/src/math/sum.kl
+  in time: yes (cached, cached, cached)
+> close examples/stats/src/math/sum.kl
+> open examples/sum.kl
+> proof examples/sum.kl
+  sum_to line 5: proven
+  main line 17: empty
+> timed examples/sum.kl
+  in time: yes (cached, empty)
+> timed examples/sum.kl
+  in time: yes (cached, empty)
+> close examples/sum.kl
+> open examples/uart.kl
+> proof examples/uart.kl
+  virt_uart line 24: proven
+  put line 29: proven
+  write_all line 45: proven
+> timed examples/uart.kl
+  in time: yes (cached, cached, cached)
+> timed examples/uart.kl
+  in time: yes (cached, cached, cached)
+> close examples/uart.kl
+> shutdown
+  null
+  exit 0

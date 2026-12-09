@@ -1,0 +1,23 @@
+// keel-trusted(7) EXTERN C (KEEL-081): C's calls of an export check its `requires` at run time,
+// so each must be a condition compiled code can compute (T0001): not arithmetic, which is
+// mathematical in a contract, and not a call. `ok`'s comparisons, `&&` and `!` are fine.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 10:14
+// EXPECT-CODE: T0001 @ 15:14
+@export("k_math")
+fn math(x: u32) -> u32
+    requires x + 1 < 10
+= x
+
+@export("k_call")
+fn call_in_requires(x: u32) -> u32
+    requires fine_spec(x)
+= x
+
+spec fn fine_spec(x: u32) -> bool = x < 10
+
+@export("k_ok")
+fn ok(x: u32, p: *u8) -> u32
+    requires x < 10 && !(x == 3)
+= x

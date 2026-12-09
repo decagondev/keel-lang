@@ -1,0 +1,45 @@
+use lib.{twice, double, third}
+use other
+use lib
+
+fn opaque() {
+    let y = twice(3)
+    assert y == double(3)                           // the contract says so
+    assert y == 6                                   // V0008: double's body is hidden here
+}
+
+fn revealed() {
+    reveal double
+    let y = twice(3)
+    assert y == 6
+}
+
+fn not_confused() {
+    reveal double
+    reveal other.double
+    assert double(2) == 4 && other.double(2) == 6   // two functions, not one
+}
+
+fn confused() {
+    reveal double
+    reveal other.double
+    assert double(2) == other.double(2)             // V0008: 4 and 6
+}
+
+law sees_third(): third(9) == 3                       // V0013: transparency stops at its module
+
+law no_private_law(x: int): double(x) >= x || x < 0   // V0013: lib's law is not pub
+
+fn trusting(x: u32) {
+    assert x == x + 1                               // V0008: unrelated's (false) law is not known here
+}
+
+fn boxes(a: lib.Box, b: other.Box) -> bool       // two `Box`es, two field types
+    ensures result ==> a.v == 1 && b.v
+= a.v == 1 && b.v
+
+fn main() {}
+
+law from_third_law(x: u32): third(x) <= x + 1     // from lib's pub law: third is opaque here (BUG-0045)
+
+law core_order(x: u8, y: u8): (x.cmp(&y) == Less) == (x < y)   // std.core's cmp is visible everywhere

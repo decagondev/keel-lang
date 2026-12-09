@@ -1,0 +1,2393 @@
+// keelc's resolver (KEEL-113, docs/architecture/13-bootstrap.md section 9): compiler/resolve's
+// Resolver, phase for phase, over keelc's tree. Declare every module's items, resolve each
+// module's imports, find import cycles (N0004), then walk each item with a stack of scopes. Modules
+// are taken in name order, and definitions are made in the order the C++ resolver makes them, so
+// each has the same number on both sides; `keelc resolve` prints what tests/tools/namedump.cpp
+// prints, and the two are diffed byte for byte (tests/selfhost/resolve-diff.ktest).
+//
+// Names are interned (std.intern). A scope is a run of (name, definition) entries on one stack;
+// an enum's variants and a struct's fields are runs of `members`, which the definition points to;
+// a module's scope is its run of declared names, then its run of imported ones.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use std.str
+use std.intern.{Interner}
+use std.fs.{read_file, FsError}
+use token.{Kind, Token, same}
+use lex.{Lexer}
+use newline.{statement_breaks}
+use diag.{Diags}
+use out.{Out}
+use ast.{Tag, Node, Tree, node, NO_TOKEN}
+use parse.{Parser}
+
+pub const NONE: usize = 18446744073709551615
+
+pub const NOT_FOUND: usize = 18446744073709551615 // lookup: no such name
+
+pub const TWICE: usize = 18446744073709551614 // defined twice: refers to neither (N0002 said so)
+
+pub const DEFERRED: usize = 18446744073709551613 // a bare variant: the type checker picks its enum
+
+pub const NOSYM: u32 = 4294967295 // no name: `let _`
+
+// DefKind, in resolve.h's order.
+pub const K_FN: u8 = 0
+
+pub const K_SPEC_FN: u8 = 1
+
+pub const K_LEMMA: u8 = 2
+
+pub const K_LAW: u8 = 3
+
+pub const K_STRUCT: u8 = 4
+
+pub const K_ENUM: u8 = 5
+
+pub const K_VARIANT: u8 = 6
+
+pub const K_ALIAS: u8 = 7
+
+pub const K_TRAIT: u8 = 8
+
+pub const K_CONST: u8 = 9
+
+pub const K_TEST: u8 = 10
+
+pub const K_IMPORT: u8 = 11
+
+pub const K_PARAM: u8 = 12
+
+pub const K_SELF_PARAM: u8 = 13
+
+pub const K_LOCAL: u8 = 14
+
+pub const K_FIELD: u8 = 15
+
+pub const K_BUILTIN_TYPE: u8 = 16
+
+pub const K_BUILTIN_FN: u8 = 17
+
+pub const K_TYPE_PARAM: u8 = 18
+
+pub const K_CONST_PARAM: u8 = 19
+
+pub const K_SELF_TYPE: u8 = 20
+
+/// kind_name()'s text.
+pub fn kind_name(
+    k: u8
+) -> str = if k == K_FN { "fn" } else if k == K_SPEC_FN { "spec fn" } else if k == K_LEMMA { "lemma" } else if k == K_LAW { "law" } else if k == K_STRUCT { "struct" } else if k == K_ENUM { "enum" } else if k == K_VARIANT { "variant" } else if k == K_ALIAS { "type" } else if k == K_TRAIT { "trait" } else if k == K_CONST { "const" } else if k == K_TEST { "test" } else if k == K_IMPORT { "import" } else if k == K_PARAM { "param" } else if k == K_SELF_PARAM { "self" } else if k == K_LOCAL { "local" } else if k == K_FIELD { "field" } else if k == K_BUILTIN_TYPE { "builtin type" } else if k == K_BUILTIN_FN { "builtin fn" } else if k == K_TYPE_PARAM { "type parameter" } else if k == K_CONST_PARAM { "const parameter" } else { "type" }
+
+/// One definition: resolve.h's Def. A span is in module `module`; `spanned` false for built-in
+/// names, `Self` and an invariant's `self`.
+pub struct Def {
+    pub kind: u8
+    pub name: u32
+    pub module: usize
+    pub lo: usize
+    pub hi: usize
+    pub spanned: bool
+    pub is_pub: bool
+    pub is_ghost: bool
+    pub is_mut: bool
+    pub parent: usize // a variant's enum, a field's struct; NONE
+    pub run_lo: usize // an enum's variants or a struct's fields: members[run_lo..run_lo + run_n]
+    pub run_n: usize
+    pub module_of: usize // `use a.b`: the module it names; NONE
+    pub decl: usize // the node that declares it, in its module (KEEL-136); NONE
+}
+
+/// A name in a scope.
+pub struct Entry {
+    pub name: u32
+    pub def: usize
+}
+
+/// A name defined twice at a module's top level.
+struct Twice {
+    module: usize
+    name: u32
+}
+
+/// An import of one module by another, and where it was first written.
+struct Edge {
+    from: usize
+    to: usize
+    lo: usize
+    hi: usize
+}
+
+/// One name use, as namedump prints it.
+pub struct UseRec {
+    pub module: usize
+    pub lo: usize
+    pub hi: usize
+    pub to: usize // a definition, DEFERRED or TWICE
+}
+
+/// Where a name is being used: which special names are valid.
+struct Ctx {
+    result_ok: bool // ensures
+    old_ok: bool // ensures, loop invariants
+    in_test: bool // expect
+    self_def: usize // the method's self, the struct in its invariant, an alias's value; NONE
+    quiet: bool // inside an item with a syntax error: report nothing
+}
+
+fn fresh() -> Ctx =
+    Ctx { result_ok: false, old_ok: false, in_test: false, self_def: NONE, quiet: false }
+
+/// One parsed module.
+pub struct Syntax {
+    pub name: Vec<u8> // `std.vec`; empty for the root
+    pub path: Vec<u8> // as printed: the root's as given, `std/vec.kl`
+    pub src: Vec<u8>
+    pub toks: Vec<Token>
+    pub tree: Tree
+    pub root: usize
+}
+
+/// The program: its modules as loaded, and their order by name (the resolver's module numbers).
+pub struct Prog {
+    pub units: Vec<Syntax>
+    pub order: Vec<usize> // module number -> index in units
+    pub syntax_errors: u64 // the lexer's and parser's, every module's (KEEL-138: a clean program)
+}
+
+/// Byte order of two names, -1, 0 or 1.
+pub fn compare(x: &[u8], y: &[u8]) -> i32 {
+    let n = if x.len < y.len { x.len } else { y.len }
+    for i in 0..n {
+        if x[i] < y[i] { return -1 }
+        if x[i] > y[i] { return 1 }
+    }
+    if x.len < y.len { -1 } else if x.len > y.len { 1 } else { 0 }
+}
+
+pub fn inc(x: usize) -> usize = if x < usize.MAX { x + 1 } else { x }
+
+pub fn min2(x: usize, y: usize) -> usize = if x < y { x } else { y }
+
+/// x + y, or usize.MAX; x - y, or 0.
+pub fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usize.MAX }
+
+pub fn sub(x: usize, y: usize) -> usize = if x >= y { x - y } else { 0 }
+
+// Total reads and writes: what is out of range reads as nothing and is not written.
+pub fn getu(v: &Vec<usize>, i: usize) -> usize = if i < v.len() { *v.get(i) } else { NONE }
+
+pub fn setu(v: &mut Vec<usize>, i: usize, x: usize) {
+    if i < v.len() { v.set(i, x) }
+}
+
+pub fn ent(v: &Vec<Entry>, i: usize) -> Entry =
+    if i < v.len() { *v.get(i) } else { Entry { name: NOSYM, def: NONE } }
+
+/// Damerau (optimal string alignment) edit distance: resolve::edit_distance.
+pub fn edit_distance(a: &mut SysAlloc, x: &[u8], y: &[u8]) -> usize {
+    if x.len > 65536 || y.len > 65536 { return add(x.len, y.len) } // names are short
+    var prev2: Vec<usize> = Vec.new() // row i - 2
+    var prev: Vec<usize> = Vec.new() // row i - 1
+    var cur: Vec<usize> = Vec.new() // row i
+    let w = y.len + 1
+    for j in 0..w {
+        let _ = prev2.push(a, 0)
+        let _ = prev.push(a, j)
+        let _ = cur.push(a, 0)
+    }
+    for i in 1..x.len + 1 {
+        setu(&mut cur, 0, i)
+        for j in 1..w {
+            let cost: usize = if x[i - 1] == y[j - 1] { 0 } else { 1 }
+            var d = min2(
+                min2(inc(getu(&prev, j)), inc(getu(&cur, j - 1))),
+                add(getu(&prev, j - 1), cost)
+            )
+            if i > 1 &&
+                j > 1 &&
+                x[i - 1] == y[j - 2] &&
+                x[i - 2] == y[j - 1] { d = min2(d, inc(getu(&prev2, j - 2))) }
+            setu(&mut cur, j, d)
+        }
+        for j in 0..w {
+            setu(&mut prev2, j, getu(&prev, j))
+            setu(&mut prev, j, getu(&cur, j))
+        }
+    }
+    getu(&prev, y.len)
+}
+
+/// The state of a resolution: Resolver's members, every module's in one place.
+pub struct Resolver {
+    pub names: Interner
+    pub defs: Vec<Def>
+    pub universe: Vec<Entry> // the prelude and built-in names
+    pub expect: usize
+    pub declared: Vec<Entry> // each module's items: run decl_lo[m]..decl_hi[m]
+    pub decl_lo: Vec<usize>
+    pub decl_hi: Vec<usize>
+    pub imported: Vec<Entry> // each module's `use a.{x}` names: run imp_lo[m]..imp_hi[m]
+    pub imp_lo: Vec<usize>
+    pub imp_hi: Vec<usize>
+    pub lost: Vec<bool> // a module lost an item to a syntax error: no N0001
+    pub twice: Vec<Twice>
+    pub members: Vec<Entry>
+    pub variant_names: Vec<bool> // by symbol: some enum has a variant of this name
+    pub scopes: Vec<Entry> // parameters, then blocks, innermost last
+    pub starts: Vec<usize> // where each scope starts in `scopes`
+    pub params: Vec<Entry> // the current function's or law's parameters (for W0003)
+    pub pattern_names: Vec<Entry>
+    pub in_pattern: bool
+    pub edges: Vec<Edge>
+    pub base: Vec<usize> // each module's first entry in item_def and use_of
+    pub item_def: Vec<usize> // by node: the item's definition
+    pub attr_errors: Vec<bool> // by node: an attribute of this item has a syntax error
+    pub use_of: Vec<usize> // by node: what it refers to
+    pub use_lo: Vec<usize> // by node: where that was written
+    pub use_hi: Vec<usize>
+    pub uses: Vec<UseRec>
+    pub out: Out // the diagnostics
+    pub errors: u64 // how many of them are errors (KEEL-138: a clean program)
+    pub failed: bool
+    pub cur: usize
+    pub n_units: usize
+    pub sym_self: u32
+    pub sym_cap_self: u32
+    pub sym_expect: u32
+    pub sym_io: u32
+    pub sym_std: u32
+    pub sym_under: u32
+}
+
+impl Resolver {
+    pub fn new(names: Interner) -> Resolver = Resolver {
+        names: names,
+        defs: Vec.new(),
+        universe: Vec.new(),
+        expect: NONE,
+        declared: Vec.new(),
+        decl_lo: Vec.new(),
+        decl_hi: Vec.new(),
+        imported: Vec.new(),
+        imp_lo: Vec.new(),
+        imp_hi: Vec.new(),
+        lost: Vec.new(),
+        twice: Vec.new(),
+        members: Vec.new(),
+        variant_names: Vec.new(),
+        scopes: Vec.new(),
+        starts: Vec.new(),
+        params: Vec.new(),
+        pattern_names: Vec.new(),
+        in_pattern: false,
+        edges: Vec.new(),
+        base: Vec.new(),
+        item_def: Vec.new(),
+        attr_errors: Vec.new(),
+        use_of: Vec.new(),
+        use_lo: Vec.new(),
+        use_hi: Vec.new(),
+        uses: Vec.new(),
+        out: Out.new(),
+        errors: 0,
+        failed: false,
+        cur: 0,
+        n_units: 0,
+        sym_self: NOSYM,
+        sym_cap_self: NOSYM,
+        sym_expect: NOSYM,
+        sym_io: NOSYM,
+        sym_std: NOSYM,
+        sym_under: NOSYM
+    }
+
+    // ---- Names
+
+    pub fn intern(&mut self, a: &mut SysAlloc, s: str) -> u32 {
+        let r = self.names.intern(a, s)
+        match r {
+            Ok(id) => id
+            Err(_) => {
+                self.failed = true
+                NOSYM
+            }
+        }
+    }
+
+    /// A symbol's text; `_` for none.
+    pub fn text(&self, s: u32) -> str =
+        if (s as usize) < self.names.len() { self.names.text(s) } else { "_" }
+
+    /// The name token `t` spells; NOSYM for `_`.
+    pub fn sym(&mut self, a: &mut SysAlloc, s: &Syntax, t: usize) -> u32 {
+        if t >= s.toks.len() { return NOSYM }
+        let k = *s.toks.get(t)
+        if k.kind == Kind.Underscore { return NOSYM }
+        if k.kind == Kind.KwSpec { return self.intern(a, "spec") }
+        let src = s.src.as_slice()
+        if k.hi > src.len { return NOSYM }
+        match str.from_utf8(&src[k.lo..k.hi]) {
+            Ok(text) => self.intern(a, text)
+            Err(_) => NOSYM
+        }
+    }
+
+    fn push_entry(&mut self, a: &mut SysAlloc, v: u8, name: u32, def: usize) {
+        let e = Entry { name: name, def: def }
+        let r = if v == 0 { self.scopes.push(a, e) } else if v == 1 { self.params.push(a, e) } else if v == 2 { self.pattern_names.push(a, e) } else if v == 3 { self.universe.push(a, e) } else if v == 4 { self.declared.push(a, e) } else if v == 5 { self.imported.push(a, e) } else { self.members.push(a, e) }
+        if !r.is_ok() { self.failed = true }
+    }
+
+    // ---- Definitions
+
+    fn define(
+        &mut self,
+        a: &mut SysAlloc,
+        kind: u8,
+        name: u32,
+        lo: usize,
+        hi: usize,
+        spanned: bool,
+        parent: usize
+    ) -> usize {
+        let id = self.defs.len()
+        let d = Def {
+            kind: kind,
+            name: name,
+            module: self.cur,
+            lo: lo,
+            hi: hi,
+            spanned: spanned,
+            is_pub: false,
+            is_ghost: false,
+            is_mut: false,
+            parent: parent,
+            run_lo: 0,
+            run_n: 0,
+            module_of: NONE,
+            decl: NONE
+        }
+        let r = self.defs.push(a, d)
+        if !r.is_ok() { self.failed = true }
+        id
+    }
+
+    pub fn def(
+        &self,
+        id: usize
+    ) -> Def = if id < self.defs.len() { *self.defs.get(id) } else { Def { kind: K_LOCAL, name: NOSYM, module: NONE, lo: 0, hi: 0, spanned: false, is_pub: false, is_ghost: false, is_mut: false, parent: NONE, run_lo: 0, run_n: 0, module_of: NONE, decl: NONE } }
+
+    fn set_def(&mut self, id: usize, d: Def) {
+        if id < self.defs.len() { self.defs.set(id, d) }
+    }
+
+    /// A definition at token `t` of the current module.
+    fn define_at(
+        &mut self,
+        a: &mut SysAlloc,
+        s: &Syntax,
+        kind: u8,
+        t: usize,
+        parent: usize
+    ) -> usize {
+        let name = self.sym(a, s, t)
+        let k = tok(s, t)
+        self.define(a, kind, name, k.lo, k.hi, t < s.toks.len(), parent)
+    }
+
+    // ---- Diagnostics: namedump's lines
+
+    fn put_module(&mut self, a: &mut SysAlloc, p: &Prog, m: usize) {
+        if m >= p.order.len() {
+            self.out.text(a, "-")
+            return
+        }
+        let u = *p.order.get(m)
+        if u >= p.units.len() {
+            self.out.text(a, "-")
+            return
+        }
+        let name = p.units.get(u).name.as_slice()
+        if name.len == 0 { self.out.text(a, "(root)") } else { self.out.slice(a, name) }
+    }
+
+    fn put_module_name(&mut self, a: &mut SysAlloc, p: &Prog, m: usize) {
+        if m >= p.order.len() { return }
+        let u = *p.order.get(m)
+        if u >= p.units.len() { return }
+        self.out.slice(a, p.units.get(u).name.as_slice())
+    }
+
+    /// Module m's source from lo to hi.
+    fn put_source(&mut self, a: &mut SysAlloc, p: &Prog, m: usize, lo: usize, hi: usize) {
+        let u = getu(&p.order, m)
+        if u >= p.units.len() { return }
+        let src = p.units.get(u).src.as_slice()
+        if lo <= hi && hi <= src.len { self.out.slice(a, &src[lo..hi]) }
+    }
+
+    fn put_span(&mut self, a: &mut SysAlloc, p: &Prog, m: usize, lo: usize, hi: usize) {
+        if m == NONE {
+            self.out.text(a, "- - -")
+            return
+        }
+        self.put_module(a, p, m)
+        self.out.byte(a, 32)
+        self.out.number(a, lo as u64)
+        self.out.byte(a, 32)
+        self.out.number(a, hi as u64)
+    }
+
+    /// `diag CODE <span> `: the message follows.
+    fn begin(&mut self, a: &mut SysAlloc, p: &Prog, code: str, lo: usize, hi: usize) {
+        let cb = str.bytes(code)
+        if (cb.len == 0 || cb[0] != 87) && self.errors < u64.MAX { self.errors = self.errors + 1 }
+        self.out.text(a, "diag ")
+        self.out.text(a, code)
+        self.out.byte(a, 32)
+        self.put_span(a, p, self.cur, lo, hi)
+        self.out.byte(a, 32)
+    }
+
+    fn quoted(&mut self, a: &mut SysAlloc, name: u32) {
+        self.out.byte(a, 96)
+        let t = self.text(name)
+        self.out.text(a, t)
+        self.out.byte(a, 96)
+    }
+
+    fn line(&mut self, a: &mut SysAlloc) {
+        self.out.byte(a, 10)
+    }
+
+    fn label_def(&mut self, a: &mut SysAlloc, p: &Prog, d: Def, text: str) {
+        self.out.text(a, "  label ")
+        if d.spanned { self.put_span(a, p, d.module, d.lo, d.hi) } else { self.out.text(a, "- - -") }
+        self.out.byte(a, 32)
+        self.out.text(a, text)
+        self.line(a)
+    }
+
+    fn report(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        code: str,
+        lo: usize,
+        hi: usize,
+        msg: str,
+        ctx: Ctx
+    ) {
+        if ctx.quiet { return }
+        self.begin(a, p, code, lo, hi)
+        self.out.text(a, msg)
+        self.line(a)
+    }
+
+    // ---- Scopes
+
+    fn push(&mut self, a: &mut SysAlloc) {
+        let r = self.starts.push(a, self.scopes.len())
+        if !r.is_ok() { self.failed = true }
+    }
+
+    fn pop(&mut self) {
+        let start = match self.starts.pop() {
+            Some(s) => s
+            None => 0
+        }
+        var n = self.scopes.len()
+        while n > start
+            decreases n
+        {
+            let _ = self.scopes.pop()
+            n = n - 1
+        }
+    }
+
+    /// N0002 at definition `id` for a name its scope has already, as definition `first`.
+    fn defined_twice(&mut self, a: &mut SysAlloc, p: &Prog, id: usize, first: usize, ctx: Ctx) {
+        if ctx.quiet { return }
+        let d = self.def(id)
+        if self.errors < u64.MAX { self.errors = self.errors + 1 }
+        self.out.text(a, "diag N0002 ")
+        if d.spanned { self.put_span(a, p, d.module, d.lo, d.hi) } else { self.out.text(a, "- - -") }
+        self.out.byte(a, 32)
+        self.quoted(a, d.name)
+        self.out.text(a, " is defined twice")
+        self.line(a)
+        let f = self.def(first)
+        if f.spanned && f.hi > f.lo { self.label_def(a, p, f, "first defined here") }
+    }
+
+    /// Where `name` is in scope run v (see push_entry) from `lo`; NONE if it is not.
+    fn find_in(&self, v: u8, lo: usize, name: u32) -> usize {
+        let n = if v == 1 { self.params.len() } else if v == 2 { self.pattern_names.len() } else if v == 4 { self.declared.len() } else { self.members.len() }
+        var i = lo
+        while i < n
+            decreases n - i
+        {
+            let e = if v == 1 { ent(&self.params, i) } else if v == 2 { ent(&self.pattern_names, i) } else if v == 4 { ent(&self.declared, i) } else { ent(&self.members, i) }
+            if e.name == name { return e.def }
+            i = i + 1
+        }
+        NONE
+    }
+
+    /// bind(): `name` into run v from `lo`, or N0002 if it is there already.
+    fn bind(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        v: u8,
+        lo: usize,
+        name: u32,
+        id: usize,
+        ctx: Ctx
+    ) {
+        let first = self.find_in(v, lo, name)
+        if first == NONE {
+            self.push_entry(a, v, name, id)
+            return
+        }
+        self.defined_twice(a, p, id, first, ctx)
+    }
+
+    // ---- Built-in names
+
+    fn builtin(
+        &mut self,
+        a: &mut SysAlloc,
+        kind: u8,
+        name: str,
+        parent: usize,
+        scope: bool
+    ) -> usize {
+        let sym = self.intern(a, name)
+        let id = self.define(a, kind, sym, 0, 0, false, parent)
+        if scope { self.push_entry(a, 3, sym, id) }
+        id
+    }
+
+    fn mark_variant(&mut self, a: &mut SysAlloc, name: u32) {
+        if name == NOSYM { return }
+        let i = name as usize
+        let have = self.variant_names.len()
+        if have <= i {
+            for _k in have..i + 1 {
+                let r = self.variant_names.push(a, false)
+                if !r.is_ok() {
+                    self.failed = true
+                    return
+                }
+            }
+        }
+        if i < self.variant_names.len() { self.variant_names.set(i, true) }
+    }
+
+    fn is_variant_name(&self, name: u32) -> bool {
+        let i = name as usize
+        i < self.variant_names.len() && *self.variant_names.get(i)
+    }
+
+    fn prelude_enum(
+        &mut self,
+        a: &mut SysAlloc,
+        name: str,
+        v1: str,
+        v2: str,
+        v3: str,
+        exported: bool
+    ) {
+        let e = self.builtin(a, K_ENUM, name, NONE, true)
+        let lo = self.members.len()
+        var n: usize = 0
+        for k in 0..3 {
+            let v = if k == 0 { v1 } else if k == 1 { v2 } else { v3 }
+            if str.bytes(v).len > 0 {
+                let vid = self.builtin(a, K_VARIANT, v, e, exported)
+                let sym = self.def(vid).name
+                self.push_entry(a, 6, sym, vid)
+                self.mark_variant(a, sym)
+                n = inc(n)
+            }
+        }
+        var d = self.def(e)
+        d.run_lo = lo
+        d.run_n = n
+        self.set_def(e, d)
+    }
+
+    /// universe(): the prelude and built-in names, one scope below the module's.
+    pub fn builtins(&mut self, a: &mut SysAlloc) {
+        for k in 0..17 {
+            let t = if k == 0 { "i8" } else if k == 1 { "i16" } else if k == 2 { "i32" } else if k == 3 { "i64" } else if k == 4 { "isize" } else if k == 5 { "u8" } else if k == 6 { "u16" } else if k == 7 { "u32" } else if k == 8 { "u64" } else if k == 9 { "usize" } else if k == 10 { "bool" } else if k == 11 { "str" } else if k == 12 { "int" } else if k == 13 { "nat" } else if k == 14 { "seq" } else if k == 15 { "set" } else { "map" }
+            let _ = self.builtin(a, K_BUILTIN_TYPE, t, NONE, true)
+        }
+        for k in 0..8 {
+            let f = if k == 0 { "panic" } else if k == 1 { "unreachable" } else if k == 2 { "min" } else if k == 3 { "max" } else if k == 4 { "slice_from_raw" } else if k == 5 { "slice_from_raw_mut" } else if k == 6 { "size_of" } else { "align_of" }
+            let _ = self.builtin(a, K_BUILTIN_FN, f, NONE, true)
+        }
+        self.expect = self.builtin(a, K_BUILTIN_FN, "expect", NONE, false) // test blocks only
+        for k in 0..7 {
+            let t = if k == 0 { "Eq" } else if k == 1 { "Ord" } else if k == 2 { "Copy" } else if k == 3 { "Int" } else if k == 4 { "Drop" } else if k == 5 { "Hash" } else { "Default" }
+            let _ = self.builtin(a, K_TRAIT, t, NONE, true)
+        }
+        self.prelude_enum(a, "Ordering", "Less", "Equal", "Greater", false)
+        self.prelude_enum(a, "Option", "Some", "None", "", true)
+        self.prelude_enum(a, "Result", "Ok", "Err", "", true)
+        self.sym_self = self.intern(a, "self")
+        self.sym_cap_self = self.intern(a, "Self")
+        self.sym_expect = self.intern(a, "expect")
+        self.sym_io = self.intern(a, "io")
+        self.sym_std = self.intern(a, "std")
+        self.sym_under = self.intern(a, "_")
+    }
+
+    // ---- Modules
+
+    fn run_of(v: &Vec<usize>, m: usize) -> usize = if m < v.len() { *v.get(m) } else { 0 }
+
+    fn is_twice(&self, m: usize, name: u32) -> bool {
+        for i in 0..self.twice.len() {
+            let t = *self.twice.get(i)
+            if t.module == m && t.name == name { return true }
+        }
+        false
+    }
+
+    fn add_twice(&mut self, a: &mut SysAlloc, name: u32) {
+        if self.is_twice(self.cur, name) { return }
+        let r = self.twice.push(a, Twice { module: self.cur, name: name })
+        if !r.is_ok() { self.failed = true }
+    }
+
+    /// Module m's scope: its declared names, then its imported ones; the first with `name`.
+    fn in_module(&self, m: usize, name: u32) -> usize {
+        let dl = Resolver.run_of(&self.decl_lo, m)
+        let dh = min2(Resolver.run_of(&self.decl_hi, m), self.declared.len())
+        var i = dl
+        while i < dh
+            decreases dh - i
+        {
+            let e = ent(&self.declared, i)
+            if e.name == name { return e.def }
+            i = i + 1
+        }
+        let il = Resolver.run_of(&self.imp_lo, m)
+        let ih = min2(Resolver.run_of(&self.imp_hi, m), self.imported.len())
+        i = il
+        while i < ih
+            decreases ih - i
+        {
+            let e = ent(&self.imported, i)
+            if e.name == name { return e.def }
+            i = i + 1
+        }
+        NONE
+    }
+
+    /// unit_named(): the module named `name` (not the root); NONE.
+    fn unit_named(&self, p: &Prog, name: &[u8]) -> usize {
+        if name.len == 0 { return NONE }
+        for m in 0..p.order.len() {
+            let u = *p.order.get(m)
+            if u < p.units.len() && compare(p.units.get(u).name.as_slice(), name) == 0 { return m }
+        }
+        NONE
+    }
+
+    // ---- Lookup
+
+    fn lookup(&self, name: u32, ctx: Ctx) -> usize {
+        var i = self.scopes.len()
+        while i > 0
+            decreases i
+        {
+            i = i - 1
+            let e = ent(&self.scopes, i)
+            if e.name == name { return e.def }
+        }
+        if self.is_twice(self.cur, name) { return TWICE }
+        let m = self.in_module(self.cur, name)
+        if m != NONE { return m }
+        for k in 0..self.universe.len() {
+            let e = ent(&self.universe, k)
+            if e.name == name { return e.def }
+        }
+        if ctx.in_test && name == self.sym_expect { return self.expect }
+        NOT_FOUND
+    }
+
+    /// The unique candidate closest to `name`, if close enough: one edit for names of up to four
+    /// characters, two for longer ones; NOSYM on a tie or none.
+    fn suggest(&self, a: &mut SysAlloc, name: u32, cands: &Vec<u32>) -> u32 {
+        let t = str.bytes(self.text(name))
+        let limit: usize = if t.len <= 4 { 1 } else { 2 }
+        var best = limit + 1
+        var found = NOSYM
+        var count: usize = 0
+        for i in 0..cands.len() {
+            let c = *cands.get(i)
+            let ct = str.bytes(self.text(c))
+            let dist = if c == name { limit + 1 } else { edit_distance(a, t, ct) }
+            if dist <= limit && dist <= best {
+                if dist < best {
+                    best = dist
+                    count = 0
+                    found = NOSYM
+                }
+                if count == 0 {
+                    found = c
+                    count = 1
+                } else if c != found { count = 2 }
+            }
+        }
+        if count == 1 { found } else { NOSYM }
+    }
+
+    /// Every name visible here, for suggestions: the module's, the universe's, the scopes'.
+    fn visible(&self, a: &mut SysAlloc, ctx: Ctx) -> Vec<u32> {
+        var out: Vec<u32> = Vec.new()
+        let dl = Resolver.run_of(&self.decl_lo, self.cur)
+        let dh = min2(Resolver.run_of(&self.decl_hi, self.cur), self.declared.len())
+        var i = dl
+        while i < dh
+            decreases dh - i
+        {
+            let _ = out.push(a, ent(&self.declared, i).name)
+            i = i + 1
+        }
+        let il = Resolver.run_of(&self.imp_lo, self.cur)
+        let ih = min2(Resolver.run_of(&self.imp_hi, self.cur), self.imported.len())
+        i = il
+        while i < ih
+            decreases ih - i
+        {
+            let _ = out.push(a, ent(&self.imported, i).name)
+            i = i + 1
+        }
+        for k in 0..self.universe.len() { let _ = out.push(a, ent(&self.universe, k).name) }
+        for k in 0..self.scopes.len() { let _ = out.push(a, ent(&self.scopes, k).name) }
+        if ctx.in_test { let _ = out.push(a, self.def(self.expect).name) }
+        out
+    }
+
+    /// The help of an N0001: the module to import, or the closest name.
+    fn unknown_help(&mut self, a: &mut SysAlloc, name: u32, cands: &Vec<u32>, any: bool) {
+        if any && name == self.sym_io {
+            self.out.text(a, "  help add `use std.")
+            let t = self.text(name)
+            self.out.text(a, t)
+            self.out.text(a, "` to import the module")
+            self.line(a)
+            return
+        }
+        let s = self.suggest(a, name, cands)
+        if s != NOSYM {
+            self.out.text(a, "  help did you mean ")
+            self.quoted(a, s)
+            self.out.text(a, "?")
+            self.line(a)
+        }
+    }
+
+    fn silent(&self, ctx: Ctx) -> bool =
+        ctx.quiet || (self.cur < self.lost.len() && *self.lost.get(self.cur))
+
+    /// N0001 `unknown name`, at token t.
+    fn unknown(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, t: usize, ctx: Ctx) {
+        if self.silent(ctx) { return }
+        let name = self.sym(a, s, t)
+        let k = tok(s, t)
+        self.begin(a, p, "N0001", k.lo, k.hi)
+        self.out.text(a, "unknown name ")
+        self.quoted(a, name)
+        self.line(a)
+        let cands = self.visible(a, ctx)
+        self.unknown_help(a, name, &cands, true)
+    }
+
+    /// A run of members' names, for suggestions.
+    fn names_of(&self, a: &mut SysAlloc, lo: usize, n: usize) -> Vec<u32> {
+        var out: Vec<u32> = Vec.new()
+        var i = lo
+        let hi = if lo <= usize.MAX - n { min2(lo + n, self.members.len()) } else { self.members.len() }
+        while i < hi
+            decreases hi - i
+        {
+            let _ = out.push(a, ent(&self.members, i).name)
+            i = i + 1
+        }
+        out
+    }
+
+    /// variant(): the variant of enum `e` at token t, or N0001.
+    fn variant(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        e: usize,
+        t: usize,
+        ctx: Ctx
+    ) -> usize {
+        let name = self.sym(a, s, t)
+        let d = self.def(e)
+        let hi = if d.run_lo <= usize.MAX - d.run_n { min2(d.run_lo + d.run_n, self.members.len()) } else { self.members.len() }
+        var i = d.run_lo
+        while i < hi
+            decreases hi - i
+        {
+            let m = ent(&self.members, i)
+            if m.name == name { return m.def }
+            i = i + 1
+        }
+        if self.silent(ctx) { return NOT_FOUND }
+        let k = tok(s, t)
+        self.begin(a, p, "N0001", k.lo, k.hi)
+        self.out.text(a, "no variant ")
+        self.quoted(a, name)
+        self.out.text(a, " in ")
+        self.quoted(a, d.name)
+        self.line(a)
+        let cands = self.names_of(a, d.run_lo, d.run_n)
+        self.unknown_help(a, name, &cands, false)
+        NOT_FOUND
+    }
+
+    /// member(): item `name` (at token t) of module m, named from the current one: defined there
+    /// (not imported) and, from another module, `pub` (N0003). Returned even when private.
+    fn member(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        m: usize,
+        t: usize,
+        ctx: Ctx
+    ) -> usize {
+        let name = self.sym(a, s, t)
+        if self.is_twice(m, name) { return TWICE }
+        var own: Vec<u32> = Vec.new()
+        var found = NONE
+        let dl = Resolver.run_of(&self.decl_lo, m)
+        let dh = min2(Resolver.run_of(&self.decl_hi, m), self.declared.len())
+        let il = Resolver.run_of(&self.imp_lo, m)
+        let ih = min2(Resolver.run_of(&self.imp_hi, m), self.imported.len())
+        let nd = sub(dh, dl)
+        let total = add(nd, sub(ih, il))
+        for k in 0..total {
+            let e = if k < nd { ent(&self.declared, add(dl, k)) } else { ent(&self.imported, add(il, sub(k, nd))) }
+            let d = self.def(e.def)
+            if e.def < self.defs.len() && d.module == m && d.kind != K_IMPORT {
+                let _ = own.push(a, e.name)
+                if found == NONE && e.name == name { found = e.def }
+            }
+        }
+        let k = tok(s, t)
+        if found == NONE {
+            if self.silent(ctx) { return NOT_FOUND }
+            self.begin(a, p, "N0001", k.lo, k.hi)
+            self.out.text(a, "no ")
+            self.quoted(a, name)
+            self.out.text(a, " in module `")
+            self.put_module_name(a, p, m)
+            self.out.byte(a, 96)
+            self.line(a)
+            self.unknown_help(a, name, &own, false)
+            return NOT_FOUND
+        }
+        let d = self.def(found)
+        if !d.is_pub && m != self.cur && !ctx.quiet {
+            self.begin(a, p, "N0003", k.lo, k.hi)
+            self.quoted(a, name)
+            self.out.text(a, " is private to module `")
+            self.put_module_name(a, p, m)
+            self.out.byte(a, 96)
+            self.line(a)
+            self.label_def(a, p, d, "defined here, without `pub`")
+            self.out.text(a, "  help mark it `pub` in `")
+            self.put_module_name(a, p, m)
+            self.out.text(a, "`, or use something that is")
+            self.line(a)
+        }
+        found
+    }
+
+    // ---- Uses
+
+    pub fn node_slot(&self, id: usize) -> usize {
+        let b = Resolver.run_of(&self.base, self.cur)
+        if b <= usize.MAX - id { b + id } else { NONE }
+    }
+
+    /// Node `id` refers to `to` (a definition, TWICE or DEFERRED), written at lo..hi.
+    fn use_(&mut self, a: &mut SysAlloc, id: usize, to: usize, lo: usize, hi: usize) {
+        let slot = self.node_slot(id)
+        if slot < self.use_of.len() { self.use_of.set(slot, to) }
+        setu(&mut self.use_lo, slot, lo)
+        setu(&mut self.use_hi, slot, hi)
+        let r = self.uses.push(a, UseRec { module: self.cur, lo: lo, hi: hi, to: to })
+        if !r.is_ok() { self.failed = true }
+    }
+
+    fn use_at(&mut self, a: &mut SysAlloc, s: &Syntax, id: usize, to: usize, t: usize) {
+        let k = tok(s, t)
+        self.use_(a, id, to, k.lo, k.hi)
+    }
+
+    /// resolve_path(): the path of `segs` names from token `first`, used by node `id`. Its head is
+    /// looked up; `Enum.Variant` names the variant; a bare unknown name that some enum has as a
+    /// variant is deferred.
+    fn path(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        id: usize,
+        first: usize,
+        segs: usize,
+        ctx: Ctx
+    ) {
+        if segs == 0 || first > usize.MAX - 4 { return }
+        let name = self.sym(a, s, first)
+        let head = self.lookup(name, ctx)
+        if head == NOT_FOUND {
+            if segs == 1 && self.is_variant_name(name) {
+                self.use_at(a, s, id, DEFERRED, first)
+                return
+            }
+            self.unknown(a, p, s, first, ctx)
+            return
+        }
+        if head == TWICE {
+            self.use_at(a, s, id, TWICE, first)
+            return
+        }
+        let hd = self.def(head)
+        if hd.module_of != NONE && segs >= 2 { // `geom.Shape.Circle`
+            let item = self.member(a, p, s, hd.module_of, first + 2, ctx)
+            if item == NOT_FOUND { return }
+            if segs >= 3 && item < self.defs.len() && self.def(item).kind == K_ENUM {
+                let v = self.variant(a, p, s, item, first + 4, ctx)
+                if v != NOT_FOUND { self.use_at(a, s, id, v, first + 4) }
+                return
+            }
+            self.use_at(a, s, id, item, first + 2)
+            return
+        }
+        if segs >= 2 && hd.kind == K_ENUM {
+            let v = self.variant(a, p, s, head, first + 2, ctx)
+            if v != NOT_FOUND { self.use_at(a, s, id, v, first + 2) }
+            return
+        }
+        self.use_at(a, s, id, head, first)
+    }
+
+    // ---- Locals
+
+    /// local(): a local at token t in the innermost scope. W0003 if it hides a parameter; in a
+    /// pattern, two bindings of one name are N0002.
+    fn local(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        t: usize,
+        node: usize,
+        ctx: Ctx,
+        is_ghost: bool,
+        is_mut: bool
+    ) -> usize {
+        let id = self.define_at(a, s, K_LOCAL, t, NONE)
+        self.declared_by(id, node)
+        var d = self.def(id)
+        d.is_ghost = is_ghost
+        d.is_mut = is_mut
+        self.set_def(id, d)
+        if d.name == NOSYM { return id } // let _ = e
+        if self.find_in(1, 0, d.name) != NONE && !ctx.quiet {
+            self.begin(a, p, "W0003", d.lo, d.hi)
+            self.quoted(a, d.name)
+            self.out.text(a, " hides a parameter")
+            self.line(a)
+            self.out.text(a, "  help rename it, so `old(")
+            let t2 = self.text(d.name)
+            self.out.text(a, t2)
+            self.out.text(a, ")` keeps meaning the parameter")
+            self.line(a)
+        }
+        if self.in_pattern { self.bind(a, p, 2, 0, d.name, id, ctx) }
+        self.push_entry(a, 0, d.name, id)
+        id
+    }
+}
+
+/// Token t, or an empty one.
+pub fn tok(
+    s: &Syntax,
+    t: usize
+) -> Token = if t < s.toks.len() { *s.toks.get(t) } else { Token { kind: Kind.Eof, lo: 0, hi: 0, nl_before: false, first_column: false } }
+
+/// Node id, or an error expression.
+pub fn at(s: &Syntax, id: usize) -> Node =
+    if id < s.tree.nodes.len() { *s.tree.nodes.get(id) } else { node(Tag.ErrorExpr, 0, 0, 0) }
+
+/// The j'th child of n; NONE if there is none.
+pub fn kid(s: &Syntax, n: &Node, j: usize) -> usize {
+    if n.kids_lo <= s.tree.kids.len() &&
+        j < s.tree.kids.len() - n.kids_lo { *s.tree.kids.get(n.kids_lo + j) } else { NONE }
+}
+
+/// The first child of n with tag `tag`, NONE if none.
+pub fn kid_of(s: &Syntax, n: &Node, tag: Tag) -> usize {
+    for j in 0..n.kids_n {
+        let k = kid(s, n, j)
+        if at(s, k).tag == tag { return k }
+    }
+    NONE
+}
+
+pub fn is_error(t: Tag) -> bool = t == Tag.ErrorItem ||
+    t == Tag.ErrorPattern ||
+    t == Tag.ErrorType ||
+    t == Tag.ErrorStmt ||
+    t == Tag.ErrorExpr
+
+/// ast::has_errors: an error node among what the dump shows of node id.
+pub fn has_errors(s: &Syntax, id: usize) -> bool
+    decreases id
+{
+    if id >= s.tree.nodes.len() { return false }
+    let n = *s.tree.nodes.get(id)
+    if n.hidden { return false }
+    if is_error(n.tag) { return true }
+    for j in 0..n.kids_n {
+        let k = kid(s, &n, j)
+        if k < id && has_errors(s, k) { return true }
+    }
+    false
+}
+
+/// Is token t the text `w`?
+pub fn tok_is(s: &Syntax, t: usize, w: str) -> bool {
+    let k = tok(s, t)
+    let src = s.src.as_slice()
+    k.hi <= src.len && same(&src[k.lo..k.hi], w)
+}
+
+impl Resolver {
+    // ---- Pass 1: definitions
+
+    /// declare_item(): an item's definition, and its fields or variants; impl and trait members
+    /// too (not in the module's scope).
+    fn declare_item(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, top: bool)
+        decreases id
+        decreases 1
+    {
+        let n = at(s, id)
+        var quiet = fresh()
+        quiet.quiet = self.item_errors(s, id)
+        let kind = if n.tag == Tag.Fn { if n.is_lemma { K_LEMMA } else if n.is_spec { K_SPEC_FN } else { K_FN } } else if n.tag == Tag.Law { K_LAW } else if n.tag == Tag.Const { K_CONST } else if n.tag == Tag.Alias { K_ALIAS } else if n.tag == Tag.Struct { K_STRUCT } else if n.tag == Tag.Enum { K_ENUM } else if n.tag == Tag.Trait { K_TRAIT } else { K_IMPORT }
+        if n.tag == Tag.ConstAssert {
+            let k = tok(s, n.name)
+            let d = self.define(a, K_CONST, self.sym_under, k.lo, k.hi, true, NONE)
+            self.declared_by(d, id)
+            return
+        }
+        if n.tag == Tag.Test { // its name is the string's text as written, which may not be UTF-8
+            let k = tok(s, n.name)
+            let d = self.define(a, K_TEST, NOSYM, k.lo, k.hi, false, NONE)
+            self.declared_by(d, id)
+            return
+        }
+        if n.tag == Tag.Use {
+            self.declare_use(a, p, s, id, top, quiet)
+            return
+        }
+        if n.tag == Tag.Impl {
+            for j in 0..n.kids_n {
+                let k = kid(s, &n, j)
+                if k < id { self.declare_item(a, p, s, k, false) }
+            }
+            return
+        }
+        let is_item = n.tag == Tag.Fn ||
+            n.tag == Tag.Law ||
+            n.tag == Tag.Const ||
+            n.tag == Tag.Alias ||
+            n.tag == Tag.Struct ||
+            n.tag == Tag.Enum ||
+            n.tag == Tag.Trait
+        if !is_item { return }
+        let d = self.named(a, p, s, id, kind, n.name, n.is_pub, top, quiet)
+        if n.tag == Tag.Struct || n.tag == Tag.Enum {
+            let lo = self.members.len()
+            let member = if n.tag == Tag.Struct { Tag.Field } else { Tag.Variant }
+            for j in 0..n.kids_n {
+                let k = kid(s, &n, j)
+                let f = at(s, k)
+                if f.tag == member {
+                    let fid = self.define_at(
+                        a,
+                        s,
+                        if n.tag == Tag.Struct { K_FIELD } else { K_VARIANT },
+                        f.name,
+                        d
+                    )
+                    self.declared_by(fid, k)
+                    var fd = self.def(fid)
+                    fd.is_pub = f.is_pub && n.tag == Tag.Struct
+                    self.set_def(fid, fd)
+                    self.bind(a, p, 6, lo, fd.name, fid, quiet)
+                    if n.tag == Tag.Enum { self.mark_variant(a, fd.name) }
+                }
+            }
+            var dd = self.def(d)
+            dd.run_lo = lo
+            dd.run_n = sub(self.members.len(), lo)
+            self.set_def(d, dd)
+        }
+        if n.tag == Tag.Trait { self.declare_trait(a, p, s, id, d) }
+    }
+
+    /// A trait's members; std.core's pub traits are the prelude's.
+    fn declare_trait(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, d: usize)
+        decreases id
+        decreases 0
+    {
+        let n = at(s, id)
+        if n.is_pub && self.module_is(p, self.cur, "std.core") {
+            let name = self.def(d).name
+            for k in 0..self.universe.len() {
+                let e = ent(&self.universe, k)
+                if e.name == name &&
+                    self.def(
+                        e.def
+                    ).kind == K_TRAIT { if k < self.universe.len() { self.universe.set(k, Entry { name: name, def: d }) } }
+            }
+        }
+        for j in 0..n.kids_n {
+            let k = kid(s, &n, j)
+            if k < id { self.declare_item(a, p, s, k, false) }
+        }
+    }
+
+    fn module_is(&self, p: &Prog, m: usize, w: str) -> bool {
+        if m >= p.order.len() { return false }
+        let u = *p.order.get(m)
+        u < p.units.len() && same(p.units.get(u).name.as_slice(), w)
+    }
+
+    /// ast::has_errors of an item: what the dump shows of it, its attributes included. The dump
+    /// shows those before it, as nodes of their own.
+    pub fn item_errors(&self, s: &Syntax, id: usize) -> bool {
+        let slot = self.node_slot(id)
+        has_errors(s, id) || (slot < self.attr_errors.len() && *self.attr_errors.get(slot))
+    }
+
+    /// Marks each item under node id (a module, impl or trait) whose attributes have an error.
+    fn mark_attrs(&mut self, s: &Syntax, id: usize)
+        decreases id
+    {
+        let n = at(s, id)
+        var bad = false // the attributes since the last item
+        for j in 0..n.kids_n {
+            let k = kid(s, &n, j)
+            let x = at(s, k)
+            if x.tag == Tag.Attr { bad = bad || has_errors(s, k) } else {
+                if bad {
+                    let slot = self.node_slot(k)
+                    if slot < self.attr_errors.len() { self.attr_errors.set(slot, true) }
+                }
+                bad = false
+                if (x.tag == Tag.Impl || x.tag == Tag.Trait) && k < id { self.mark_attrs(s, k) }
+            }
+        }
+    }
+
+    /// Definition d is declared by node `node` of the current module: resolve's decls.
+    fn declared_by(&mut self, d: usize, node: usize) {
+        var x = self.def(d)
+        x.decl = node
+        self.set_def(d, x)
+        let slot = self.node_slot(node)
+        if slot < self.item_def.len() { self.item_def.set(slot, d) }
+    }
+
+    pub fn item_of(&self, id: usize) -> usize {
+        let slot = self.node_slot(id)
+        if slot < self.item_def.len() { *self.item_def.get(slot) } else { NONE }
+    }
+
+    /// named(): an item's definition at token t; at the top level, in the module's scope (a name
+    /// defined twice there refers to neither).
+    fn named(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        id: usize,
+        kind: u8,
+        t: usize,
+        is_pub: bool,
+        top: bool,
+        quiet: Ctx
+    ) -> usize {
+        let d = self.define_at(a, s, kind, t, NONE)
+        var dd = self.def(d)
+        dd.is_pub = is_pub
+        self.set_def(d, dd)
+        self.declared_by(d, id)
+        if top {
+            let lo = Resolver.run_of(&self.decl_lo, self.cur)
+            if self.find_in(4, lo, dd.name) != NONE { self.add_twice(a, dd.name) }
+            self.bind(a, p, 4, lo, dd.name, d, quiet)
+        }
+        d
+    }
+
+    /// The name of the path of `segs` tokens from `first`, `.` between, into `buf`.
+    fn joined(&self, a: &mut SysAlloc, s: &Syntax, first: usize, segs: usize) -> Vec<u8> {
+        var buf: Vec<u8> = Vec.new()
+        let src = s.src.as_slice()
+        for i in 0..segs {
+            if i > 0 { let _ = buf.push(a, 46) }
+            if first <= usize.MAX / 4 && i <= usize.MAX / 4 {
+                let k = tok(s, first + 2 * i)
+                if k.kind == Kind.KwSpec {
+                    let _ = buf.push(a, 115)
+                    let _ = buf.push(a, 112)
+                    let _ = buf.push(a, 101)
+                    let _ = buf.push(a, 99)
+                } else if k.hi <= src.len { for b in k.lo..k.hi { let _ = buf.push(a, src[b]) } }
+            }
+        }
+        buf
+    }
+
+    /// The last segment's token of a use, or of a path.
+    fn last_seg(first: usize, segs: usize) -> usize = if segs > 0 &&
+        first <= usize.MAX / 4 &&
+        segs <= usize.MAX / 4 { first + 2 * (segs - 1) } else { first }
+
+    /// A `use` in pass 1: `use a.b` defines `b`; `use std.x.{y}` with x not in the program its
+    /// names, opaque.
+    /// An import is bound in the module's scope only at the top level, as C++ named() does: one
+    /// in a trait or impl defines a name that nothing finds (BUG-0084).
+    fn declare_use(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        id: usize,
+        top: bool,
+        quiet: Ctx
+    ) {
+        let n = at(s, id)
+        if n.segs == 0 { return }
+        let braces = n.op == 1
+        if braces && self.sym(a, s, n.name) == self.sym_std {
+            let name = self.joined(a, s, n.name, n.segs)
+            if self.unit_named(p, name.as_slice()) == NONE {
+                for j in 0..n.kids_n {
+                    let k = kid(s, &n, j)
+                    let x = at(s, k)
+                    if x.tag == Tag.Ident { let _ = self.named(a, p, s, id, K_IMPORT, x.name, false, top, quiet) }
+                }
+                return
+            }
+        }
+        if braces { return }
+        let _ = self.named(
+            a,
+            p,
+            s,
+            id,
+            K_IMPORT,
+            Resolver.last_seg(n.name, n.segs),
+            false,
+            top,
+            quiet
+        )
+    }
+
+    // ---- Imports
+
+    /// import(): `use a.b` or `use a.b.{x, y}` in the current module.
+    fn import(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize) {
+        let n = at(s, id)
+        var ctx = fresh()
+        ctx.quiet = self.item_errors(s, id)
+        if n.segs == 0 { return }
+        let name = self.joined(a, s, n.name, n.segs)
+        let target = self.unit_named(p, name.as_slice())
+        if self.sym(a, s, n.name) == self.sym_std && target == NONE { return }
+        let last = Resolver.last_seg(n.name, n.segs)
+        if target == NONE {
+            self.no_module(a, p, s, name.as_slice(), n.name, last, ctx)
+            return
+        }
+        var seen = false
+        for i in 0..self.edges.len() {
+            let e = *self.edges.get(i)
+            if e.from == self.cur && e.to == target { seen = true }
+        }
+        let k = tok(s, last)
+        if !seen {
+            let r = self.edges.push(a, Edge { from: self.cur, to: target, lo: k.lo, hi: k.hi })
+            if !r.is_ok() { self.failed = true }
+        }
+        if n.op != 1 {
+            let d = self.item_of(id)
+            var dd = self.def(d)
+            dd.module_of = target
+            self.set_def(d, dd)
+            return
+        }
+        for j in 0..n.kids_n {
+            let kk = kid(s, &n, j)
+            let x = at(s, kk)
+            if x.tag == Tag.Ident {
+                let found = self.member(a, p, s, target, x.name, ctx)
+                if found < self.defs.len() {
+                    let xn = self.sym(a, s, x.name)
+                    let there = self.in_module(self.cur, xn)
+                    if there == NONE {
+                        self.push_entry(a, 5, xn, found)
+                        let hi = self.imported.len()
+                        if self.cur < self.imp_hi.len() { self.imp_hi.set(self.cur, hi) }
+                    } else {
+                        self.add_twice(a, xn)
+                        if !ctx.quiet {
+                            let xk = tok(s, x.name)
+                            self.begin(a, p, "N0002", xk.lo, xk.hi)
+                            self.quoted(a, xn)
+                            self.out.text(a, " is defined twice")
+                            self.line(a)
+                            let f = self.def(there)
+                            if f.module == self.cur &&
+                                f.spanned &&
+                                f.hi > f.lo { self.label_def(a, p, f, "first defined here") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// N0001 for a module that does not exist, with the closest module name suggested.
+    fn no_module(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        name: &[u8],
+        first: usize,
+        last: usize,
+        ctx: Ctx
+    ) {
+        if ctx.quiet { return }
+        let lo = tok(s, first).lo
+        let hi = tok(s, last).hi
+        self.begin(a, p, "N0001", lo, hi)
+        self.out.text(a, "no module `")
+        self.out.slice(a, name)
+        self.out.text(a, "` in this package")
+        self.line(a)
+        var best: usize = if name.len <= 4 { 2 } else { 3 }
+        var found = NONE
+        var count: usize = 0
+        for m in 0..p.order.len() {
+            let u = *p.order.get(m)
+            if u < p.units.len() {
+                let mn = p.units.get(u).name.as_slice()
+                if mn.len > 0 {
+                    let dist = edit_distance(a, name, mn)
+                    if dist < best {
+                        best = dist
+                        found = m
+                        count = 1
+                    } else if dist == best {
+                        if count == 0 { found = m }
+                        count = inc(count)
+                    }
+                }
+            }
+        }
+        if count == 1 {
+            self.out.text(a, "  help did you mean `")
+            self.put_module_name(a, p, found)
+            self.out.text(a, "`?")
+            self.line(a)
+        }
+    }
+
+    /// cycles(): N0004 once per cycle, at the `use` that closes it: a depth-first search in
+    /// module order, done with an explicit stack.
+    fn cycles(&mut self, a: &mut SysAlloc, p: &Prog) {
+        let n = self.n_units
+        if n > 65536 { return }
+        var state: Vec<usize> = Vec.new() // 0 new, 1 on the stack, 2 done
+        var next: Vec<usize> = Vec.new() // the next module to try from each one on the stack
+        for _i in 0..n {
+            let _ = state.push(a, 0)
+            let _ = next.push(a, 0)
+        }
+        var stack: Vec<usize> = Vec.new()
+        for root in 0..n {
+            if getu(&state, root) == 0 {
+                setu(&mut state, root, 1)
+                let _ = stack.push(a, root)
+                var budget: u64 = 4 * (n as u64 + 1) * (n as u64 + 1)
+                while stack.len() > 0 && budget > 0
+                    decreases budget
+                {
+                    budget = budget - 1
+                    let u = getu(&stack, stack.len() - 1)
+                    if u >= n { break }
+                    // u's next target in module order, from next[u]: imports are deduplicated.
+                    var v = getu(&next, u)
+                    while v < n && !self.imports(u, v)
+                        decreases n - v
+                    {
+                        v = v + 1
+                    }
+                    if v >= n {
+                        let _ = stack.pop()
+                        setu(&mut state, u, 2)
+                    } else {
+                        setu(&mut next, u, v + 1)
+                        let sv = getu(&state, v)
+                        if sv == 1 { self.cycle_found(a, p, &stack, u, v) } else if sv == 0 {
+                            setu(&mut state, v, 1)
+                            let _ = stack.push(a, v)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn imports(&self, u: usize, v: usize) -> bool {
+        for i in 0..self.edges.len() {
+            let e = *self.edges.get(i)
+            if e.from == u && e.to == v { return true }
+        }
+        false
+    }
+
+    fn cycle_found(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        stack: &Vec<usize>,
+        from: usize,
+        to: usize
+    ) {
+        var lo: usize = 0
+        var hi: usize = 0
+        for i in 0..self.edges.len() {
+            let e = *self.edges.get(i)
+            if e.from == from && e.to == to {
+                lo = e.lo
+                hi = e.hi
+            }
+        }
+        let saved = self.cur
+        self.cur = from
+        self.begin(a, p, "N0004", lo, hi)
+        self.cur = saved
+        self.out.text(a, "`use ")
+        self.put_module_name(a, p, to)
+        self.out.text(a, "` makes an import cycle: ")
+        var on = false
+        for i in 0..stack.len() {
+            let m = getu(stack, i)
+            if m == to { on = true }
+            if on {
+                self.put_module(a, p, m)
+                self.out.text(a, " -> ")
+            }
+        }
+        self.put_module_name(a, p, to)
+        self.line(a)
+        self.out.text(a, "  help move what both modules need into a third module that both import")
+        self.line(a)
+    }
+}
+
+impl Resolver {
+    // ---- Pass 2: items
+
+    fn resolve_item(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        id: usize,
+        given: Ctx,
+        in_impl: bool
+    )
+        decreases id
+        decreases 20
+    {
+        var ctx = given
+        let n = at(s, id)
+        if n.tag == Tag.Fn {
+            self.fn_(a, p, s, id, ctx, in_impl)
+            return
+        }
+        if n.tag == Tag.Law {
+            self.params = Vec.new()
+            self.params_scope(a, p, s, id, false, &mut ctx)
+            for j in 0..n.kids_n {
+                let k = kid(s, &n, j)
+                if k < id && at(s, k).tag != Tag.Param { self.walk(a, p, s, k, ctx) }
+            }
+            self.pop()
+            self.params = Vec.new()
+            return
+        }
+        if n.tag == Tag.Const || n.tag == Tag.ConstAssert {
+            self.kids(a, p, s, id, &n, 0, ctx)
+            return
+        }
+        if n.tag == Tag.Struct || n.tag == Tag.Enum {
+            let g = kid_of(s, &n, Tag.Generics)
+            self.type_params(a, p, s, id, g, ctx)
+            self.bounds(a, p, s, id, g, ctx)
+            for j in 0..n.kids_n {
+                let k = kid(s, &n, j)
+                let f = at(s, k)
+                if k < id &&
+                    (
+                        f.tag == Tag.Field || f.tag == Tag.Variant
+                    ) { self.kids(a, p, s, k, &f, 0, ctx) }
+            }
+            let inv = kid_of(s, &n, Tag.Invariant)
+            if inv < id && n.tag == Tag.Struct { // the fields by name, and self
+                let sid = self.item_of(id)
+                ctx.self_def = self.define(a, K_SELF_PARAM, self.sym_self, 0, 0, false, sid)
+                self.push(a)
+                let d = self.def(sid)
+                let hi = if d.run_lo <= usize.MAX - d.run_n { min2(d.run_lo + d.run_n, self.members.len()) } else { self.members.len() }
+                var i = d.run_lo
+                while i < hi
+                    decreases hi - i
+                {
+                    let e = ent(&self.members, i)
+                    self.push_entry(a, 0, e.name, e.def)
+                    i = i + 1
+                }
+                let x = at(s, inv)
+                self.kids(a, p, s, inv, &x, 0, ctx)
+                self.pop()
+            }
+            self.pop()
+            return
+        }
+        if n.tag == Tag.Alias {
+            for j in 0..n.kids_n {
+                let k = kid(s, &n, j)
+                let x = at(s, k)
+                if k < id && x.tag == Tag.Where {
+                    ctx.self_def = self.define(
+                        a,
+                        K_SELF_PARAM,
+                        self.sym_self,
+                        0,
+                        0,
+                        false,
+                        self.item_of(id)
+                    )
+                    self.kids(a, p, s, k, &x, 0, ctx)
+                } else if k < id { self.walk(a, p, s, k, ctx) }
+            }
+            return
+        }
+        if n.tag == Tag.Impl {
+            let g = kid_of(s, &n, Tag.Generics)
+            var trait_ty = NONE
+            var ty = NONE
+            for j in 0..n.kids_n {
+                let k = kid(s, &n, j)
+                let x = at(s, k)
+                if x.tag == Tag.Type ||
+                    x.tag == Tag.ErrorType { if x.hidden && trait_ty == NONE && ty == NONE { trait_ty = k } else if ty == NONE { ty = k } }
+            }
+            if trait_ty != NONE {
+                let t = at(s, trait_ty)
+                if t.tag == Tag.Type { self.path(a, p, s, id, t.name, t.segs, ctx) }
+            }
+            self.type_params(a, p, s, id, g, ctx)
+            self.bounds(a, p, s, id, g, ctx)
+            if ty < id { self.walk(a, p, s, ty, ctx) }
+            self.self_type(a, NONE, id)
+            self.members_of(a, p, s, id, &n, ctx)
+            self.pop()
+            self.pop()
+            return
+        }
+        if n.tag == Tag.Trait {
+            self.self_type(a, self.item_of(id), id)
+            self.members_of(a, p, s, id, &n, ctx)
+            self.pop()
+            return
+        }
+        if n.tag == Tag.Test {
+            ctx.in_test = true
+            self.kids(a, p, s, id, &n, 0, ctx)
+        }
+    }
+
+    /// An impl's or trait's members, each with a context of its own.
+    fn members_of(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, n: &Node, ctx: Ctx)
+        decreases id
+        decreases 19
+    {
+        for j in 0..n.kids_n {
+            let k = kid(s, n, j)
+            let x = at(s, k)
+            let is_item = x.tag == Tag.Fn ||
+                x.tag == Tag.Law ||
+                x.tag == Tag.Const ||
+                x.tag == Tag.ConstAssert ||
+                x.tag == Tag.Struct ||
+                x.tag == Tag.Enum ||
+                x.tag == Tag.Alias ||
+                x.tag == Tag.Impl ||
+                x.tag == Tag.Trait ||
+                x.tag == Tag.Test
+            if k < id && is_item && !x.hidden {
+                var m = fresh()
+                m.quiet = ctx.quiet
+                self.resolve_item(a, p, s, k, m, true)
+            }
+        }
+    }
+
+    /// `Self` in a trait or impl: a scope of its own, popped by the caller.
+    fn self_type(&mut self, a: &mut SysAlloc, parent: usize, item: usize) {
+        self.push(a)
+        let id = self.define(a, K_SELF_TYPE, self.sym_cap_self, 0, 0, false, parent)
+        var d = self.def(id)
+        d.decl = item // resolve.h's self_types: the trait or impl (not decl_of)
+        self.set_def(id, d)
+        self.push_entry(a, 0, self.sym_cap_self, id)
+    }
+
+    /// type_params(): a generic's const parameters' types, then its parameters in a scope of their
+    /// own, popped by the caller.
+    fn type_params(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, g: usize, ctx: Ctx)
+        decreases id
+        decreases 18
+    {
+        let gn = at(s, g)
+        let has = g < id && gn.tag == Tag.Generics
+        if has {
+            for j in 0..gn.kids_n {
+                let k = kid(s, &gn, j)
+                let c = at(s, k)
+                if k < g && c.tag == Tag.ConstParam { self.kids(a, p, s, k, &c, 0, ctx) } // outside the scope
+            }
+        }
+        self.push(a)
+        if !has { return }
+        var seen: Vec<Entry> = Vec.new()
+        for j in 0..gn.kids_n {
+            let k = kid(s, &gn, j)
+            let c = at(s, k)
+            if c.tag == Tag.TypeParam || c.tag == Tag.ConstParam {
+                let d = self.define_at(
+                    a,
+                    s,
+                    if c.tag == Tag.ConstParam { K_CONST_PARAM } else { K_TYPE_PARAM },
+                    c.name,
+                    NONE
+                )
+                self.declared_by(d, k)
+                let name = self.def(d).name
+                var first = NONE
+                for i in 0..seen.len() {
+                    let e = *seen.get(i)
+                    if e.name == name && first == NONE { first = e.def }
+                }
+                if first == NONE { let _ = seen.push(a, Entry { name: name, def: d }) } else { self.defined_twice(a, p, d, first, ctx) }
+                self.push_entry(a, 0, name, d)
+            }
+        }
+    }
+
+    /// bounds(): a generic's bounds name traits.
+    fn bounds(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, g: usize, ctx: Ctx) {
+        let gn = at(s, g)
+        if g >= id || gn.tag != Tag.Generics { return }
+        for j in 0..gn.kids_n {
+            let k = kid(s, &gn, j)
+            let b = at(s, k)
+            if b.tag == Tag.Bound { self.path(a, p, s, k, b.name, 1, ctx) }
+        }
+    }
+
+    /// params(): the parameter scope of a function or law; ctx.self_def gets the self parameter.
+    fn params_scope(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        id: usize,
+        in_impl: bool,
+        ctx: &mut Ctx
+    )
+        decreases id
+        decreases 18
+    {
+        let n = at(s, id)
+        let c = *ctx
+        for j in 0..n.kids_n {
+            let k = kid(s, &n, j)
+            let x = at(s, k)
+            if k < id && x.tag == Tag.Param {
+                if x.name == NO_TOKEN {
+                    if !in_impl { self.report(a, p, "N0007", x.lo, x.hi, "`self` parameter outside an impl", c) }
+                    ctx.self_def = self.define(
+                        a,
+                        K_SELF_PARAM,
+                        self.sym_self,
+                        x.lo,
+                        x.hi,
+                        true,
+                        NONE
+                    )
+                    self.declared_by(ctx.self_def, k)
+                } else {
+                    self.kids(a, p, s, k, &x, 0, c)
+                    let d = self.define_at(a, s, K_PARAM, x.name, NONE)
+                    self.declared_by(d, k)
+                    self.bind(a, p, 1, 0, self.def(d).name, d, c)
+                }
+            }
+        }
+        self.push(a)
+        for i in 0..self.params.len() {
+            let e = ent(&self.params, i)
+            self.push_entry(a, 0, e.name, e.def)
+        }
+    }
+
+    fn fn_(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, given: Ctx, in_impl: bool)
+        decreases id
+        decreases 19
+    {
+        var ctx = given
+        let n = at(s, id)
+        let g = kid_of(s, &n, Tag.Generics)
+        self.type_params(a, p, s, id, g, ctx)
+        self.bounds(a, p, s, id, g, ctx)
+        self.params = Vec.new()
+        self.params_scope(a, p, s, id, in_impl, &mut ctx)
+        for j in 0..n.kids_n {
+            let k = kid(s, &n, j)
+            let x = at(s, k)
+            if k < id && x.tag != Tag.Generics && x.tag != Tag.Param { self.walk(a, p, s, k, ctx) }
+        }
+        self.pop()
+        self.pop() // the type parameters
+        self.params = Vec.new()
+    }
+
+    /// Children from the j'th on, walked in order.
+    fn kids(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        id: usize,
+        n: &Node,
+        from: usize,
+        ctx: Ctx
+    )
+        decreases id
+        decreases 3
+    {
+        var j = from
+        while j < n.kids_n
+            decreases n.kids_n - j
+        {
+            let k = kid(s, n, j)
+            if k < id { self.walk(a, p, s, k, ctx) }
+            j = j + 1
+        }
+    }
+
+    // ---- Expressions, statements, types
+
+    /// Node id: a type, statement or expression.
+    fn walk(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, given: Ctx)
+        decreases id
+        decreases 10
+    {
+        var ctx = given
+        let n = at(s, id)
+        let t = n.tag
+        if t == Tag.Name { self.path(a, p, s, id, n.tok, 1, ctx) } else if t == Tag.ResultExpr { if !ctx.result_ok { self.report(a, p, "N0006", n.lo, n.hi, "`result` outside `ensures`", ctx) } } else if t == Tag.SelfValue { if ctx.self_def != NONE { self.use_(a, id, ctx.self_def, n.lo, n.hi) } else { self.report(a, p, "N0007", n.lo, n.hi, "`self` outside a method", ctx) } } else if t == Tag.Block {
+            self.push(a)
+            self.kids(a, p, s, id, &n, 0, ctx)
+            self.pop()
+        } else if t == Tag.Old {
+            if !ctx.old_ok { self.report(a, p, "N0005", n.lo, n.hi, "`old` outside a postcondition or loop invariant", ctx) }
+            self.kids(a, p, s, id, &n, 0, ctx)
+        } else if t == Tag.Quant { self.quant(a, p, s, id, ctx) } else if t == Tag.StructLit {
+            self.path(a, p, s, id, n.name, n.segs, ctx)
+            self.kids(a, p, s, id, &n, 1, ctx) // not the path, a hidden child
+        } else if t == Tag.Match { self.match_(a, p, s, id, ctx) } else if t == Tag.FieldExpr { self.field(a, p, s, id, ctx) } else if t == Tag.Type {
+            if n.segs > 0 { self.path(a, p, s, id, n.name, n.segs, ctx) }
+            self.kids(a, p, s, id, &n, 0, ctx)
+        } else if t == Tag.Let || t == Tag.Var {
+            self.kids(a, p, s, id, &n, 0, ctx) // the type and value, before the name exists
+            let _ = self.local(a, p, s, n.name, id, ctx, n.is_ghost, t == Tag.Var)
+        } else if t == Tag.For {
+            let range = kid(s, &n, 0)
+            if range < id { self.walk(a, p, s, range, ctx) } // the range cannot see the variable
+            self.push(a)
+            let _ = self.local(a, p, s, n.name, id, ctx, false, false)
+            self.kids(a, p, s, id, &n, 1, ctx)
+            self.pop()
+        } else if t == Tag.LoopInvariant || t == Tag.LoopDecreases {
+            ctx.old_ok = t == Tag.LoopInvariant
+            self.kids(a, p, s, id, &n, 0, ctx)
+        } else if t == Tag.Requires || t == Tag.Ensures || t == Tag.Decreases {
+            ctx.result_ok = t == Tag.Ensures
+            ctx.old_ok = t == Tag.Ensures
+            self.kids(a, p, s, id, &n, 0, ctx)
+        } else if t == Tag.Reveal { self.path(a, p, s, id, n.name, n.segs, ctx) } else if !is_error(
+            t
+        ) &&
+            t != Tag.Int &&
+            t != Tag.Str &&
+            t != Tag.Byte &&
+            t != Tag.Bool { self.kids(a, p, s, id, &n, 0, ctx) }
+    }
+
+    /// field(): `State.Open` names a variant, `geom.area` an item of an imported module; `p.x`
+    /// resolves only its base here.
+    fn field(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, ctx: Ctx)
+        decreases id
+        decreases 5
+    {
+        let n = at(s, id)
+        let base = kid(s, &n, 0)
+        if base >= id { return }
+        self.walk(a, p, s, base, ctx)
+        let b = at(s, base)
+        if b.tag != Tag.Name && b.tag != Tag.FieldExpr { return }
+        let slot = self.node_slot(base)
+        let bu = if slot < self.use_of.len() { *self.use_of.get(slot) } else { NONE }
+        if bu >= self.defs.len() { return }
+        let d = self.def(bu)
+        if d.module_of != NONE {
+            let item = self.member(a, p, s, d.module_of, n.name, ctx)
+            if item != NOT_FOUND { self.use_at(a, s, id, item, n.name) }
+            return
+        }
+        if d.kind == K_ENUM {
+            let v = self.variant(a, p, s, bu, n.name, ctx)
+            if v != NOT_FOUND { self.use_at(a, s, id, v, n.name) }
+        }
+    }
+
+    fn quant(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, ctx: Ctx)
+        decreases id
+        decreases 5
+    {
+        let n = at(s, id)
+        var from: usize = 0
+        if n.name != NO_TOKEN {
+            let range = kid(s, &n, 0)
+            if range < id { self.walk(a, p, s, range, ctx) } // the range cannot see the variable
+            from = 1
+        }
+        self.push(a)
+        if n.name != NO_TOKEN { let _ = self.local(a, p, s, n.name, id, ctx, false, false) }
+        var j = from
+        while j < n.kids_n
+            decreases n.kids_n - j
+        {
+            let k = kid(s, &n, j)
+            let x = at(s, k)
+            if k < id && x.tag == Tag.Param {
+                self.kids(a, p, s, k, &x, 0, ctx)
+                let _ = self.local(a, p, s, x.name, k, ctx, false, false)
+            } else if k < id { self.walk(a, p, s, k, ctx) }
+            j = j + 1
+        }
+        self.pop()
+    }
+
+    fn match_(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, ctx: Ctx)
+        decreases id
+        decreases 5
+    {
+        let n = at(s, id)
+        let subject = kid(s, &n, 0)
+        if subject < id { self.walk(a, p, s, subject, ctx) }
+        for j in 1..n.kids_n {
+            let k = kid(s, &n, j)
+            let arm = at(s, k)
+            if k < id && arm.tag == Tag.Arm {
+                self.push(a)
+                self.pattern_names = Vec.new()
+                self.in_pattern = true
+                let pat = kid(s, &arm, 0)
+                if pat < k { self.pattern(a, p, s, pat, ctx) }
+                self.in_pattern = false
+                self.kids(a, p, s, k, &arm, 1, ctx)
+                self.pop()
+            }
+        }
+    }
+
+    /// pattern(): a bare name refers to a variant or const if it names one, else binds.
+    fn pattern(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, ctx: Ctx)
+        decreases id
+        decreases 4
+    {
+        let n = at(s, id)
+        if n.tag != Tag.Pattern || n.op == 0 { return }
+        if n.op == 1 && n.segs == 1 {
+            let name = self.sym(a, s, n.name)
+            let found = self.lookup(name, ctx)
+            if found == TWICE {
+                self.use_at(a, s, id, TWICE, n.name)
+                return
+            }
+            if found != NOT_FOUND {
+                let k = self.def(found).kind
+                if k == K_VARIANT || k == K_CONST {
+                    self.use_at(a, s, id, found, n.name)
+                    return
+                }
+            } else if self.is_variant_name(name) {
+                self.use_at(a, s, id, DEFERRED, n.name)
+                return
+            }
+            let _ = self.local(a, p, s, n.name, id, ctx, false, false)
+            return
+        }
+        self.path(a, p, s, id, n.name, n.segs, ctx)
+        for j in 0..n.kids_n {
+            let k = kid(s, &n, j)
+            let x = at(s, k)
+            if k < id &&
+                n.op == 2 { self.pattern(a, p, s, k, ctx) } else if k < id &&
+                x.tag == Tag.PatternField {
+                let sub = kid(s, &x, 0)
+                if x.kids_n > 0 && sub < k { self.pattern(a, p, s, sub, ctx) } else {
+                    let _ = self.local(a, p, s, x.name, k, ctx, false, false) // `Point { x }` binds x
+                }
+            }
+        }
+    }
+}
+
+impl Resolver {
+    // ---- The whole program
+
+    /// resolve(): every module in name order, the four phases.
+    pub fn run(&mut self, a: &mut SysAlloc, p: &Prog) {
+        self.builtins(a)
+        self.n_units = p.order.len()
+        var total: usize = 0
+        for m in 0..self.n_units {
+            let _ = self.decl_lo.push(a, 0)
+            let _ = self.decl_hi.push(a, 0)
+            let _ = self.imp_lo.push(a, 0)
+            let _ = self.imp_hi.push(a, 0)
+            let _ = self.lost.push(a, false)
+            let _ = self.base.push(a, total)
+            let u = getu(&p.order, m)
+            if u < p.units.len() { total = add(total, p.units.get(u).tree.nodes.len()) }
+        }
+        for _i in 0..total {
+            let _ = self.attr_errors.push(a, false)
+            let _ = self.item_def.push(a, NONE)
+            let _ = self.use_of.push(a, NONE)
+            let _ = self.use_lo.push(a, 0)
+            let _ = self.use_hi.push(a, 0)
+        }
+        if self.decl_lo.len() < self.n_units ||
+            self.item_def.len() < total ||
+            self.use_of.len() < total {
+            self.failed = true
+            return
+        }
+        for phase in 0..3usize {
+            for m in 0..self.n_units {
+                let u = getu(&p.order, m)
+                if u < p.units.len() {
+                    self.cur = m
+                    self.unit(a, p, p.units.get(u), phase)
+                }
+            }
+            if phase == 1 {
+                self.cur = 0
+                self.cycles(a, p)
+            }
+        }
+        self.cur = 0
+    }
+
+    /// One phase for the current module: 0 declare, 1 import, 2 resolve.
+    fn unit(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, phase: usize) {
+        let m = self.cur
+        let root = at(s, s.root)
+        if phase == 0 {
+            self.mark_attrs(s, s.root)
+            setu(&mut self.decl_lo, m, self.declared.len())
+            setu(&mut self.decl_hi, m, self.declared.len())
+            for j in 0..root.kids_n { if at(s, kid(s, &root, j)).tag == Tag.ErrorItem && m < self.lost.len() { self.lost.set(m, true) } }
+        } else if phase == 1 {
+            setu(&mut self.imp_lo, m, self.imported.len())
+            setu(&mut self.imp_hi, m, self.imported.len())
+        }
+        for j in 0..root.kids_n {
+            let k = kid(s, &root, j)
+            if k < s.root {
+                let x = at(s, k)
+                if phase == 0 {
+                    self.declare_item(a, p, s, k, true)
+                    setu(&mut self.decl_hi, m, self.declared.len())
+                } else if phase == 1 &&
+                    x.tag == Tag.Use { self.import(a, p, s, k) } else if phase == 2 &&
+                    x.tag != Tag.Attr &&
+                    x.tag != Tag.Use &&
+                    x.tag != Tag.ErrorItem {
+                    var ctx = fresh()
+                    ctx.quiet = self.item_errors(s, k)
+                    self.resolve_item(a, p, s, k, ctx, false)
+                }
+            }
+        }
+    }
+
+    /// namedump's lines: modules, definitions, uses (sorted), diagnostics.
+    pub fn show(&mut self, a: &mut SysAlloc, p: &Prog, o: &mut Out, path: str) {
+        o.text(a, "file ")
+        o.text(a, path)
+        o.byte(a, 10)
+        for m in 0..p.order.len() {
+            let u = *p.order.get(m)
+            if u < p.units.len() {
+                let x = p.units.get(u)
+                o.text(a, "module ")
+                if x.name.len() == 0 { o.text(a, "(root)") } else { o.slice(a, x.name.as_slice()) }
+                o.byte(a, 32)
+                o.slice(a, x.path.as_slice())
+                o.byte(a, 10)
+            }
+        }
+        // Definitions and uses go through self.out's helpers: write them there, then move them.
+        let diags = self.out.bytes.len()
+        for i in 0..self.defs.len() {
+            let d = self.def(i)
+            self.out.text(a, "def ")
+            self.out.number(a, i as u64)
+            self.out.byte(a, 32)
+            if d.spanned &&
+                d.hi > d.lo { self.put_span(a, p, d.module, d.lo, d.hi) } else { self.out.text(a, "- - -") }
+            self.out.byte(a, 32)
+            self.out.text(a, kind_name(d.kind))
+            self.out.byte(a, 32)
+            if d.kind == K_TEST { self.put_source(a, p, d.module, d.lo, d.hi) } else {
+                let t = self.text(d.name)
+                self.out.text(a, t)
+            }
+            if d.is_pub { self.out.text(a, " pub") }
+            if d.is_ghost { self.out.text(a, " ghost") }
+            if d.is_mut { self.out.text(a, " mut") }
+            if d.parent != NONE {
+                self.out.text(a, " in ")
+                self.out.number(a, d.parent as u64)
+            }
+            self.out.byte(a, 10)
+        }
+        sort_uses(a, &mut self.uses)
+        for i in 0..self.uses.len() {
+            let r = use_at(&self.uses, i)
+            self.out.text(a, "use ")
+            self.put_span(a, p, r.module, r.lo, r.hi)
+            self.out.text(a, " -> ")
+            if r.to == DEFERRED { self.out.text(a, "deferred") } else if r.to == TWICE { self.out.text(a, "twice") } else { self.out.number(a, r.to as u64) }
+            self.out.byte(a, 10)
+        }
+        let all = self.out.bytes.as_slice()
+        if diags <= all.len {
+            o.slice(a, &all[diags..all.len])
+            o.slice(a, &all[0..diags])
+        }
+        if self.out.failed { o.failed = true }
+    }
+}
+
+/// The digit of n's decimal text at position i of its `len` digits.
+fn digit(n: u64, len: u64, i: u64) -> u64 {
+    var x = n
+    let drop = if i < 64 && len > i + 1 { len - i - 1 } else { 0 }
+    for _k in 0..drop { x = x / 10 }
+    x % 10
+}
+
+fn digits(n: u64) -> u64 {
+    var x = n
+    var c: u64 = 1
+    while x >= 10
+        decreases x
+    {
+        x = x / 10
+        if c < 64 { c = c + 1 }
+    }
+    c
+}
+
+/// How namedump's sort orders two targets: as text, so `10` before `9`, digits before
+/// `deferred` before `twice`.
+fn target_cmp(x: usize, y: usize) -> i32 {
+    let rx: u8 = if x == DEFERRED { 1 } else if x == TWICE { 2 } else { 0 }
+    let ry: u8 = if y == DEFERRED { 1 } else if y == TWICE { 2 } else { 0 }
+    if rx != ry { return if rx < ry { -1 } else { 1 } }
+    if rx != 0 { return 0 }
+    let lx = digits(x as u64)
+    let ly = digits(y as u64)
+    let n = if lx < ly { lx } else { ly }
+    var i: u64 = 0
+    while i < n
+        decreases n - i
+    {
+        let dx = digit(x as u64, lx, i)
+        let dy = digit(y as u64, ly, i)
+        if dx != dy { return if dx < dy { -1 } else { 1 } }
+        i = i + 1
+    }
+    if lx < ly { -1 } else if lx > ly { 1 } else { 0 }
+}
+
+fn use_le(x: UseRec, y: UseRec) -> bool {
+    if x.module != y.module { return x.module < y.module }
+    if x.lo != y.lo { return x.lo < y.lo }
+    if x.hi != y.hi { return x.hi < y.hi }
+    target_cmp(x.to, y.to) <= 0
+}
+
+fn use_at(v: &Vec<UseRec>, i: usize) -> UseRec =
+    if i < v.len() { *v.get(i) } else { UseRec { module: NONE, lo: 0, hi: 0, to: NONE } }
+
+fn set_use(v: &mut Vec<UseRec>, i: usize, x: UseRec) {
+    if i < v.len() { v.set(i, x) }
+}
+
+/// A stable merge sort of the uses, bottom up.
+fn sort_uses(a: &mut SysAlloc, v: &mut Vec<UseRec>) {
+    let n = v.len()
+    var buf: Vec<UseRec> = Vec.new()
+    for i in 0..n { let _ = buf.push(a, use_at(v, i)) }
+    var width: usize = 1
+    for _pass in 0..64 {
+        if width >= n { return }
+        var lo: usize = 0
+        while lo < n
+            decreases n - lo
+        {
+            let mid = min2(add(lo, width), n)
+            let hi = min2(add(mid, width), n)
+            var i = lo
+            var j = mid
+            var k = lo
+            while k < hi
+                decreases hi - k
+            {
+                if i < mid && (j >= hi || use_le(use_at(v, i), use_at(v, j))) {
+                    set_use(&mut buf, k, use_at(v, i))
+                    i = i + 1
+                } else {
+                    set_use(&mut buf, k, use_at(v, j))
+                    j = inc(j)
+                }
+                k = k + 1
+            }
+            if hi <= lo { return }
+            lo = hi
+        }
+        for i in 0..n { set_use(v, i, use_at(&buf, i)) }
+        width = add(width, width)
+    }
+}
+
+// ---- Loading a program, as pipeline.cpp builds one
+
+fn push_text(a: &mut SysAlloc, v: &mut Vec<u8>, t: str) {
+    let b = str.bytes(t)
+    for i in 0..b.len { let _ = v.push(a, b[i]) }
+}
+
+/// The module `name` (`std.a.b`) from DIR/a/b.kl, if that file exists and it is not loaded.
+fn add_std(a: &mut SysAlloc, prog: &mut Prog, dir: str, name: &[u8]) -> bool {
+    for i in 0..prog.units.len() { if compare(prog.units.get(i).name.as_slice(), name) == 0 { return true } }
+    if name.len < 5 { return true }
+    var rel: Vec<u8> = Vec.new()
+    for i in 4..name.len { let _ = rel.push(a, if name[i] == 46 { 47 } else { name[i] }) }
+    push_text(a, &mut rel, ".kl")
+    var full: Vec<u8> = Vec.new()
+    push_text(a, &mut full, dir)
+    let _ = full.push(a, 47)
+    let rs = rel.as_slice()
+    for i in 0..rs.len { let _ = full.push(a, rs[i]) }
+    let path = match str.from_utf8(full.as_slice()) {
+        Ok(t) => t
+        Err(_) => { return true }
+    }
+    let read: Result<Vec<u8>, FsError> = read_file(a, path)
+    match read {
+        Ok(bytes) => {
+            var shown: Vec<u8> = Vec.new()
+            push_text(a, &mut shown, "std/")
+            for i in 0..rs.len { let _ = shown.push(a, rs[i]) }
+            var nm: Vec<u8> = Vec.new()
+            for i in 0..name.len { let _ = nm.push(a, name[i]) }
+            load(a, prog, nm, shown, bytes)
+        }
+        Err(_) => true
+    }
+}
+
+/// Lexes and parses one module into the program. False if memory ran out.
+fn load(a: &mut SysAlloc, prog: &mut Prog, name: Vec<u8>, path: Vec<u8>, bytes: Vec<u8>) -> bool {
+    if bytes.len() >= 4294967295 { return true }
+    var d = Diags.new()
+    var lx = Lexer.new()
+    lx.run(a, &mut d, bytes.as_slice())
+    var breaks: Vec<bool> = Vec.new()
+    let ok = statement_breaks(a, &lx.tokens, &mut breaks)
+    var p = Parser.new(lx.tokens, breaks)
+    let root = p.module(a, &mut d, bytes.as_slice())
+    let failed = p.tree.failed
+    let s = Syntax { name: name, path: path, src: bytes, toks: p.toks, tree: p.tree, root: root }
+    let r = prog.units.push(a, s)
+    if prog.syntax_errors <= u64.MAX - d.errors { prog.syntax_errors = prog.syntax_errors + d.errors }
+    ok && !failed && r.is_ok()
+}
+
+/// pipeline.cpp's std_imports: each `use std.x...` of unit u with a source joins the program.
+fn std_imports(a: &mut SysAlloc, prog: &mut Prog, dir: str, u: usize) -> bool {
+    if u >= prog.units.len() { return true }
+    var wanted: Vec<Vec<u8>> = Vec.new()
+    {
+        let s = prog.units.get(u)
+        let root = at(s, s.root)
+        for j in 0..root.kids_n {
+            let x = at(s, kid(s, &root, j))
+            if x.tag == Tag.Use && x.segs >= 2 && tok_is(s, x.name, "std") {
+                var buf: Vec<u8> = Vec.new()
+                let src = s.src.as_slice()
+                for i in 0..x.segs {
+                    if i > 0 { let _ = buf.push(a, 46) }
+                    if x.name <= usize.MAX / 4 && i <= usize.MAX / 4 {
+                        let k = tok(s, x.name + 2 * i)
+                        if k.kind == Kind.KwSpec { push_text(a, &mut buf, "spec") } else if k.hi <= src.len { for b in k.lo..k.hi { let _ = buf.push(a, src[b]) } }
+                    }
+                }
+                let _ = wanted.push(a, buf)
+            }
+        }
+    }
+    for i in 0..wanted.len() { if !add_std(a, prog, dir, wanted.get(i).as_slice()) { return false } }
+    true
+}
+
+/// `keelc resolve`: the program rooted at `path`, resolved and printed as namedump prints it, or
+/// with `quiet` only counted. False if memory ran out.
+/// The program rooted at `path` as `keel check` loads it: the root, the prelude, and each std
+/// module used, from `dir`; its module numbers in name order. False if memory ran out.
+pub fn load_program(
+    a: &mut SysAlloc,
+    prog: &mut Prog,
+    path: str,
+    bytes: Vec<u8>,
+    dir: str
+) -> bool {
+    var root_path: Vec<u8> = Vec.new()
+    push_text(a, &mut root_path, path)
+    if !load(a, prog, Vec.new(), root_path, bytes) { return false }
+    if !add_std(a, prog, dir, str.bytes("std.core")) { return false }
+    if !add_std(a, prog, dir, str.bytes("std.option")) { return false }
+    if !add_std(a, prog, dir, str.bytes("std.result")) { return false }
+    var u: usize = 0
+    let limit: usize = 100000 // modules: one std module per file at most
+    while u < prog.units.len() && u < limit
+        decreases limit - u
+    {
+        if !std_imports(a, prog, dir, u) { return false }
+        u = u + 1
+    }
+    // Module numbers: the units in name order, the root (named "") first; a stable insertion sort.
+    for i in 0..prog.units.len() {
+        let _ = prog.order.push(a, i)
+        var k = prog.order.len()
+        while k > 1
+            decreases k
+        {
+            let x = getu(&prog.order, k - 1)
+            let y = getu(&prog.order, k - 2)
+            if x >= prog.units.len() || y >= prog.units.len() { break }
+            if compare(
+                prog.units.get(x).name.as_slice(),
+                prog.units.get(y).name.as_slice()
+            ) >= 0 { break }
+            setu(&mut prog.order, k - 1, y)
+            setu(&mut prog.order, k - 2, x)
+            k = k - 1
+        }
+    }
+    true
+}
+
+/// The resolver of a loaded program, run; None if memory ran out.
+pub fn resolved(a: &mut SysAlloc, prog: &Prog) -> Option<Resolver> {
+    let made = Interner.new(a)
+    let names = match made {
+        Ok(t) => t
+        Err(_) => { return None }
+    }
+    var r = Resolver.new(names)
+    r.run(a, prog)
+    Some(r)
+}
+
+pub fn resolve_file(
+    a: &mut SysAlloc,
+    o: &mut Out,
+    path: str,
+    bytes: Vec<u8>,
+    dir: str,
+    quiet: bool,
+    count: &mut u64
+) -> bool {
+    var prog = Prog { units: Vec.new(), order: Vec.new(), syntax_errors: 0 }
+    if !load_program(a, &mut prog, path, bytes, dir) { return false }
+    let made = Interner.new(a)
+    let names = match made {
+        Ok(t) => t
+        Err(_) => { return false }
+    }
+    var r = Resolver.new(names)
+    r.run(a, &prog)
+    if quiet {
+        let n = r.uses.len() as u64
+        if *count <= u64.MAX - n { *count = *count + n }
+        return !r.failed
+    }
+    r.show(a, &prog, o, path)
+    !r.failed && !r.out.failed
+}

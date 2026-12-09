@@ -1,0 +1,2 @@
+pub fn ok_or<E>(self, e: E) -> Result<T, E>
+    ensures match self { Some(v) => result == Ok(v), None => result == Err(e) }

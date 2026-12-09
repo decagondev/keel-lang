@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-modules(7) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a class="current" href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-MODULES(7)</span><span>Keel Manual</span><span>KEEL-MODULES(7)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-modules7">keel-modules(7)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-modules: organizing code</p>
+<p><strong>Available:</strong> single module W1 (names in a module: KEEL-020), multi-module W3</p>
+<h2 id="description">DESCRIPTION</h2>
+<ul>
+<li><strong>One file is one module.</strong> <code>src/net/ipv4.kl</code> is module <code>net.ipv4</code>. Every <code>.kl</code> file under <code>src/</code> is a module of the package, found by its path. A module name is its path's segments, each a name (keel-lexical(7)).</li>
+<li>A <strong>package</strong> is a directory with a <code>keel.toml</code>. Its sources live in <code>src/</code>. Its <strong>root</strong> is <code>src/main.kl</code> (a program) or <code>src/lib.kl</code> (a library). The root uses the other modules, and no module uses the root.</li>
+<li>Items are private to their module unless marked <code>pub</code>. A struct's fields and an <code>impl</code>'s methods are private too unless marked <code>pub</code>.</li>
+<li>A single file given on the command line (<code>keel prove a.kl</code>) is a package of one module.</li>
+</ul>
+<h2 id="use">USE</h2>
+<pre><code class="language-keel">use std.io                    // refer to items as io.println
+use std.mem.{swap, replace}   // bring names in directly
+</code></pre>
+<ul>
+<li><code>use a.b</code> imports module <code>a.b</code> under its last name: its items are <code>b.x</code>, <code>b.T</code>, <code>b.T.Variant</code>. The module must exist (<code>N0001</code>, with the closest module name suggested).</li>
+<li><code>use a.b.{x, y}</code> imports items <code>x</code> and <code>y</code> of module <code>a.b</code> as names of this module. An imported name is in the module's one namespace, so importing a name the module defines, or importing one name twice, is <code>N0002</code>.</li>
+<li>An item another module names, by <code>b.x</code> or in <code>{x}</code>, must be <code>pub</code>: otherwise <code>N0003</code>, at the name. So must a field read or written, or given in a struct literal or pattern, and a method called, from another module.</li>
+<li><strong>Import cycles</strong> are an error, <code>N0004</code>, reported once at the <code>use</code> that closes the cycle, with the cycle in the message (<code>a -&gt; b -&gt; a</code>). Move what both modules need into a third.</li>
+<li>There are no glob imports, so the origin of every name is visible at the top of the file. Items within a module may appear in any order.</li>
+<li>Which module a file is, and what it imports, does not depend on the order the files are found in.</li>
+</ul>
+<h2 id="proofs-across-modules">PROOFS ACROSS MODULES</h2>
+<p>A module sees another's items through their contracts, as a caller always does (keel-contracts(7)). Two things are visible only where they are defined:</p>
+<ul>
+<li><strong>A <code>spec fn</code>'s body</strong> is opaque in other modules: a call there is a value of the function and nothing more, unless the proof says <code>reveal f</code> (keel-spec(7)). A pure <code>fn</code>'s body is never visible outside its module.</li>
+<li><strong>A <code>pub</code> law</strong> is proven where it is written. Every module that <code>use</code>s its module, directly, then knows it as a fact: for every value of its parameters, its rule holds. A law without <code>pub</code> is a fact nowhere: it documents and checks its own module.</li>
+</ul>
+<p><strong>The prelude's module.</strong> std.core is every module's through the prelude, so its laws are facts in every proof, as if each module used it. Its <code>=</code>-bodied functions, such as the integers' <code>eq</code> and <code>cmp</code>, are visible in every proof too, as if revealed (std.core(3)): <code>x.cmp(&amp;y) == Less</code> means <code>x &lt; y</code> wherever it is written.</p>
+<h2 id="names-in-a-module">NAMES IN A MODULE</h2>
+<p>A name is looked up in this order, and the first match wins:</p>
+<ol>
+<li>the blocks around it, innermost first (<code>let</code>, <code>var</code>, <code>ghost let</code>, <code>for</code> variables, quantifier variables and match pattern bindings);</li>
+<li>the function's parameters, or a law's;</li>
+<li>the module's items and <code>use</code> imports;</li>
+<li>the prelude and the built-in names (below).</li>
+</ol>
+<p>Items, imports, types and values share <strong>one namespace</strong>: two of them with the same name in one module is <code>N0002</code>, and so are two parameters, fields, variants or pattern bindings with the same name. Until it is fixed, a name defined twice refers to neither definition, and its uses get no further errors, so the result does not depend on which one comes first. Items may appear in any order, so a function can call one defined below it. A local is visible from the statement after its <code>let</code>, not in its own initializer. A local may shadow another local or an item; shadowing a parameter is allowed but warned about (<code>W0003</code>), because <code>old(x)</code> would no longer mean the parameter.</p>
+<p>Some names are only valid in certain places:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Valid in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>result</code></td>
+<td><code>ensures</code> (<code>N0006</code> elsewhere)</td>
+</tr>
+<tr>
+<td><code>old(e)</code></td>
+<td><code>ensures</code> and loop <code>invariant</code> (<code>N0005</code> elsewhere)</td>
+</tr>
+<tr>
+<td><code>self</code></td>
+<td>a method that takes <code>self</code>, <code>&amp;self</code> or <code>&amp;mut self</code>; a struct's <code>invariant</code>; a type alias's <code>where</code> (<code>N0007</code> elsewhere)</td>
+</tr>
+<tr>
+<td>a struct's fields, by bare name</td>
+<td>that struct's <code>invariant</code></td>
+</tr>
+<tr>
+<td><code>expect</code></td>
+<td><code>test</code> blocks</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Enum variants</strong> are written <code>Shape.Circle</code>, or just <code>Circle</code> where the expected type is that enum (keel-types(7)). The bare form is decided by the type checker, so a bare name that is not in scope but is the name of a variant of some enum in scope is not an error here. <code>Some</code>, <code>None</code>, <code>Ok</code> and <code>Err</code> are in the prelude themselves, so they always work bare. In a pattern, a bare name that refers to a variant or a <code>const</code> matches that value; any other bare name binds a new variable.</p>
+<p>When a name is unknown (<code>N0001</code>), the message suggests the visible name closest to it: one typo away for names of up to four characters, two for longer ones, where a swap of two neighbouring letters counts as one. It suggests nothing when two names are equally close. After a syntax error that loses a whole item, unknown-name errors wait until it is fixed, since the lost item might have defined them.</p>
+<h2 id="prelude">PRELUDE</h2>
+<p>Every module implicitly imports <code>std.core</code>, <code>std.option</code> and <code>std.result</code>:</p>
+<ul>
+<li>from <code>std.core</code>: <code>Ordering</code>, the traits <code>Eq</code>, <code>Ord</code>, <code>Copy</code>, <code>Int</code>, <code>Drop</code>, <code>Hash</code> and <code>Default</code>, and <code>min</code>, <code>max</code>;</li>
+<li>from <code>std.option</code>: <code>Option</code>, <code>Some</code>, <code>None</code>;</li>
+<li>from <code>std.result</code>: <code>Result</code>, <code>Ok</code>, <code>Err</code>.</li>
+</ul>
+<p><strong>Built-in names</strong> need no import at all: the types <code>i8 i16 i32 i64 isize u8 u16 u32 u64 usize bool str</code>, the spec-only types <code>int nat seq set map</code> (keel-types(7)), the functions <code>panic</code> and <code>unreachable</code> (keel-functions(7)), <code>size_of</code> and <code>align_of</code> (keel-layout(7)), and the trusted-only functions <code>slice_from_raw</code> and <code>slice_from_raw_mut</code> (keel-trusted(7)).</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p><code>N0001</code> unknown name, <code>N0002</code> duplicate definition, <code>N0003</code> private item, <code>N0004</code> import cycle, <code>N0005</code> <code>old</code> outside a postcondition, <code>N0006</code> <code>result</code> outside <code>ensures</code>, <code>N0007</code> <code>self</code> outside a method. <code>W0003</code> parameter shadowed.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel.toml.5.html">keel.toml(5)</a>, <a href="std.3.html">std(3)</a></p><p class="srcline">Source: <code>manual/keel-modules.7.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#use">USE</a></li><li class="l2"><a href="#proofs-across-modules">PROOFS ACROSS MODULES</a></li><li class="l2"><a href="#names-in-a-module">NAMES IN A MODULE</a></li><li class="l2"><a href="#prelude">PRELUDE</a></li><li class="l2"><a href="#diagnostics">DIAGNOSTICS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

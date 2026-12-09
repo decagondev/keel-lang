@@ -1,0 +1,18 @@
+# keelc: the Keel compiler written in Keel (W7, docs/architecture/13-bootstrap.md). So far its
+# front end through the type checker (KEEL-111 to KEEL-136), each stage diffed against the C++
+# one. keel.toml(5): unknown keys are errors.
+[package]
+name = "keelc"
+version = "0.1.0"
+keel = "0.0"
+
+[build]
+target = "native"
+
+# 10 s per obligation, as the proof corpus has: keelc's largest functions take most of the 2 s
+# default when the machine is busy, and a full ctest run proves it beside other proofs (BUG-0077).
+[proof]
+timeout_ms = 10000
+
+[deps]
+std = { builtin = true }

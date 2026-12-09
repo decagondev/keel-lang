@@ -1,0 +1,897 @@
+// std.str: UTF-8 text (std.str(3), KEEL-093). A str is a view of bytes that are valid UTF-8, and
+// the prover knows it of every str: the fact is this module's `utf8` of its bytes (vc.cpp). Two
+// functions are trusted, and the compiler writes their C: `bytes`, which views a str's bytes, and
+// `unchecked`, which views valid bytes as a str. Everything else is proven here.
+use std.alloc.{Alloc, AllocError}
+use std.vec.{Vec}
+
+// ---- UTF-8 (RFC 3629)
+
+/// A continuation byte, 10xxxxxx: never the first byte of a character.
+pub spec fn is_cont(b: u8) -> bool = b >= 0x80 && b < 0xC0
+
+/// The length of the character a first byte begins, or 0 for a byte that begins none.
+pub spec fn width(b: u8) -> int {
+    if b < 0x80 { 1 } else if b >= 0xC2 &&
+        b <= 0xDF { 2 } else if b >= 0xE0 &&
+        b <= 0xEF { 3 } else if b >= 0xF0 &&
+        b <= 0xF4 { 4 } else { 0 }
+}
+
+/// The second byte's range is narrower after E0 (no overlong forms), ED (no surrogates), F0 (no
+/// overlong forms) and F4 (nothing above 0x10FFFF).
+pub spec fn second_ok(b: u8, c: u8) -> bool {
+    match b {
+        0xE0 => c >= 0xA0
+        0xED => c < 0xA0
+        0xF0 => c >= 0x90
+        0xF4 => c < 0x90
+        _ => true
+    }
+}
+
+/// The character that begins at i is whole: a first byte, its continuation bytes, all in b.
+pub spec fn whole(b: seq<u8>, i: int) -> bool = 0 <= i &&
+    i < b.len &&
+    width(b[i]) > 0 &&
+    i + width(b[i]) <= b.len &&
+    (width(b[i]) < 2 || (is_cont(b[i + 1]) && second_ok(b[i], b[i + 1]))) &&
+    (width(b[i]) < 3 || is_cont(b[i + 2])) &&
+    (width(b[i]) < 4 || is_cont(b[i + 3]))
+
+/// Valid UTF-8 from i on: whole characters, one after another, to the end.
+pub spec fn valid_from(b: seq<u8>, i: int) -> bool
+    decreases b.len - i
+= if i >= b.len { i == b.len } else { whole(b, i) && valid_from(b, i + width(b[i])) }
+
+/// Valid UTF-8.
+pub spec fn utf8(b: seq<u8>) -> bool = valid_from(b, 0)
+
+/// Where a character begins, or the end.
+pub spec fn is_boundary(s: str, i: int) -> bool =
+    i == s.len || (0 <= i && i < s.len && !is_cont(s[i]))
+
+/// In valid UTF-8, every byte that is not a continuation byte begins a whole character, and the
+/// byte after that character is a boundary. By induction over the characters before it.
+pub lemma at_lead(b: seq<u8>, j: int, i: int)
+    requires valid_from(b, j) && 0 <= j && j <= i && i < b.len && !is_cont(b[i])
+    requires j == b.len || (j < b.len && !is_cont(b[j]))
+    ensures whole(b, i) && valid_from(b, i)
+    ensures i + width(b[i]) == b.len || !is_cont(b[i + width(b[i])])
+    decreases i - j
+{
+    reveal valid_from
+    if j < i { at_lead(b, j + width(b[j]), i) } else { assert valid_from(b, i + width(b[i])) }
+}
+
+// ---- The two trusted functions
+
+/// The bytes of `s`, as a slice. No copy.
+pub trusted fn bytes(s: str) -> &[u8]
+    ensures result.len == s.len && (forall i in 0..s.len: result[i] == s[i])
+
+/// Valid bytes, viewed as a str. No copy.
+trusted fn unchecked(b: &[u8]) -> str
+    requires utf8(seq.of(b))
+    ensures result.len == b.len && (forall i in 0..b.len: result[i] == b[i])
+
+// ---- Equality (KEEL-128)
+
+/// Text equality: the same bytes, as `eq` below. For comparing views; a `str` is never stored
+/// (keel-ownership(7) rule 4).
+impl Eq for str {
+    fn eq(&self, other: &Self) -> bool = eq(*self, *other)
+}
+
+// ---- Characters
+
+/// The code point of the character at boundary i, from its bytes.
+pub spec fn decode(s: str, i: int) -> int {
+    match width(s[i]) {
+        1 => s[i]
+        2 => (s[i] - 0xC0) * 64 + (s[i + 1] - 0x80)
+        3 => (s[i] - 0xE0) * 4096 + (s[i + 1] - 0x80) * 64 + (s[i + 2] - 0x80)
+        _ => (s[i] - 0xF0) * 262144 + (
+            s[i + 1] - 0x80
+        ) * 4096 + (s[i + 2] - 0x80) * 64 + (s[i + 3] - 0x80)
+    }
+}
+
+/// The length of the character at boundary i.
+pub fn char_len(s: str, i: usize) -> usize
+    requires is_boundary(s, i) && i < s.len
+    ensures result == width(s[i]) && 1 <= result && result <= 4
+    ensures i + result <= s.len && is_boundary(s, i + result)
+{
+    assert utf8(seq.of(s))
+    at_lead(seq.of(s), 0, i)
+    let b = s[i]
+    if b < 0x80 { return 1 }
+    if b < 0xE0 { return 2 }
+    if b < 0xF0 { return 3 }
+    4
+}
+
+/// The code point of the character at boundary i: a Unicode scalar value.
+pub fn char_at(s: str, i: usize) -> u32
+    requires is_boundary(s, i) && i < s.len
+    ensures result == decode(s, i) && result < 0x110000 && !(0xD800 <= result && result <= 0xDFFF)
+{
+    assert utf8(seq.of(s))
+    at_lead(seq.of(s), 0, i)
+    let b = s[i] as u32
+    if b < 0x80 { return b }
+    if b < 0xE0 { return (b - 0xC0) * 64 + (s[i + 1] as u32 - 0x80) }
+    if b < 0xF0 { return (b - 0xE0) * 4096 + (s[i + 1] as u32 - 0x80) * 64 + (s[i + 2] as u32 - 0x80) }
+    (b - 0xF0) * 262144 + (
+        s[i + 1] as u32 - 0x80
+    ) * 4096 + (s[i + 2] as u32 - 0x80) * 64 + (s[i + 3] as u32 - 0x80)
+}
+
+// ---- Comparing and searching
+
+pub fn eq(a: str, b: str) -> bool
+    ensures result == (a.len == b.len && (forall i in 0..a.len: a[i] == b[i]))
+{
+    if a.len != b.len { return false }
+    for i in 0..a.len
+        invariant forall j in 0..i: a[j] == b[j]
+    {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+pub fn starts_with(s: str, p: str) -> bool
+    ensures result == (p.len <= s.len && (forall i in 0..p.len: s[i] == p[i]))
+{
+    if p.len > s.len { return false }
+    for i in 0..p.len
+        invariant forall j in 0..i: s[j] == p[j]
+    {
+        if s[i] != p[i] { return false }
+    }
+    true
+}
+
+pub fn ends_with(s: str, p: str) -> bool
+    ensures result == (p.len <= s.len && (forall i in 0..p.len: s[s.len - p.len + i] == p[i]))
+{
+    if p.len > s.len { return false }
+    let d = s.len - p.len
+    for i in 0..p.len
+        invariant forall j in 0..i: s[d + j] == p[j]
+    {
+        if s[d + i] != p[i] { return false }
+    }
+    true
+}
+
+/// An ASCII byte is a whole character: it and the byte after it are boundaries.
+pub lemma ascii(s: str, i: int)
+    requires 0 <= i && i < s.len && s[i] < 0x80
+    ensures is_boundary(s, i) && is_boundary(s, i + 1)
+{
+    assert utf8(seq.of(s))
+    at_lead(seq.of(s), 0, i)
+}
+
+/// The first byte b. For an ASCII b, the position and the one after it are boundaries.
+pub fn find(s: str, b: u8) -> Option<usize>
+    ensures match result {
+        Some(i) => i < s.len &&
+            s[i] == b &&
+            (forall j in 0..i: s[j] != b) &&
+            (b < 0x80 ==> is_boundary(s, i) && is_boundary(s, i + 1))
+        None => forall i in 0..s.len: s[i] != b
+    }
+{
+    for i in 0..s.len
+        invariant forall j in 0..i: s[j] != b
+    {
+        if s[i] == b {
+            if b < 0x80 { ascii(s, i) }
+            return Some(i)
+        }
+    }
+    None
+}
+
+/// p occurs in s at i.
+pub spec fn matches(s: str, p: str, i: int) -> bool =
+    0 <= i && i + p.len <= s.len && (forall k in 0..p.len: s[i + k] == p[k])
+
+/// Where p occurs in s at i, with i a boundary of s, i + p.len is one too: walking p's
+/// characters from q, each is a whole character of s of the same width.
+lemma match_end(s: str, p: str, i: int, q: int)
+    requires matches(s, p, i) && utf8(seq.of(s)) && valid_from(seq.of(p), q)
+    requires 0 <= q && q <= p.len && (q == p.len || !is_cont(p[q])) && is_boundary(s, i + q)
+    ensures is_boundary(s, i + p.len)
+    decreases p.len - q
+{
+    reveal valid_from
+    if q < p.len {
+        at_lead(seq.of(s), 0, i + q)
+        assert valid_from(seq.of(p), q + width(p[q]))
+        match_end(s, p, i, q + width(p[q]))
+    }
+}
+
+/// The first place p occurs in s. Both ends of the match are boundaries.
+pub fn find_str(s: str, p: str) -> Option<usize>
+    ensures match result {
+        Some(i) => matches(s, p, i) &&
+            is_boundary(s, i) &&
+            is_boundary(s, i + p.len) &&
+            (forall j in 0..i: !matches(s, p, j))
+        None => forall i in 0..s.len - p.len + 1: !matches(s, p, i)
+    }
+{
+    if p.len > s.len { return None }
+    let last = s.len - p.len
+    for i in 0..=last
+        invariant forall j in 0..i: !matches(s, p, j)
+    {
+        var k: usize = 0
+        while k < p.len && s[i + k] == p[k]
+            invariant k <= p.len && (forall m in 0..k: s[i + m] == p[m])
+            decreases p.len - k
+        {
+            k += 1
+        }
+        if k == p.len {
+            assert utf8(seq.of(s)) && utf8(seq.of(p))
+            match_end(s, p, i, 0)
+            return Some(i)
+        }
+        assert !matches(s, p, i)
+    }
+    None
+}
+
+// ---- Trimming
+
+/// ASCII whitespace: space, tab, line feed, carriage return.
+pub spec fn is_space(b: u8) -> bool = b == 32 || b == 9 || b == 10 || b == 13
+
+/// How many whitespace bytes begin s[i..s.len].
+pub spec fn spaces_after(s: str, i: int) -> int
+    decreases s.len - i
+= if 0 <= i && i < s.len && is_space(s[i]) { 1 + spaces_after(s, i + 1) } else { 0 }
+
+/// How many whitespace bytes end s[0..n].
+pub spec fn spaces_before(s: str, n: int) -> int
+    decreases n
+= if 0 < n && n <= s.len && is_space(s[n - 1]) { 1 + spaces_before(s, n - 1) } else { 0 }
+
+/// Where trim's result begins and ends in s.
+pub spec fn trim_lo(s: str) -> int = spaces_after(s, 0)
+
+pub spec fn trim_hi(s: str) -> int =
+    if spaces_after(s, 0) == s.len { s.len } else { s.len - spaces_before(s, s.len) }
+
+fn is_space_byte(b: u8) -> bool
+    ensures result == is_space(b)
+= b == 32 || b == 9 || b == 10 || b == 13
+
+/// The first byte from `from` on that is not whitespace, or s.len.
+fn skip_spaces(s: str, from: usize) -> usize
+    requires from <= s.len
+    ensures result == from + spaces_after(s, from) && result <= s.len
+    ensures result == s.len || !is_space(s[result])
+    ensures forall k in from..result: is_space(s[k])
+    decreases s.len - from
+{
+    if from < s.len && is_space_byte(s[from]) { return skip_spaces(s, from + 1) }
+    from
+}
+
+/// The end of s[0..n] without its trailing whitespace.
+fn drop_spaces(s: str, n: usize) -> usize
+    requires n <= s.len
+    ensures result == n - spaces_before(s, n) && result <= n
+    ensures result == 0 || !is_space(s[result - 1])
+    ensures forall k in result..n: is_space(s[k])
+    decreases n
+{
+    if n > 0 && is_space_byte(s[n - 1]) { return drop_spaces(s, n - 1) }
+    n
+}
+
+/// After whitespace, which is ASCII and so a whole character, is a boundary.
+lemma after_space(s: str, a: int)
+    requires 0 <= a && a <= s.len && (a == 0 || is_space(s[a - 1]))
+    ensures is_boundary(s, a)
+{
+    if a > 0 { ascii(s, a - 1) }
+}
+
+/// s without its leading ASCII whitespace.
+pub fn trim_start(s: str) -> str
+    ensures result.len == s.len - spaces_after(s, 0)
+    ensures forall k in 0..result.len: result[k] == s[spaces_after(s, 0) + k]
+    ensures result.len == 0 || !is_space(result[0])
+{
+    let a = skip_spaces(s, 0)
+    after_space(s, a)
+    s[a..s.len]
+}
+
+/// s without its trailing ASCII whitespace.
+pub fn trim_end(s: str) -> str
+    ensures result.len == s.len - spaces_before(s, s.len)
+    ensures forall k in 0..result.len: result[k] == s[k]
+    ensures result.len == 0 || !is_space(result[result.len - 1])
+{
+    let b = drop_spaces(s, s.len)
+    s[0..b]
+}
+
+/// s without its leading and trailing ASCII whitespace: s[trim_lo(s)..trim_hi(s)].
+pub fn trim(s: str) -> str
+    ensures trim_lo(s) <= trim_hi(s) && trim_hi(s) <= s.len
+    ensures result.len == trim_hi(s) - trim_lo(s)
+    ensures forall k in 0..result.len: result[k] == s[trim_lo(s) + k]
+    ensures result.len == 0 || (!is_space(result[0]) && !is_space(result[result.len - 1]))
+{
+    let a = skip_spaces(s, 0)
+    if a == s.len { return s[a..a] }
+    after_space(s, a)
+    let b = drop_spaces(s, s.len)
+    s[a..b]
+}
+
+// ---- Numbers
+
+pub fn is_digit(c: u8) -> bool
+    ensures result == (c >= 48 && c <= 57)
+= c >= 48 && c <= 57
+
+/// Non-empty, and every byte a decimal digit.
+pub spec fn is_decimal(s: str) -> bool =
+    s.len > 0 && (forall i in 0..s.len: s[i] >= 48 && s[i] <= 57)
+
+/// The number the first n digits of s denote: each digit d after v makes 10 * v + d.
+pub spec fn decimal_prefix(s: str, n: int) -> int
+    decreases n
+= if n <= 0 || n > s.len { 0 } else { 10 * decimal_prefix(s, n - 1) + (s[n - 1] - 48) }
+
+/// The number s denotes, when it is a decimal.
+pub spec fn decimal_value(s: str) -> int = decimal_prefix(s, s.len)
+
+/// An optional `-`, then a decimal.
+pub spec fn is_signed_decimal(s: str) -> bool = if s.len > 0 &&
+    s[
+        0
+    ] == 45 { s.len > 1 && (forall i in 1..s.len: s[i] >= 48 && s[i] <= 57) } else { is_decimal(s) }
+
+/// The digits after the `-`, as a number.
+pub spec fn digits_from(s: str, from: int, n: int) -> int
+    decreases n - from
+= if n <= from || n > s.len { 0 } else { 10 * digits_from(s, from, n - 1) + (s[n - 1] - 48) }
+
+/// The number a signed decimal denotes.
+pub spec fn signed_value(s: str) -> int =
+    if s.len > 0 && s[0] == 45 { -digits_from(s, 1, s.len) } else { decimal_value(s) }
+
+/// Why parsing failed: nothing to parse, a byte that is not a digit, or a number out of range.
+pub enum ParseError { Empty, NotDigit, Overflow }
+
+/// Digits denote a number of at least 0.
+lemma natural(s: str, from: int, n: int)
+    requires 0 <= from && n <= s.len
+    requires forall k in from..n: s[k] >= 48 && s[k] <= 57
+    ensures digits_from(s, from, n) >= 0
+    decreases n - from
+{
+    if n > from { natural(s, from, n - 1) }
+}
+
+/// More digits never make the number smaller.
+lemma grows(s: str, from: int, i: int, n: int)
+    requires 0 <= from && from <= i && i <= n && n <= s.len
+    requires forall k in from..n: s[k] >= 48 && s[k] <= 57
+    ensures digits_from(s, from, n) >= digits_from(s, from, i)
+    decreases n - i
+{
+    if i < n {
+        natural(s, from, n - 1)
+        grows(s, from, i, n - 1)
+    }
+}
+
+/// decimal_prefix is digits_from from 0.
+lemma same_prefix(s: str, n: int)
+    requires 0 <= n && n <= s.len
+    ensures decimal_prefix(s, n) == digits_from(s, 0, n)
+    decreases n
+{
+    if n > 0 { same_prefix(s, n - 1) }
+}
+
+/// A decimal's value is at least the value of any prefix of its digits.
+pub lemma prefix_at_most(s: str, i: int)
+    requires 0 <= i && i <= s.len
+    ensures is_decimal(s) ==> decimal_value(s) >= decimal_prefix(s, i)
+{
+    if is_decimal(s) {
+        same_prefix(s, i)
+        same_prefix(s, s.len)
+        grows(s, 0, i, s.len)
+    }
+}
+
+/// The digits of s from `from` to its end, as a number at most `max`; Err when one is not a
+/// digit, or when the number is above max. `from` is below s.len.
+fn digits(s: str, from: usize, max: u64) -> Result<u64, ParseError>
+    requires from < s.len && max >= 9
+    ensures match result {
+        Ok(v) => (forall k in from..s.len: s[k] >= 48 && s[k] <= 57) &&
+            v == digits_from(s, from, s.len) &&
+            v <= max
+        Err(NotDigit) => !(forall k in from..s.len: s[k] >= 48 && s[k] <= 57)
+        Err(Overflow) => (forall k in from..s.len: s[k] >= 48 && s[k] <= 57) &&
+            digits_from(s, from, s.len) > max
+        Err(Empty) => false
+    }
+{
+    var v: u64 = 0
+    var i: usize = from
+    var over = false
+    while i < s.len
+        invariant from <= i && i <= s.len
+        invariant forall k in from..i: s[k] >= 48 && s[k] <= 57
+        invariant !over ==> v == digits_from(s, from, i) && v <= max
+        invariant over ==> digits_from(s, from, i) > max
+        decreases s.len - i
+    {
+        if !is_digit(s[i]) { return Err(NotDigit) }
+        natural(s, from, i)
+        let d = (s[i] - 48) as u64
+        if !over { if v > (max - d) / 10 { over = true } else { v = v * 10 + d } }
+        i += 1
+    }
+    if over { return Err(Overflow) }
+    Ok(v)
+}
+
+/// The number s spells in decimal, if it is one and fits a u32.
+pub fn parse_u32(s: str) -> Result<u32, ParseError>
+    ensures match result {
+        Ok(v) => is_decimal(s) && v == decimal_value(s)
+        Err(_) => !is_decimal(s) || decimal_value(s) > u32.MAX
+    }
+{
+    if s.len == 0 { return Err(Empty) }
+    same_prefix(s, s.len)
+    match digits(s, 0, 4294967295) {
+        Ok(v) => Ok(v as u32)
+        Err(e) => Err(e)
+    }
+}
+
+/// The number s spells in decimal, if it is one and fits a u64.
+pub fn parse_u64(s: str) -> Result<u64, ParseError>
+    ensures match result {
+        Ok(v) => is_decimal(s) && v == decimal_value(s)
+        Err(_) => !is_decimal(s) || decimal_value(s) > u64.MAX
+    }
+{
+    if s.len == 0 { return Err(Empty) }
+    same_prefix(s, s.len)
+    digits(s, 0, 18446744073709551615)
+}
+
+/// The number s spells: an optional `-`, then decimal digits; if it fits an i64.
+pub fn parse_i64(s: str) -> Result<i64, ParseError>
+    ensures match result {
+        Ok(v) => is_signed_decimal(s) && v == signed_value(s)
+        Err(_) => !is_signed_decimal(s) || signed_value(s) < i64.MIN || signed_value(s) > i64.MAX
+    }
+{
+    if s.len == 0 { return Err(Empty) }
+    if s[0] == 45 {
+        if s.len == 1 { return Err(Empty) }
+        match digits(s, 1, 9223372036854775808) {
+            Ok(m) => {
+                if m == 9223372036854775808 { return Ok(i64.MIN) }
+                Ok(-(m as i64))
+            }
+            Err(e) => Err(e)
+        }
+    } else {
+        same_prefix(s, s.len)
+        match digits(s, 0, 9223372036854775807) {
+            Ok(v) => Ok(v as i64)
+            Err(e) => Err(e)
+        }
+    }
+}
+
+// ---- Checking bytes
+
+/// Where the first invalid character begins.
+pub struct Utf8Error {
+    pub valid_up_to: usize
+}
+
+/// The width of the character at i, if it is whole there; 0 if not.
+fn whole_at(b: &[u8], i: usize) -> usize
+    requires i < b.len
+    ensures (result > 0) == whole(seq.of(*b), i)
+    ensures result > 0 ==> result == width(b[i])
+{
+    let c = b[i]
+    if c < 0x80 { return 1 }
+    var w: usize = 0
+    if c >= 0xC2 &&
+        c <= 0xDF { w = 2 } else if c >= 0xE0 &&
+        c <= 0xEF { w = 3 } else if c >= 0xF0 &&
+        c <= 0xF4 { w = 4 }
+    if w == 0 || w > b.len - i { return 0 }
+    let c1 = b[i + 1]
+    if c1 < 0x80 || c1 >= 0xC0 { return 0 }
+    if (c == 0xE0 && c1 < 0xA0) ||
+        (c == 0xED && c1 >= 0xA0) ||
+        (c == 0xF0 && c1 < 0x90) ||
+        (c == 0xF4 && c1 >= 0x90) { return 0 }
+    if w >= 3 && (b[i + 2] < 0x80 || b[i + 2] >= 0xC0) { return 0 }
+    if w == 4 && (b[i + 3] < 0x80 || b[i + 3] >= 0xC0) { return 0 }
+    w
+}
+
+/// The bytes as a str, if they are valid UTF-8.
+pub fn from_utf8(b: &[u8]) -> Result<str, Utf8Error>
+    ensures match result {
+        Ok(s) => utf8(seq.of(*b)) && s.len == b.len && (forall i in 0..b.len: s[i] == b[i])
+        Err(e) => !utf8(seq.of(*b)) && e.valid_up_to <= b.len
+    }
+{
+    var i: usize = 0
+    while i < b.len
+        invariant i <= b.len
+        invariant utf8(seq.of(*b)) == valid_from(seq.of(*b), i)
+        decreases b.len - i
+    {
+        let w = whole_at(b, i)
+        if w == 0 { return Err(Utf8Error { valid_up_to: i }) }
+        i += w
+    }
+    Ok(unchecked(b))
+}
+
+// ---- StrBuf
+
+/// b, valid from j, stays valid from where it lands after a.
+lemma shifted(a: seq<u8>, b: seq<u8>, j: int)
+    requires 0 <= j && j <= b.len && valid_from(b, j)
+    ensures valid_from(a + b, a.len + j)
+    decreases b.len - j
+{
+    reveal valid_from
+    if j < b.len {
+        assert whole(a + b, a.len + j)
+        shifted(a, b, j + width(b[j]))
+    }
+}
+
+/// Valid UTF-8 followed by valid UTF-8 is valid UTF-8.
+lemma joined(a: seq<u8>, b: seq<u8>, i: int)
+    requires 0 <= i && i <= a.len && valid_from(a, i) && utf8(b)
+    ensures valid_from(a + b, i)
+    decreases a.len - i
+{
+    reveal valid_from
+    if i < a.len {
+        assert whole(a + b, i)
+        joined(a, b, i + width(a[i]))
+    } else { shifted(a, b, 0) }
+}
+
+/// Bytes that are the same, element by element, are valid alike.
+lemma same_bytes(x: seq<u8>, y: seq<u8>, i: int)
+    requires x.len == y.len && (forall k in 0..x.len: x[k] == y[k]) && 0 <= i
+    ensures valid_from(x, i) == valid_from(y, i)
+    decreases x.len - i
+{
+    reveal valid_from
+    if i < x.len && width(x[i]) > 0 { // a byte that begins no character: both are invalid
+        same_bytes(x, y, i + width(x[i]))
+    }
+}
+
+/// s's bytes appended to v; on failure, v is as it was.
+fn append<A: Alloc>(v: &mut Vec<u8>, a: &mut A, s: str) -> Result<(), AllocError>
+    ensures result.is_ok() ==>
+        v.view().len == old(v.view()).len + s.len &&
+            (forall m in 0..old(v.view()).len: v.view()[m] == old(v.view())[m]) &&
+            (forall m in 0..s.len: v.view()[old(v.view()).len + m] == s[m])
+    ensures result.is_err() ==>
+        v.view().len == old(v.view()).len &&
+            (forall m in 0..old(v.view()).len: v.view()[m] == old(v.view())[m])
+{
+    ghost let before = v.view()
+    for k in 0..s.len
+        invariant v.view().len == before.len + k
+        invariant forall m in 0..before.len: v.view()[m] == before[m]
+        invariant forall m in 0..k: v.view()[before.len + m] == s[m]
+    {
+        let r = v.push(a, s[k])
+        let _ = r.is_ok() // what push's contract says of each, from code (they are std.result's)
+        if r.is_err() {
+            var j: usize = k
+            while j > 0
+                invariant j <= k && v.view().len == before.len + j
+                invariant forall m in 0..before.len: v.view()[m] == before[m]
+                decreases j
+            {
+                let _ = v.pop()
+                j -= 1
+            }
+            return r
+        }
+    }
+    Ok({})
+}
+
+/// A growable string that owns its bytes. They are valid UTF-8 at all times.
+pub struct StrBuf {
+    bytes: Vec<u8>
+} invariant utf8(bytes.view())
+
+impl StrBuf {
+    /// An empty StrBuf; it does not allocate.
+    pub fn new() -> StrBuf
+        ensures result.view() == seq.empty()
+    {
+        reveal valid_from
+        StrBuf { bytes: Vec.new() }
+    }
+
+    /// Its bytes: what the proofs see.
+    pub spec fn view(&self) -> seq<u8> = self.bytes.view()
+
+    /// Its length in bytes.
+    pub fn len(&self) -> usize
+        ensures result == self.view().len
+    = self.bytes.len()
+
+    /// Its contents, as a str, for as long as it is not changed.
+    pub fn as_str(&self) -> str
+        ensures result.len == self.view().len &&
+            (forall i in 0..result.len: result[i] == self.view()[i])
+    {
+        let b = self.bytes.as_slice()
+        same_bytes(self.bytes.view(), seq.of(*b), 0)
+        unchecked(b)
+    }
+
+    /// s appended; on failure, nothing changes.
+    pub fn push_str<A: Alloc>(&mut self, a: &mut A, s: str) -> Result<(), AllocError>
+        ensures result.is_ok() ==> self.view() == old(self.view()) + seq.of(s)
+        ensures result.is_err() ==> self.view() == old(self.view())
+    {
+        ghost let before = self.bytes.view()
+        let r = append(&mut self.bytes, a, s)
+        let _ = r.is_err()
+        if r.is_ok() {
+            assert utf8(seq.of(s))
+            joined(before, seq.of(s), 0)
+            same_bytes(before + seq.of(s), self.bytes.view(), 0)
+        } else { same_bytes(before, self.bytes.view(), 0) }
+        r
+    }
+
+    /// The character c appended, in UTF-8; on failure, nothing changes.
+    pub fn push_char<A: Alloc>(&mut self, a: &mut A, c: u32) -> Result<(), AllocError>
+        requires c < 0x110000 && !(0xD800 <= c && c <= 0xDFFF)
+    {
+        var buf = [0u8; 4]
+        var n: usize = 1
+        if c < 0x80 { buf[0] = c as u8 } else if c < 0x800 {
+            buf[0] = (0xC0 + c / 64) as u8
+            buf[1] = (0x80 + c % 64) as u8
+            n = 2
+        } else if c < 0x10000 {
+            buf[0] = (0xE0 + c / 4096) as u8
+            buf[1] = (0x80 + c / 64 % 64) as u8
+            buf[2] = (0x80 + c % 64) as u8
+            n = 3
+        } else {
+            buf[0] = (0xF0 + c / 262144) as u8
+            buf[1] = (0x80 + c / 4096 % 64) as u8
+            buf[2] = (0x80 + c / 64 % 64) as u8
+            buf[3] = (0x80 + c % 64) as u8
+            n = 4
+        }
+        let piece = &buf[0..n]
+        reveal valid_from
+        assert whole(seq.of(*piece), 0)
+        assert valid_from(seq.of(*piece), n)
+        assert utf8(seq.of(*piece))
+        self.push_str(a, unchecked(piece))
+    }
+
+    /// n appended in decimal (KEEL-110); on failure, nothing changes.
+    pub fn push_u64<A: Alloc>(&mut self, a: &mut A, n: u64) -> Result<(), AllocError>
+        ensures match result {
+            Ok(_) => self.view() == old(self.view()) + decimal(n)
+            Err(_) => self.view() == old(self.view())
+        }
+    {
+        var buf = [0u8; 20]
+        let i = digits_into(&mut buf, n)
+        let piece = &buf[i..20]
+        assert seq.of(*piece) == decimal(n)
+        assert forall j in 0..piece.len: piece[j] < 128
+        ascii_utf8(seq.of(*piece))
+        let r = self.push_str(a, unchecked(piece))
+        let _ = r.is_ok() // what a match on r means, from push_str's contract
+        let _ = r.is_err()
+        r
+    }
+
+    /// n appended in decimal, after a '-' when it is negative (KEEL-110); on failure, nothing
+    /// changes.
+    pub fn push_i64<A: Alloc>(&mut self, a: &mut A, n: i64) -> Result<(), AllocError>
+        ensures match result {
+            Ok(_) => self.view() == old(self.view()) + signed_decimal(n)
+            Err(_) => self.view() == old(self.view())
+        }
+    {
+        var buf = [0u8; 20]
+        let m: u64 = if n >= 0 { n as u64 } else { ((0 - (n + 1)) as u64) + 1 }
+        var i = digits_into(&mut buf, m)
+        if n < 0 {
+            i = i - 1
+            buf[i] = 45
+        }
+        let piece = &buf[i..20]
+        reveal signed_decimal
+        assert seq.of(*piece) == signed_decimal(n)
+        assert forall j in 0..piece.len: piece[j] < 128
+        ascii_utf8(seq.of(*piece))
+        let r = self.push_str(a, unchecked(piece))
+        let _ = r.is_ok() // what a match on r means, from push_str's contract
+        let _ = r.is_err()
+        r
+    }
+}
+
+// ---- Numbers in decimal (KEEL-110)
+
+/// n's digits, most significant first: none for 0.
+pub spec fn decimal_digits(n: int) -> seq<u8>
+    decreases n
+= if n <= 0 { seq.empty() } else { decimal_digits(n / 10).push((48 + n % 10) as u8) }
+
+/// n >= 0 in decimal, with no leading zero: "0" for 0.
+pub spec fn decimal(n: int) -> seq<u8> =
+    if n <= 0 { decimal_digits(0).push(48u8) } else { decimal_digits(n) }
+
+/// n in decimal, after a '-' when it is negative.
+pub spec fn signed_decimal(n: int) -> seq<u8> =
+    if n < 0 { decimal_digits(0).push(45u8) + decimal(0 - n) } else { decimal(n) }
+
+/// 10 to the k.
+spec fn pow10(k: int) -> int
+    decreases k
+= if k <= 0 { 1 } else { 10 * pow10(k - 1) }
+
+/// The powers of ten a u64's digits need.
+lemma powers()
+    ensures pow10(0) == 1 && pow10(19) == 10000000000000000000
+    ensures pow10(20) == 10 * pow10(19)
+{
+    reveal pow10
+    assert pow10(0) == 1
+    assert pow10(1) == 10
+    assert pow10(2) == 100
+    assert pow10(3) == 1000
+    assert pow10(4) == 10000
+    assert pow10(5) == 100000
+    assert pow10(6) == 1000000
+    assert pow10(7) == 10000000
+    assert pow10(8) == 100000000
+    assert pow10(9) == 1000000000
+    assert pow10(10) == 10000000000
+    assert pow10(11) == 100000000000
+    assert pow10(12) == 1000000000000
+    assert pow10(13) == 10000000000000
+    assert pow10(14) == 100000000000000
+    assert pow10(15) == 1000000000000000
+    assert pow10(16) == 10000000000000000
+    assert pow10(17) == 100000000000000000
+    assert pow10(18) == 1000000000000000000
+    assert pow10(19) == 10000000000000000000
+    assert pow10(20) == 10 * pow10(19)
+}
+
+/// Bytes below 0x80 are UTF-8.
+lemma ascii_utf8(b: seq<u8>)
+    requires forall i in 0..b.len: b[i] < 128
+    ensures utf8(b)
+{
+    ascii_from(b, 0)
+}
+
+lemma ascii_from(b: seq<u8>, i: int)
+    requires 0 <= i && i <= b.len && (forall j in 0..b.len: b[j] < 128)
+    ensures valid_from(b, i)
+    decreases b.len - i
+{
+    reveal valid_from
+    if i < b.len { ascii_from(b, i + 1) }
+}
+
+/// decimal(m), for m >= 10, is decimal(m / 10) and then m's last digit.
+lemma digit_split(m: int)
+    requires m >= 10
+    ensures decimal(m).len == decimal(m / 10).len + 1
+    ensures decimal(m)[decimal(m / 10).len] == (48 + m % 10) as u8
+    ensures forall k in 0..decimal(m / 10).len: decimal(m)[k] == decimal(m / 10)[k]
+{
+    reveal decimal
+    reveal decimal_digits
+}
+
+/// n's digits written at the end of buf; the index of the first.
+fn digits_into(buf: &mut [u8; 20], n: u64) -> usize
+    ensures result < 20 && seq.of(buf[result..20]) == decimal(n)
+    ensures forall j in result..20: 48 <= buf[j] && buf[j] <= 57
+    ensures n <= 9223372036854775808 ==> result >= 1 // room for a '-'
+{
+    powers()
+    var m = n
+    var i: usize = 20
+    while m >= 10
+        invariant 1 <= i && i <= 20 && m < pow10(i) && (i < 20 ==> m >= 1)
+        invariant n <= 9223372036854775808 ==> m < pow10(i - 1)
+        invariant decimal(m).len + (20 - i) == decimal(n).len
+        invariant forall k in 0..decimal(m).len: decimal(m)[k] == decimal(n)[k]
+        invariant forall j in i..20: buf[j] == decimal(n)[decimal(m).len + (j - i)]
+        invariant forall j in i..20: 48 <= buf[j] && buf[j] <= 57
+        decreases m
+    {
+        reveal pow10
+        digit_split(m)
+        i = i - 1
+        buf[i] = (48 + m % 10) as u8
+        m = m / 10
+    }
+    reveal decimal
+    reveal decimal_digits
+    reveal pow10
+    i = i - 1
+    buf[i] = (48 + m) as u8
+    assert seq.of(buf[i..20]) == decimal(n) // the one comparison of a slice of buf
+    i
+}
+
+// ---- Why every slice of a str is a str
+
+/// From a boundary k of s up to a boundary j, whole characters lead to j: so the slice from i
+/// is valid from k - i. The prover assumes every slice of a str at boundaries is valid UTF-8
+/// (V0016 proves the boundaries); this lemma, proven, is why that is sound.
+lemma sliced_from(s: str, i: int, j: int, k: int)
+    requires utf8(seq.of(s)) && 0 <= i && i <= k && k <= j && j <= s.len
+    requires is_boundary(s, k) && is_boundary(s, j)
+    ensures valid_from(seq.of(s)[i..j], k - i)
+    decreases j - k
+{
+    reveal valid_from
+    if k < j {
+        at_lead(seq.of(s), 0, k)
+        assert whole(seq.of(s)[i..j], k - i)
+        sliced_from(s, i, j, k + width(s[k]))
+    }
+}
+
+/// A slice of a str between two boundaries is valid UTF-8.
+pub lemma sliced(s: str, i: int, j: int)
+    requires 0 <= i && i <= j && j <= s.len && is_boundary(s, i) && is_boundary(s, j)
+    ensures utf8(seq.of(s)[i..j])
+{
+    assert utf8(seq.of(s))
+    sliced_from(s, i, j, i)
+}

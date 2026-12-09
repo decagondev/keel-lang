@@ -1,0 +1,4 @@
+let v = match parse_u32(text) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+}

@@ -1,0 +1,1166 @@
+// std.map: a hash map, proven against a spec map<K, V> (std.map(3), KEEL-095). One table of
+// slots, open addressing with linear probing, tombstones for removed keys, and a table twice the
+// size when it fills. Nothing here is trusted: it is built on std.vec(3).
+use std.alloc.{Alloc, AllocError}
+use std.vec.{Vec}
+use std.num
+
+/// A key: a hash, and `same`, which is `==` (its law), so the map's model is a map<K, V>.
+pub trait Hash {
+    fn hash(&self) -> u64
+
+    fn same(&self, other: &Self) -> bool
+
+    law identity(a: Self, b: Self): a.same(&b) == (a == b)
+}
+
+/// A slot of the table: never used, a removed key's tombstone, or a key, its value, and the
+/// key's home in this table.
+enum Slot<K, V> { Empty, Removed, Full(K, V, usize) }
+
+// ---- The model: the keys of the slots before n, and their values
+
+spec fn full<K, V>(s: Slot<K, V>) -> bool = match s {
+    Full(_, _, _) => true
+    _ => false
+}
+
+spec fn empty<K, V>(s: Slot<K, V>) -> bool = match s {
+    Empty => true
+    _ => false
+}
+
+/// Slot `s` holds key `k`.
+spec fn holds<K, V>(s: Slot<K, V>, k: K) -> bool = match s {
+    Full(j, _, _) => j == k
+    _ => false
+}
+
+spec fn model<K, V>(s: seq<Slot<K, V>>, n: int) -> map<K, V>
+    decreases n
+= if n <= 0 { map.empty() } else {
+    match s[n - 1] {
+        Full(k, v, _) => model(s, n - 1).insert(k, v)
+        _ => model(s, n - 1)
+    }
+}
+
+/// No key is in two of the slots before n.
+spec fn unique<K, V>(s: seq<Slot<K, V>>, n: int) -> bool =
+    forall i in 0..n: forall j in 0..n: match s[i] {
+    Full(k, _, _) => i == j || !holds(s[j], k)
+    _ => true
+}
+
+/// A key in no slot before n is not in the model.
+lemma absent<K, V>(s: seq<Slot<K, V>>, n: int, k: K)
+    requires 0 <= n && n <= s.len
+    requires forall i in 0..n: !holds(s[i], k)
+    ensures !model(s, n).contains(k)
+    decreases n
+{
+    reveal model
+    if n > 0 { absent(s, n - 1, k) }
+}
+
+/// A key in slot i is in the model, with that slot's value, when no other slot holds it.
+lemma present<K, V>(s: seq<Slot<K, V>>, n: int, i: int, k: K, v: V, h: usize)
+    requires 0 <= i && i < n && n <= s.len && s[i] == Full(k, v, h)
+    requires unique(s, n)
+    ensures model(s, n).contains(k) && model(s, n)[k] == v
+    decreases n
+{
+    reveal model
+    if i < n - 1 { present(s, n - 1, i, k, v, h) }
+}
+
+/// t is s with slot i made x.
+spec fn updated<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, i: int, x: Slot<K, V>) -> bool =
+    t.len == s.len && t[i] == x && (forall j in 0..s.len: j == i || t[j] == s[j])
+
+/// A new key in a slot that held none: the model with it inserted.
+lemma placed<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, n: int, i: int, k: K, v: V, h: usize)
+    requires 0 <= i && i < s.len && 0 <= n && n <= s.len && !full(s[i])
+    requires updated(s, t, i, Full(k, v, h)) && (forall j in 0..n: !holds(s[j], k))
+    ensures model(t, n) == (if i < n { model(s, n).insert(k, v) } else { model(s, n) })
+    decreases n
+{
+    reveal model
+    if n > 0 { placed(s, t, n - 1, i, k, v, h) }
+}
+
+/// A key's slot given another value: the model with the key's new value.
+lemma replaced<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, n: int, i: int, k: K, v: V, h: usize)
+    requires 0 <= i && i < s.len && 0 <= n && n <= s.len && holds(s[i], k) && unique(s, s.len)
+    requires updated(s, t, i, Full(k, v, h))
+    ensures model(t, n) == (if i < n { model(s, n).insert(k, v) } else { model(s, n) })
+    decreases n
+{
+    reveal model
+    if n > 0 { replaced(s, t, n - 1, i, k, v, h) }
+}
+
+/// A key's slot made a tombstone: the model without the key.
+lemma cleared<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, n: int, i: int, k: K)
+    requires 0 <= i && i < s.len && 0 <= n && n <= s.len && holds(s[i], k) && unique(s, s.len)
+    requires updated(s, t, i, Removed)
+    ensures model(t, n) == (if i < n { model(s, n).remove(k) } else { model(s, n) })
+    decreases n
+{
+    reveal model
+    if n > 0 {
+        cleared(s, t, n - 1, i, k)
+        if n - 1 == i { absent(s, i, k) }
+    }
+}
+
+/// How many of the slots before n are full.
+spec fn fulls<K, V>(s: seq<Slot<K, V>>, n: int) -> int
+    decreases n
+= if n <= 0 { 0 } else { fulls(s, n - 1) + (if full(s[n - 1]) { 1 } else { 0 }) }
+
+/// With no key twice, the model has a key for each full slot.
+lemma counted<K, V>(s: seq<Slot<K, V>>, n: int)
+    requires 0 <= n && n <= s.len && unique(s, s.len)
+    ensures model(s, n).len == fulls(s, n)
+    decreases n
+{
+    reveal model
+    reveal fulls
+    if n > 0 {
+        counted(s, n - 1)
+        match s[n - 1] {
+            Full(k, _, _) => absent(s, n - 1, k)
+            _ => {}
+        }
+    }
+}
+
+/// No full slot before n: nothing in the model.
+lemma none<K, V>(s: seq<Slot<K, V>>, n: int)
+    requires 0 <= n && n <= s.len && (forall j in 0..n: !full(s[j]))
+    ensures model(s, n) == map.empty()
+    decreases n
+{
+    reveal model
+    if n > 0 { none(s, n - 1) }
+}
+
+/// A key not in the model is in no slot.
+lemma none_hold<K, V>(s: seq<Slot<K, V>>, n: int, k: K)
+    requires 0 <= n && n <= s.len && !model(s, n).contains(k)
+    ensures forall i in 0..n: !holds(s[i], k)
+    decreases n
+{
+    reveal model
+    if n > 0 { none_hold(s, n - 1, k) }
+}
+
+/// Every slot before n full: n of them.
+lemma all_full<K, V>(s: seq<Slot<K, V>>, n: int)
+    requires 0 <= n && n <= s.len && (forall j in 0..n: full(s[j]))
+    ensures fulls(s, n) == n
+    decreases n
+{
+    reveal fulls
+    if n > 0 { all_full(s, n - 1) }
+}
+
+/// At most one key per slot.
+lemma fewer<K, V>(s: seq<Slot<K, V>>, n: int)
+    requires 0 <= n && n <= s.len
+    ensures fulls(s, n) <= n && fulls(s, n) >= 0
+    decreases n
+{
+    reveal fulls
+    if n > 0 { fewer(s, n - 1) }
+}
+
+// ---- Probing: from a key's home, slot by slot, from the last slot to slot 0
+
+/// Where a search for k starts in a table of n slots.
+spec fn home<K: Hash>(k: K, n: int) -> int = num.rem(k.hash(), n)
+
+/// d slots on from h.
+spec fn at(h: int, d: int, n: int) -> int = if h + d >= n { h + d - n } else { h + d }
+
+/// How many slots on from h slot i is.
+spec fn dist(h: int, i: int, n: int) -> int = if i >= h { i - h } else { i + n - h }
+
+/// Every full slot's key is reached from its home without passing an empty slot: each slot j
+/// on the way, fewer slots on from the home h than the key's slot i, is not empty. In terms of
+/// the homes the slots record, so these proofs need no `%`.
+spec fn probed<K, V>(s: seq<Slot<K, V>>) -> bool =
+    forall i in 0..s.len @trigger(s[i]): forall j in 0..s.len @trigger(s[j]): match s[i] {
+    Full(_, _, h) => dist(h, j, s.len) < dist(h, i, s.len) ==> !empty(s[j])
+    _ => true
+}
+
+/// Each full slot records its key's home.
+spec fn homed<K: Hash, V>(s: seq<Slot<K, V>>) -> bool =
+    forall i in 0..s.len @trigger(s[i]): match s[i] {
+    Full(k, _, h) => h == home(k, s.len)
+    _ => true
+}
+
+/// A new key in a slot that held none: still no key twice.
+lemma keeps_unique<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, p: int, k: K, v: V, h: usize)
+    requires 0 <= p && p < s.len && updated(s, t, p, Full(k, v, h))
+    requires unique(s, s.len) && (forall i in 0..s.len: !holds(s[i], k))
+    ensures unique(t, t.len)
+{}
+
+/// A new key in the first slot on its path that is not full: every key still on its path.
+lemma keeps_probed<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, p: int, k: K, v: V, h: usize)
+    requires 0 <= p && p < s.len && !full(s[p]) && updated(s, t, p, Full(k, v, h)) && probed(s)
+    requires forall i in 0..s.len @trigger(s[i]): !full(s[i]) ==>
+        dist(h, i, s.len) >= dist(h, p, s.len)
+    ensures probed(t)
+{}
+
+/// A slot given a key and its home: every slot still records its key's home.
+lemma keeps_homed<K: Hash, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, p: int, x: Slot<K, V>)
+    requires 0 <= p && p < s.len && updated(s, t, p, x) && homed(s)
+    requires match x {
+        Full(k, _, h) => h == home(k, s.len)
+        _ => true
+    }
+    ensures homed(t)
+{
+    assert forall i in 0..t.len @trigger(t[i]): i == p || t[i] == s[i]
+}
+
+/// A key's slot given another value: the same keys, in the same slots, with the same homes.
+lemma revalued<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, p: int, k: K, w: V, v: V, h: usize)
+    requires 0 <= p && p < s.len && s[p] == Full(k, w, h) && updated(s, t, p, Full(k, v, h))
+    requires unique(s, s.len) && probed(s)
+    ensures unique(t, t.len) && probed(t)
+{
+    revalued_unique(s, t, p, k, w, v, h)
+    revalued_probed(s, t, p, k, w, v, h)
+}
+
+lemma revalued_unique<K, V>(
+    s: seq<Slot<K, V>>,
+    t: seq<Slot<K, V>>,
+    p: int,
+    k: K,
+    w: V,
+    v: V,
+    h: usize
+)
+    requires 0 <= p && p < s.len && s[p] == Full(k, w, h) && updated(s, t, p, Full(k, v, h))
+    requires unique(s, s.len)
+    ensures unique(t, t.len)
+{}
+
+lemma revalued_probed<K, V>(
+    s: seq<Slot<K, V>>,
+    t: seq<Slot<K, V>>,
+    p: int,
+    k: K,
+    w: V,
+    v: V,
+    h: usize
+)
+    requires 0 <= p && p < s.len && s[p] == Full(k, w, h) && updated(s, t, p, Full(k, v, h))
+    requires probed(s)
+    ensures probed(t)
+{}
+
+/// A key's slot made a tombstone: no key twice, and no path has a new empty slot.
+lemma tombstoned<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, p: int)
+    requires 0 <= p && p < s.len && updated(s, t, p, Removed) && unique(s, s.len) && probed(s)
+    ensures unique(t, t.len) && probed(t)
+{
+    tombstoned_unique(s, t, p)
+    tombstoned_probed(s, t, p)
+}
+
+lemma tombstoned_unique<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, p: int)
+    requires 0 <= p && p < s.len && updated(s, t, p, Removed) && unique(s, s.len)
+    ensures unique(t, t.len)
+{}
+
+lemma tombstoned_probed<K, V>(s: seq<Slot<K, V>>, t: seq<Slot<K, V>>, p: int)
+    requires 0 <= p && p < s.len && updated(s, t, p, Removed) && probed(s)
+    ensures probed(t)
+{}
+
+/// A table of slots, with `used` keys and at most `filled` slots not empty: what a map holds.
+spec fn table<K: Hash, V>(s: seq<Slot<K, V>>, used: int, filled: int) -> bool = s.len >= 8 &&
+    unique(s, s.len) &&
+    probed(s) &&
+    homed(s) &&
+    used == model(s, s.len).len &&
+    used < s.len &&
+    filled <= s.len
+
+/// The index (KEEL-095's map, kept for Copy values): a table of slots from keys to values, here
+/// a key's position in the map's dense Vecs. Its model is `view()`.
+struct Table<K: Hash, V> {
+    slots: Vec<Slot<K, V>>
+    used: usize // the keys: the model's len
+    filled: usize // the slots not empty, at most: when to grow
+} invariant table(slots.view(), used, filled)
+
+impl<K: Hash + Copy, V: Copy> Table<K, V> {
+    /// The map's model: its keys and their values.
+    pub spec fn view(&self) -> map<K, V> = model(self.slots.view(), self.slots.view().len)
+
+    /// k's home.
+    fn home_of(&self, k: K) -> usize
+        ensures result == home(k, self.slots.view().len) && result < self.slots.view().len
+    {
+        reveal num.rem
+        (k.hash() % (self.slots.len() as u64)) as usize
+    }
+
+    /// d slots on from h.
+    fn step(&self, h: usize, d: usize) -> usize
+        requires h < self.slots.view().len && d < self.slots.view().len
+        ensures result == at(h, d, self.slots.view().len) && result < self.slots.view().len
+    {
+        let n = self.slots.len()
+        if d >= n - h { d - (n - h) } else { h + d }
+    }
+
+    /// The slot that holds k, if one does.
+    fn find(&self, k: K) -> Option<usize>
+        ensures match result {
+            Some(i) => i < self.slots.view().len && holds(self.slots.view()[i], k)
+            None => forall i in 0..self.slots.view().len: !holds(self.slots.view()[i], k)
+        }
+    {
+        let n = self.slots.len()
+        let h = self.home_of(k)
+        var d: usize = 0
+        while d < n
+            invariant d <= n
+            invariant forall i in 0..n: holds(self.slots.view()[i], k) ==> dist(h, i, n) >= d
+            decreases n - d
+        {
+            let p = self.step(h, d)
+            match *self.slots.get(p) {
+                Empty => { return None }
+                Removed => {}
+                Full(j, _, _) => if j.same(&k) { return Some(p) }
+            }
+            d = d + 1
+        }
+        None
+    }
+
+    /// A table of n empty slots.
+    fn with_slots<A: Alloc>(a: &mut A, n: usize) -> Result<Table<K, V>, AllocError>
+        requires n >= 8
+        ensures match result {
+            Ok(m) => m.view() == map.empty() &&
+                m.used == 0 &&
+                m.slots.view().len == n &&
+                table(m.slots.view(), m.used, m.filled)
+            Err(_) => true
+        }
+    {
+        let made: Result<Vec<Slot<K, V>>, AllocError> = Vec.with_capacity(a, n)
+        match made {
+            Ok(fresh) => {
+                var slots: Vec<Slot<K, V>> = fresh
+                var i: usize = 0
+                while i < n
+                    invariant i <= n && slots.view().len == i
+                    invariant forall j in 0..i: slots.view()[j] == Empty
+                    decreases n - i
+                {
+                    let pushed = slots.push(a, Empty)
+                    if !pushed.is_ok() { return Err(AllocError.OutOfMemory) }
+                    i = i + 1
+                }
+                none(slots.view(), n)
+                Ok(Table { slots: slots, used: 0, filled: 0 })
+            }
+            Err(e) => Err(e)
+        }
+    }
+
+    /// An empty map, with a table of 8 slots.
+    fn new<A: Alloc>(a: &mut A) -> Result<Table<K, V>, AllocError>
+        ensures match result {
+            Ok(m) => m.view() == map.empty()
+            Err(_) => true
+        }
+    = Table.with_slots(a, 8)
+
+    /// How many keys the map holds.
+    fn len(&self) -> usize
+        ensures result == self.view().len
+    = self.used
+
+    /// Whether k is a key.
+    fn contains(&self, k: K) -> bool
+        ensures result == self.view().contains(k)
+    {
+        match self.find(k) {
+            Some(i) => {
+                match *self.slots.get(i) {
+                    Full(
+                        j,
+                        v,
+                        g
+                    ) => { present(self.slots.view(), self.slots.view().len, i, j, v, g) }
+                    _ => {}
+                }
+                true
+            }
+            None => {
+                absent(self.slots.view(), self.slots.view().len, k)
+                false
+            }
+        }
+    }
+
+    /// k's value, if k is a key: read from the slot the probe stops at (KEEL-132: one read of
+    /// it, not find's and then get's).
+    fn get(&self, k: K) -> Option<V>
+        ensures match result {
+            Some(v) => self.view().contains(k) && v == self.view()[k]
+            None => !self.view().contains(k)
+        }
+    {
+        let n = self.slots.len()
+        let h = self.home_of(k)
+        var d: usize = 0
+        while d < n
+            invariant d <= n
+            invariant forall i in 0..n: holds(self.slots.view()[i], k) ==> dist(h, i, n) >= d
+            decreases n - d
+        {
+            let p = self.step(h, d)
+            match *self.slots.get(p) {
+                Empty => {
+                    absent(self.slots.view(), n, k)
+                    return None
+                }
+                Removed => {}
+                Full(j, v, g) => if j.same(&k) {
+                    present(self.slots.view(), n, p, j, v, g)
+                    return Some(v)
+                }
+            }
+            d = d + 1
+        }
+        absent(self.slots.view(), n, k)
+        None
+    }
+
+    /// The first slot on k's path that is not full: there is one, as there are fewer keys than
+    /// slots.
+    fn free_slot(&self, k: K) -> usize
+        ensures result < self.slots.view().len && !full(self.slots.view()[result])
+        ensures forall i in 0..self.slots.view().len: !full(self.slots.view()[i]) ==>
+            dist(home(k, self.slots.view().len), i, self.slots.view().len) >= dist(
+                home(k, self.slots.view().len),
+                result,
+                self.slots.view().len
+            )
+    {
+        let n = self.slots.len()
+        let h = self.home_of(k)
+        var d: usize = 0
+        while d < n
+            invariant d <= n
+            invariant forall i in 0..n: !full(self.slots.view()[i]) ==> dist(h, i, n) >= d
+            decreases n - d
+        {
+            let p = self.step(h, d)
+            match *self.slots.get(p) {
+                Full(_, _, _) => {}
+                _ => { return p }
+            }
+            d = d + 1
+        }
+        counted(self.slots.view(), n)
+        all_full(self.slots.view(), n) // every slot full: n keys, but there are fewer
+        0
+    }
+
+    /// A new key in the first slot on its path that is not full.
+    fn place(&mut self, k: K, v: V)
+        requires !self.view().contains(k) && self.used + 2 <= self.slots.view().len
+        ensures self.view() == old(self.view()).insert(k, v) && self.used == old(self.used) + 1
+        ensures self.slots.view().len == old(self.slots.view()).len
+    {
+        let n = self.slots.len()
+        let h = self.home_of(k)
+        let p = self.free_slot(k)
+        ghost let s = self.slots.view()
+        none_hold(s, n, k)
+        let was_empty = match *self.slots.get(p) {
+            Empty => true
+            _ => false
+        }
+        self.slots.set(p, Full(k, v, h))
+        placed(s, self.slots.view(), n, p, k, v, h)
+        keeps_unique(s, self.slots.view(), p, k, v, h)
+        keeps_probed(s, self.slots.view(), p, k, v, h)
+        keeps_homed(s, self.slots.view(), p, Full(k, v, h))
+        self.used = self.used + 1
+        if was_empty && self.filled < n { self.filled = self.filled + 1 }
+    }
+
+    /// The same keys in a table twice the size.
+    fn grow<A: Alloc>(&mut self, a: &mut A) -> Result<(), AllocError>
+        ensures self.view() == old(self.view())
+        ensures match result {
+            Ok(_) => self.used + 2 <= self.slots.view().len
+            Err(_) => true
+        }
+    {
+        let n = self.slots.len()
+        if n > usize.MAX / 2 { return Err(AllocError.OutOfMemory) }
+        let made: Result<Table<K, V>, AllocError> = Table.with_slots(a, n * 2)
+        match made {
+            Ok(fresh) => {
+                var b: Table<K, V> = fresh
+                ghost let s = self.slots.view()
+                var i: usize = 0
+                while i < n
+                    invariant i <= n && b.slots.view().len == n * 2
+                    invariant b.view() == model(s, i) && b.used == model(s, i).len
+                    invariant table(b.slots.view(), b.used, b.filled)
+                    invariant self.slots.view() == s
+                    decreases n - i
+                {
+                    match *self.slots.get(i) {
+                        Full(k, v, _) => {
+                            counted(s, i)
+                            fewer(s, i)
+                            absent(s, i, k)
+                            b.place(k, v)
+                        }
+                        _ => {}
+                    }
+                    i = i + 1
+                }
+                *self = b
+                Ok({})
+            }
+            Err(e) => Err(e)
+        }
+    }
+
+    /// k mapped to v; the value k had, if it had one. Err only when the table had to grow and
+    /// there was no memory for it, and then nothing has changed.
+    fn insert<A: Alloc>(&mut self, a: &mut A, k: K, v: V) -> Result<Option<V>, AllocError>
+        ensures match result {
+            Ok(Some(old_v)) => old(self.view()).contains(k) &&
+                old_v == old(self.view())[k] &&
+                self.view() == old(self.view()).insert(k, v)
+            Ok(None) => !old(self.view()).contains(k) &&
+                self.view() == old(self.view()).insert(k, v)
+            Err(_) => self.view() == old(self.view())
+        }
+    {
+        match self.find(k) {
+            Some(i) => {
+                match *self.slots.get(i) {
+                    Full(j, w, g) => {
+                        ghost let s = self.slots.view()
+                        present(s, s.len, i, j, w, g)
+                        self.slots.set(i, Full(k, v, g))
+                        replaced(s, self.slots.view(), s.len, i, k, v, g)
+                        revalued(s, self.slots.view(), i, k, w, v, g)
+                        keeps_homed(s, self.slots.view(), i, Full(k, v, g))
+                        return Ok(Some(w))
+                    }
+                    _ => {}
+                }
+            }
+            None => { absent(self.slots.view(), self.slots.view().len, k) }
+        }
+        let n = self.slots.len()
+        if self.filled >= n - n / 4 || self.used >= n - 1 {
+            match self.grow(a) {
+                Ok(_) => {}
+                Err(e) => { return Err(e) }
+            }
+        }
+        self.place(k, v)
+        Ok(None)
+    }
+
+    /// k, a key, given value v. Never allocates (KEEL-132: how the map moves a key's position).
+    fn set_value(&mut self, k: K, v: V)
+        requires self.view().contains(k)
+        ensures self.view() == old(self.view()).insert(k, v)
+    {
+        match self.find(k) {
+            Some(i) => {
+                match *self.slots.get(i) {
+                    Full(j, w, g) => {
+                        ghost let s = self.slots.view()
+                        present(s, s.len, i, j, w, g)
+                        self.slots.set(i, Full(k, v, g))
+                        replaced(s, self.slots.view(), s.len, i, k, v, g)
+                        revalued(s, self.slots.view(), i, k, w, v, g)
+                        keeps_homed(s, self.slots.view(), i, Full(k, v, g))
+                    }
+                    _ => {}
+                }
+            }
+            None => { absent(self.slots.view(), self.slots.view().len, k) }
+        }
+    }
+
+    /// k and its value removed; the value returned. Never allocates.
+    fn remove(&mut self, k: K) -> Option<V>
+        ensures match result {
+            Some(v) => old(self.view()).contains(k) && v == old(self.view())[k]
+            None => !old(self.view()).contains(k)
+        }
+        ensures self.view() == old(self.view()).remove(k)
+    {
+        match self.find(k) {
+            Some(i) => match *self.slots.get(i) {
+                Full(j, w, g) => {
+                    ghost let s = self.slots.view()
+                    present(s, s.len, i, j, w, g)
+                    self.slots.set(i, Removed)
+                    cleared(s, self.slots.view(), s.len, i, k)
+                    tombstoned(s, self.slots.view(), i)
+                    keeps_homed(s, self.slots.view(), i, Removed)
+                    self.used = self.used - 1
+                    Some(w)
+                }
+                _ => None
+            }
+            None => {
+                absent(self.slots.view(), self.slots.view().len, k)
+                None
+            }
+        }
+    }
+}
+
+// ---- The map (KEEL-132): its keys and values in dense Vecs, position by position, and the
+// index, a Table from each key to its position. A value never moves while its key stays, except
+// the last one, into the place of one removed.
+
+/// The pairs of the first n positions: key i mapped to value i.
+spec fn pairs<K, V>(ks: seq<K>, vs: seq<V>, n: int) -> map<K, V>
+    decreases n
+= if n <= 0 { map.empty() } else { pairs(ks, vs, n - 1).insert(ks[n - 1], vs[n - 1]) }
+
+/// No key at two of the first n positions.
+spec fn distinct<K>(ks: seq<K>, n: int) -> bool =
+    forall i in 0..n: forall j in 0..n: ks[i] == ks[j] ==> i == j
+
+/// The index maps each key to its position, and holds no other key.
+spec fn indexed<K, V>(m: map<K, usize>, ks: seq<K>, vs: seq<V>) -> bool = ks.len == vs.len &&
+    (forall i in 0..ks.len: m.contains(ks[i]) && m[ks[i]] == i) &&
+    (forall (k: K): m.contains(k) ==> m[k] < ks.len && ks[m[k]] == k)
+
+/// An index makes the keys distinct.
+lemma indexed_distinct<K, V>(m: map<K, usize>, ks: seq<K>, vs: seq<V>)
+    requires indexed(m, ks, vs)
+    ensures distinct(ks, ks.len)
+{}
+
+/// A key at none of the first n positions is not among their pairs.
+lemma missing<K, V>(ks: seq<K>, vs: seq<V>, n: int, k: K)
+    requires 0 <= n && n <= ks.len && (forall i in 0..n: ks[i] != k)
+    ensures !pairs(ks, vs, n).contains(k)
+    decreases n
+{
+    reveal pairs
+    if n > 0 { missing(ks, vs, n - 1, k) }
+}
+
+/// n distinct keys make n pairs.
+lemma counted_pairs<K, V>(ks: seq<K>, vs: seq<V>, n: int)
+    requires 0 <= n && n <= ks.len && distinct(ks, ks.len)
+    ensures pairs(ks, vs, n).len == n
+    decreases n
+{
+    reveal pairs
+    if n > 0 {
+        counted_pairs(ks, vs, n - 1)
+        missing(ks, vs, n - 1, ks[n - 1])
+    }
+}
+
+/// The key at position i, among the first n, has the value at i.
+lemma found<K, V>(ks: seq<K>, vs: seq<V>, n: int, i: int)
+    requires 0 <= i && i < n && n <= ks.len && distinct(ks, n)
+    ensures pairs(ks, vs, n).contains(ks[i]) && pairs(ks, vs, n)[ks[i]] == vs[i]
+    decreases n
+{
+    reveal pairs
+    if i < n - 1 { found(ks, vs, n - 1, i) }
+}
+
+/// The pairs of the first n positions depend on nothing after them.
+lemma prefix<K, V>(ks: seq<K>, vs: seq<V>, ks2: seq<K>, vs2: seq<V>, n: int)
+    requires 0 <= n && n <= ks.len && n <= ks2.len && n <= vs.len && n <= vs2.len
+    requires forall i in 0..n: ks2[i] == ks[i] && vs2[i] == vs[i]
+    ensures pairs(ks2, vs2, n) == pairs(ks, vs, n)
+    decreases n
+{
+    reveal pairs
+    if n > 0 { prefix(ks, vs, ks2, vs2, n - 1) }
+}
+
+/// Position i given value v: the pairs with key i's new value.
+lemma revalued_at<K, V>(ks: seq<K>, vs: seq<V>, ws: seq<V>, n: int, i: int, v: V)
+    requires 0 <= i && i < ks.len && 0 <= n && n <= ks.len && ks.len == vs.len
+    requires ws.len == vs.len && ws[i] == v && (forall j in 0..vs.len: j == i || ws[j] == vs[j])
+    requires distinct(ks, ks.len)
+    ensures pairs(ks, ws, n) == (
+        if i < n { pairs(ks, vs, n).insert(ks[i], v) } else { pairs(ks, vs, n) }
+    )
+    decreases n
+{
+    reveal pairs
+    if n > 0 { revalued_at(ks, vs, ws, n - 1, i, v) }
+}
+
+/// The last key and value moved to position i, below the last: among the first m positions, the
+/// pairs without key i and with the last pair.
+lemma relabel<K, V>(ks: seq<K>, vs: seq<V>, ks2: seq<K>, vs2: seq<V>, m: int, i: int, last: int)
+    requires 0 <= i && i < last && last < ks.len && ks.len == vs.len && distinct(ks, ks.len)
+    requires 0 <= m && m <= last && ks2.len >= last && vs2.len >= last
+    requires ks2[i] == ks[last] && vs2[i] == vs[last]
+    requires forall j in 0..last: j == i || (ks2[j] == ks[j] && vs2[j] == vs[j])
+    ensures pairs(ks2, vs2, m) == (
+        if m > i { pairs(ks, vs, m).remove(ks[i]).insert(ks[last], vs[last]) } else { pairs(ks, vs, m) }
+    )
+    decreases m
+{
+    reveal pairs
+    if m > 0 {
+        relabel(ks, vs, ks2, vs2, m - 1, i, last)
+        if m - 1 == i { missing(ks, vs, i, ks[i]) }
+    }
+}
+
+/// The key at position i removed, the last pair moved into its place: the pairs without it.
+lemma swapped<K, V>(ks: seq<K>, vs: seq<V>, ks2: seq<K>, vs2: seq<V>, i: int)
+    requires 0 <= i && i < ks.len && ks.len == vs.len && distinct(ks, ks.len)
+    requires ks2.len == ks.len - 1 && vs2.len == ks.len - 1
+    requires i < ks.len - 1 ==> ks2[i] == ks[ks.len - 1] && vs2[i] == vs[ks.len - 1]
+    requires forall j in 0..ks.len - 1: j == i || (ks2[j] == ks[j] && vs2[j] == vs[j])
+    ensures pairs(ks2, vs2, ks2.len) == pairs(ks, vs, ks.len).remove(ks[i])
+{
+    reveal pairs
+    let last = ks.len - 1
+    if i < last { relabel(ks, vs, ks2, vs2, last, i, last) } else {
+        prefix(ks, vs, ks2, vs2, last)
+        missing(ks, vs, last, ks[last])
+    }
+}
+
+/// A new key and value at the end.
+lemma appended<K, V>(ks: seq<K>, vs: seq<V>, ks2: seq<K>, vs2: seq<V>, k: K, v: V)
+    requires ks.len == vs.len && ks2.len == ks.len + 1 && vs2.len == vs.len + 1
+    requires ks2[ks.len] == k && vs2[vs.len] == v
+    requires forall j in 0..ks.len: ks2[j] == ks[j] && vs2[j] == vs[j]
+    ensures pairs(ks2, vs2, ks2.len) == pairs(ks, vs, ks.len).insert(k, v)
+{
+    reveal pairs
+    prefix(ks, vs, ks2, vs2, ks.len)
+}
+
+/// A key the index does not hold is at no position.
+lemma unindexed<K, V>(m: map<K, usize>, ks: seq<K>, vs: seq<V>, k: K)
+    requires indexed(m, ks, vs) && !m.contains(k)
+    ensures forall i in 0..ks.len: ks[i] != k
+{}
+
+/// A new key at the end, indexed by its position.
+lemma indexed_pushed<K, V>(
+    m: map<K, usize>,
+    ks: seq<K>,
+    vs: seq<V>,
+    m2: map<K, usize>,
+    ks2: seq<K>,
+    vs2: seq<V>,
+    k: K
+)
+    requires indexed(m, ks, vs) && !m.contains(k)
+    requires m2 == m.insert(k, ks.len) &&
+        ks2.len == ks.len + 1 &&
+        vs2.len == vs.len + 1 &&
+        ks2[ks.len] == k
+    requires forall j in 0..ks.len: ks2[j] == ks[j]
+    ensures indexed(m2, ks2, vs2)
+{
+    pushed_positions(m, ks, vs, m2, ks2, k)
+    pushed_keys(m, ks, vs, m2, ks2, k)
+}
+
+lemma pushed_positions<K, V>(
+    m: map<K, usize>,
+    ks: seq<K>,
+    vs: seq<V>,
+    m2: map<K, usize>,
+    ks2: seq<K>,
+    k: K
+)
+    requires forall i in 0..ks.len: m.contains(ks[i]) && m[ks[i]] == i
+    requires !m.contains(k) &&
+        m2 == m.insert(k, ks.len) &&
+        ks2.len == ks.len + 1 &&
+        ks2[ks.len] == k
+    requires forall j in 0..ks.len: ks2[j] == ks[j]
+    ensures forall i in 0..ks2.len: m2.contains(ks2[i]) && m2[ks2[i]] == i
+{}
+
+lemma pushed_keys<K, V>(
+    m: map<K, usize>,
+    ks: seq<K>,
+    vs: seq<V>,
+    m2: map<K, usize>,
+    ks2: seq<K>,
+    k: K
+)
+    requires forall (x: K): m.contains(x) ==> m[x] < ks.len && ks[m[x]] == x
+    requires m2 == m.insert(k, ks.len) && ks2.len == ks.len + 1 && ks2[ks.len] == k
+    requires forall j in 0..ks.len: ks2[j] == ks[j]
+    ensures forall (x: K): m2.contains(x) ==> m2[x] < ks2.len && ks2[m2[x]] == x
+{}
+
+/// Two Vecs popped back to what they were.
+lemma restored<K, V>(ks: seq<K>, vs: seq<V>, ks2: seq<K>, vs2: seq<V>)
+    requires ks2.len == ks.len && vs2.len == vs.len
+    requires forall j in 0..ks.len: ks2[j] == ks[j]
+    requires forall j in 0..vs.len: vs2[j] == vs[j]
+    ensures ks2 == ks && vs2 == vs
+{}
+
+/// The key at i removed and the last key moved into its place: the index told.
+lemma indexed_swapped<K, V>(
+    m: map<K, usize>,
+    ks: seq<K>,
+    vs: seq<V>,
+    m2: map<K, usize>,
+    ks2: seq<K>,
+    vs2: seq<V>,
+    i: int
+)
+    requires indexed(m, ks, vs) && 0 <= i && i < ks.len
+    requires ks2.len == ks.len - 1 && vs2.len == ks.len - 1
+    requires i < ks.len - 1 ==>
+        ks2[i] == ks[ks.len - 1] && m2 == m.insert(ks[ks.len - 1], i).remove(ks[i])
+    requires i == ks.len - 1 ==> m2 == m.remove(ks[i])
+    requires forall j in 0..ks.len - 1: j == i || ks2[j] == ks[j]
+    ensures indexed(m2, ks2, vs2)
+{}
+
+/// A map from keys to values (std.map(3)): its model is `view()`.
+pub struct HashMap<K: Hash + Copy, V> {
+    index: Table<K, usize>
+    keys: Vec<K>
+    vals: Vec<V>
+} invariant indexed(index.view(), keys.view(), vals.view())
+
+impl<K: Hash + Copy, V> HashMap<K, V> {
+    /// The map's model: its keys and their values.
+    pub spec fn view(&self) -> map<K, V> =
+        pairs(self.keys.view(), self.vals.view(), self.keys.view().len)
+
+    /// An empty map, with an index of 8 slots.
+    pub fn new<A: Alloc>(a: &mut A) -> Result<HashMap<K, V>, AllocError>
+        ensures match result {
+            Ok(m) => m.view() == map.empty()
+            Err(_) => true
+        }
+    {
+        let made: Result<Table<K, usize>, AllocError> = Table.new(a)
+        match made {
+            Ok(t) => Ok(HashMap { index: t, keys: Vec.new(), vals: Vec.new() })
+            Err(e) => Err(e)
+        }
+    }
+
+    /// How many keys the map holds.
+    pub fn len(&self) -> usize
+        ensures result == self.view().len
+    {
+        indexed_distinct(self.index.view(), self.keys.view(), self.vals.view())
+        counted_pairs(self.keys.view(), self.vals.view(), self.keys.view().len)
+        self.keys.len()
+    }
+
+    /// Whether k is a key.
+    pub fn contains(&self, k: K) -> bool
+        ensures result == self.view().contains(k)
+    {
+        indexed_distinct(self.index.view(), self.keys.view(), self.vals.view())
+        match self.index.get(k) {
+            Some(i) => {
+                found(self.keys.view(), self.vals.view(), self.keys.view().len, i)
+                true
+            }
+            None => {
+                unindexed(self.index.view(), self.keys.view(), self.vals.view(), k)
+                missing(self.keys.view(), self.vals.view(), self.keys.view().len, k)
+                false
+            }
+        }
+    }
+
+    /// k's value, if k is a key, lent: the result borrows the map.
+    pub fn get(&self, k: K) -> Option<&V>
+        ensures match result {
+            Some(v) => self.view().contains(k) && *v == self.view()[k]
+            None => !self.view().contains(k)
+        }
+    {
+        indexed_distinct(self.index.view(), self.keys.view(), self.vals.view())
+        match self.index.get(k) {
+            Some(i) => {
+                found(self.keys.view(), self.vals.view(), self.keys.view().len, i)
+                Some(self.vals.get(i))
+            }
+            None => {
+                unindexed(self.index.view(), self.keys.view(), self.vals.view(), k)
+                missing(self.keys.view(), self.vals.view(), self.keys.view().len, k)
+                None
+            }
+        }
+    }
+
+    /// k mapped to v, which moves in; the value k had, if it had one, moved out. Err only when
+    /// there was no memory, and then nothing has changed and v has been dropped.
+    pub fn insert<A: Alloc>(&mut self, a: &mut A, k: K, v: V) -> Result<Option<V>, AllocError>
+        ensures match result {
+            Ok(Some(old_v)) => old(self.view()).contains(k) &&
+                old_v == old(self.view())[k] &&
+                self.view() == old(self.view()).insert(k, v)
+            Ok(None) => !old(self.view()).contains(k) &&
+                self.view() == old(self.view()).insert(k, v)
+            Err(_) => self.view() == old(self.view())
+        }
+    {
+        ghost let ks = self.keys.view()
+        ghost let vs = self.vals.view()
+        indexed_distinct(self.index.view(), ks, vs)
+        match self.index.get(k) {
+            Some(i) => {
+                found(ks, vs, ks.len, i)
+                let w = self.vals.replace(i, v)
+                revalued_at(ks, vs, self.vals.view(), ks.len, i, v)
+                return Ok(Some(w))
+            }
+            None => {
+                unindexed(self.index.view(), ks, vs, k)
+                missing(ks, vs, ks.len, k)
+            }
+        }
+        let n = self.keys.len()
+        let pv = self.vals.push(a, v)
+        let _ = pv.is_ok() // the facts of push's contract (BUG-0074)
+        let _ = pv.is_err()
+        match pv {
+            Ok(_) => {}
+            Err(e) => { return Err(e) }
+        }
+        let pk = self.keys.push(a, k)
+        let _ = pk.is_ok()
+        let _ = pk.is_err()
+        match pk {
+            Ok(_) => {}
+            Err(e) => {
+                let _ = self.vals.pop()
+                assert self.vals.view() == vs
+                return Err(e)
+            }
+        }
+        ghost let m = self.index.view()
+        match self.index.insert(a, k, n) {
+            Ok(_) => {
+                appended(ks, vs, self.keys.view(), self.vals.view(), k, v)
+                indexed_pushed(m, ks, vs, self.index.view(), self.keys.view(), self.vals.view(), k)
+                Ok(None)
+            }
+            Err(e) => {
+                let _ = self.keys.pop()
+                let _ = self.vals.pop()
+                restored(ks, vs, self.keys.view(), self.vals.view())
+                Err(e)
+            }
+        }
+    }
+
+    /// k and its value removed; the value moved out. Never allocates.
+    pub fn remove(&mut self, k: K) -> Option<V>
+        ensures match result {
+            Some(v) => old(self.view()).contains(k) && v == old(self.view())[k]
+            None => !old(self.view()).contains(k)
+        }
+        ensures self.view() == old(self.view()).remove(k)
+    {
+        ghost let ks = self.keys.view()
+        ghost let vs = self.vals.view()
+        ghost let m = self.index.view()
+        indexed_distinct(m, ks, vs)
+        match self.index.get(k) {
+            None => {
+                unindexed(m, ks, vs, k)
+                missing(ks, vs, ks.len, k)
+                assert pairs(ks, vs, ks.len).remove(k) == pairs(ks, vs, ks.len)
+                None
+            }
+            Some(i) => {
+                found(ks, vs, ks.len, i)
+                let last = self.keys.len() - 1
+                if i < last {
+                    let kl = *self.keys.get(last)
+                    self.index.set_value(kl, i)
+                    self.keys.set(i, kl)
+                    let _ = self.keys.pop()
+                    match self.vals.pop() {
+                        Some(x) => {
+                            let out = self.vals.replace(i, x)
+                            let _ = self.index.remove(k)
+                            swapped(ks, vs, self.keys.view(), self.vals.view(), i)
+                            indexed_swapped(
+                                m,
+                                ks,
+                                vs,
+                                self.index.view(),
+                                self.keys.view(),
+                                self.vals.view(),
+                                i
+                            )
+                            Some(out)
+                        }
+                        None => None
+                    }
+                } else {
+                    let _ = self.keys.pop()
+                    let out = self.vals.pop()
+                    let _ = self.index.remove(k)
+                    swapped(ks, vs, self.keys.view(), self.vals.view(), i)
+                    indexed_swapped(
+                        m,
+                        ks,
+                        vs,
+                        self.index.view(),
+                        self.keys.view(),
+                        self.vals.view(),
+                        i
+                    )
+                    out
+                }
+            }
+        }
+    }
+}
+
+// ---- Hash for the integers and bool: Fibonacci hashing of the bits, two's complement for the
+// signed types (std.map(3) THE HASH TRAIT)
+
+/// x times 2^64 / phi, wrapped: neighbouring keys spread over the table.
+fn fib(x: u64) -> u64 = x *% 11400714819323198485
+
+/// The two's complement bits of x.
+fn twos(x: i64) -> u64 = if x >= 0 { x as u64 } else { u64.MAX - ((0 - (x + 1)) as u64) }
+
+impl Hash for u8 {
+    fn hash(&self) -> u64 = fib(*self as u64)
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for u16 {
+    fn hash(&self) -> u64 = fib(*self as u64)
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for u32 {
+    fn hash(&self) -> u64 = fib(*self as u64)
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for u64 {
+    fn hash(&self) -> u64 = fib(*self as u64)
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for usize {
+    fn hash(&self) -> u64 = fib(*self as u64)
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for i8 {
+    fn hash(&self) -> u64 = fib(twos(*self as i64))
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for i16 {
+    fn hash(&self) -> u64 = fib(twos(*self as i64))
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for i32 {
+    fn hash(&self) -> u64 = fib(twos(*self as i64))
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for i64 {
+    fn hash(&self) -> u64 = fib(twos(*self as i64))
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for isize {
+    fn hash(&self) -> u64 = fib(twos(*self as i64))
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+impl Hash for bool {
+    fn hash(&self) -> u64 = if *self { fib(1) } else { 0 }
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}
+
+/// One byte into an FNV-1a hash (KEEL-128).
+fn mix(h: u64, x: u8) -> u64 = (h ^ (x as u64)) *% 1099511628211
+
+/// FNV-1a over b's first n bytes: what `hash` on `str` is, in specifications.
+pub spec fn fnv(b: seq<u8>, n: int) -> u64
+    decreases n
+= if n <= 0 || n > b.len { 14695981039346656037 } else { mix(fnv(b, n - 1), b[n - 1]) }
+
+/// FNV-1a over s's bytes.
+pub fn text_hash(s: str) -> u64
+    ensures result == fnv(seq.of(s), s.len)
+{
+    var h: u64 = 14695981039346656037
+    var i: usize = 0
+    while i < s.len
+        invariant i <= s.len && h == fnv(seq.of(s), i)
+        decreases s.len - i
+    {
+        h = mix(h, s[i])
+        i += 1
+    }
+    h
+}
+
+/// Text as a key: FNV-1a over its bytes, and the same bytes (KEEL-128). A map cannot hold a
+/// `str` (it is a reference, keel-ownership(7) rule 4): std.intern(3)'s maps own their text.
+impl Hash for str {
+    fn hash(&self) -> u64 = text_hash(*self)
+
+    fn same(&self, other: &Self) -> bool = *self == *other
+}

@@ -1,0 +1,2 @@
+pub fn bytes(s: str) -> &[u8]
+    ensures result.len == s.len && forall i in 0..s.len: result[i] == s[i]

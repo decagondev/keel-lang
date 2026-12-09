@@ -1,0 +1,9 @@
+# T0005 names a value no arm matches, as precisely as the arms allow (KEEL-026; keel-errors(7)):
+# the payloads too, a struct's fields by name, and an integer as the first value missing.
+# RUN: %{keel} check %S/T0005.kl > out.txt; grep -o 'does not cover `.*`' out.txt
+# EXPECT-OUT: does not cover `Rect(_, _)`
+# EXPECT-OUT: does not cover `Circle(_)`
+# EXPECT-OUT: does not cover `128`
+# EXPECT-OUT: does not cover `Some(false)`
+# EXPECT-OUT: does not cover `Pair { a: false, b: false }`
+# EXPECT-OUT: does not cover `false`

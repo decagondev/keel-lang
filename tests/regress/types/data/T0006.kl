@@ -1,0 +1,32 @@
+// T0006 (KEEL-026): a field or element may change only in a `var` or through `&mut`; a `&mut
+// self` method likewise. An element of a `let` array was an internal error (BUG-0031).
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0006 @ 17:5
+// EXPECT-CODE: T0006 @ 21:5
+// EXPECT-CODE: T0006 @ 23:30
+// EXPECT-CODE: T0006 @ 26:5
+// EXPECT-CODE: T0006 @ 30:5
+// EXPECT-CODE: T0006 @ 32:26
+struct C { n: u32 }
+impl C {
+    fn bump(&mut self) { self.n += 1 }
+}
+fn a() {
+    let c = C { n: 0 }
+    c.n = 1
+}
+fn ok(r: &mut C) { r.n = 2; r.bump() }
+fn b(r: &C) {
+    r.n = 2
+}
+fn d() { let c = C { n: 0 }; c.bump() }
+fn e() {
+    let a = [1u8, 2]
+    a[0] = 3
+}
+fn ok2() { var a = [1u8, 2]; a[0] = 3; var c = C { n: 0 }; c.bump(); c.n = 4 }
+fn f(c: C) {
+    c.n = 5
+}
+fn g(r: &C) { let s = r; s.bump() }

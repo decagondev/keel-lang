@@ -1,0 +1,36 @@
+// A riscv64 kernel for qemu's virt machine (tests/boot, KEEL-084): it prints over the UART, then
+// indexes with a value a trusted function's false contract vouches for. Built with --paranoid,
+// the bounds check fails and the @panic_handler runs; then qemu ends with status 3.
+
+/// The virt machine's UART: a byte written at 0x10000000 is printed.
+trusted fn putc(b: u8) {
+    asm("sb {0}, 0({1})", in(reg) b, in(reg) 0x10000000 as usize, clobber("memory"))
+}
+
+/// Ends qemu with status 3 through its sifive_test device.
+trusted fn exit_failure() {
+    asm("sw {0}, 0({1})", in(reg) 0x33333 as u32, in(reg) 0x100000 as usize, clobber("memory"))
+}
+
+/// A false contract: only --paranoid's bounds check sees what it leads to.
+trusted fn lie(trap: bool) -> usize
+    ensures result < 4
+= if trap { 7 } else { 2 }
+
+@export("kmain")
+fn kmain(trap: bool) {
+    putc(104)
+    putc(105)
+    putc(10)
+    let a: [u8; 4] = [1, 2, 3, 4]
+    putc(a[lie(trap)] + 48)
+    putc(10)
+}
+
+@panic_handler
+fn on_panic(msg: str, at: str) {
+    putc(80)
+    putc(33)
+    putc(10)
+    exit_failure()
+}

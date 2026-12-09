@@ -1,0 +1,7 @@
+# PROOF-002 (KEEL-035): the output of `keel prove` does not depend on -j, for every file in
+# tests/proofs/must_pass/, with and without --fail-fast, human and JSON. The count pins
+# how many comparisons ran. std.num's two files and std.slice's, each about as long as the rest together under ASan,
+# have their own ktests (determinism-num*.ktest, determinism-slice.ktest), so each fits ktest's
+# per-command limit.
+# RUN: sh %S/determinism.sh %{keel} $(ls %S/must_pass/*.kl | grep -v -e '/num' -e '/slice' -e '/map' -e '/intern')
+# EXPECT-OUT: same output in 232 runs

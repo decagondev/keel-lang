@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-002: CI pipeline · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E01</h4><a href="../../epics/E01-foundations/KEEL-001-repository-skeleton-and-cmake-presets.html">KEEL-001: Repository skeleton and CMake presets</a><a class="current" href="../../epics/E01-foundations/KEEL-002-ci-pipeline.html">KEEL-002: CI pipeline</a><a href="../../epics/E01-foundations/KEEL-003-support-arena-interner-span-sourcemap-result.html">KEEL-003: support/: Arena, Interner, Span, SourceMap, Result</a><a href="../../epics/E01-foundations/KEEL-004-diag-diagnostic-diagsink-human-and-json-renderer.html">KEEL-004: diag/: Diagnostic, DiagSink, Human and JSON renderers</a><a href="../../epics/E01-foundations/KEEL-005-ktest-regression-and-smoke-test-runner.html">KEEL-005: ktest: regression and smoke test runner</a><a href="../../epics/E01-foundations/KEEL-006-unit-and-property-test-setup.html">KEEL-006: Unit and property test setup</a><a href="../../epics/E01-foundations/KEEL-007-docs-site-pipeline-and-manual-example-extraction.html">KEEL-007: Docs site pipeline and manual example extraction</a><a href="../../epics/E01-foundations/KEEL-008-living-documents-and-definition-of-done.html">KEEL-008: Living documents and Definition of Done</a><a href="../../epics/E01-foundations/KEEL-009-fuzzing-scaffolding.html">KEEL-009: Fuzzing scaffolding</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E01-foundations</div><h1 id="keel-002-ci-pipeline">KEEL-002: CI pipeline</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E01 Foundations and Process</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W0 Foundations</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S0.1 Buildable skeleton</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-01.2: as a maintainer, I want CI to run every test lane on every PR, so that regressions never reach main</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-001-repository-skeleton-and-cmake-presets.html">KEEL-001</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td><strong>Done</strong> (2026-11-17). One manual step remains: run <code>tools/ci/protect-main.sh &lt;owner/repo&gt;</code> after the first push</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>GitHub Actions (or equivalent) running build, unit, property, smoke, regress, format and site lanes on every PR.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Internal component with no user-facing manual page. Update the matching architecture doc in <code>docs/architecture/</code> instead.</p>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] Matrix: ubuntu gcc/clang, macOS clang (plus gcc release and clang asan-ubsan legs)</li>
+<li>[x] Lanes: build, unit+prop, ktest smoke/regress, clang-format --check, site build (all test labels run in one ctest call per build, see Testing Strategy §6.1)</li>
+<li>[x] ASan/UBSan lane</li>
+<li>[x] Cache Z3 and build dirs (pip cache + ccache. Build trees deliberately <strong>not</strong> cached, see ADR-0013)</li>
+<li>[x] Required checks configured on main (<code>tools/ci/protect-main.sh</code>, required check <code>ci-ok</code>. Must be run once by a repo admin)</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<ul>
+<li><strong>Failing test cannot merge:</strong> the <code>ci-ok</code> gate fails unless every job is <code>success</code>. This is verified locally by <code>ci_gate_blocks_unless_all_green</code> and by mutation M1 (a failing test turns the test lane red). It takes effect on GitHub once <code>protect-main.sh</code> has been run.</li>
+<li><strong>Under 10 minutes:</strong> every job has <code>timeout-minutes</code> ≤ 10. Locally, each build+test lane takes under 5 s. The real wall time (runner start-up, <code>apt</code>, <code>brew</code>) is <strong>not yet measured</strong> and will be recorded in the DEVLOG after the first GitHub run.</li>
+<li><strong>Smoke <code>keel --version</code>:</strong> deferred to KEEL-050, which creates the binary. Its smoke test joins <code>ctest -L smoke</code> and therefore runs in CI with no workflow change. <strong>Done in KEEL-050:</strong> <code>keel_cli_matches_manual</code> runs <code>keel --version</code> in the smoke lane.</li>
+<li><strong>Not run:</strong> <code>actionlint</code>. Downloading it was blocked in the build environment. The structural guardrails CI-001 to CI-005 run instead as a permanent smoke test.</li>
+<li><strong>Decisions:</strong> ADR-0013 (CI design). Resolves Q-10.</li>
+<li><strong>Bugs found and fixed:</strong> BUG-0003 (FindZ3 lost the version of config-package installs; the macOS job would have failed on its first run).</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li>A PR with a failing test cannot merge</li>
+<li>Full CI under 10 minutes at W0</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Smoke: CI itself runs <code>keel --version</code></li>
+</ul><p class="srcline">Source: <code>epics/E01-foundations/KEEL-002-ci-pipeline.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#outcome">Outcome</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

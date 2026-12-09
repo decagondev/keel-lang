@@ -1,0 +1,2 @@
+for i in 0..n { total += a[i] }          // i = 0, 1, ..., n-1
+for i in 0..=n { total += i }            // i = 0, 1, ..., n

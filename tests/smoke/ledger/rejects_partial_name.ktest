@@ -1,0 +1,5 @@
+# LEDGER-005: a fragment of a real test name is not a name (mutation L7: substring matching).
+# RUN: %{python} %S/check_ledger.py --ledger %S/fixtures/partial_name.md --laws-dir %S/fixtures/laws --ctest-names %S/fixtures/ctest_names.txt
+# EXPECT-EXIT: 1
+# EXPECT-OUT: LEDGER-005: FIX-002 (line 4): no ctest test named `FIX-00`
+# EXPECT-OUT: LEDGER-005: FIX-004 (line 5): no ctest test named `area/case`

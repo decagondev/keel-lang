@@ -1,0 +1,11 @@
+fn contains(a: &[u32], key: u32) -> bool {
+    var i: usize = 0
+    while i < a.len
+        invariant i <= a.len
+        decreases a.len - i
+    {
+        if a[i] == key { return true }
+        i += 1
+    }
+    false
+}

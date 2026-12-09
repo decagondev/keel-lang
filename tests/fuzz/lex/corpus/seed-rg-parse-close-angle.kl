@@ -1,0 +1,37 @@
+// A `>` that closes type arguments may begin `>>`, `>=` or `>>=` (keel-syntax(7) TYPES, KEEL-126):
+// in a signature before its body, a `let` annotation before its value, a `const`, nested levels
+// and `::<...>`; and outside type arguments, `>=`, `>>` and `>>=` keep their meaning.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 0
+struct Pair<A, B> {
+    a: A
+    b: B
+}
+
+fn none() -> Option<u32>= None
+
+fn nested() -> Option<Option<u8>>= Some(None)
+
+fn pair<T: Copy>(x: T) -> Pair<T, T>= Pair { a: x, b: x }
+
+const NOTHING: Option<u8>= None
+
+fn id<T>(x: T) -> T = x
+
+fn annotated(c: u8) -> u8 {
+    let x: Option<u8>= Some(c)
+    let y: Option<Option<u8>>= Some(x)
+    var z: Option<u32>= none()
+    z = None
+    let w = id::<Option<Option<u8>>>(y)
+    match w {
+        Some(Some(v)) => v
+        _ => 0
+    }
+}
+
+fn operators(a: u32, b: u32) -> bool {
+    var s = a >> 1
+    s >>= 1
+    a >= b && s >= 0 && (a >> 2) >= b
+}

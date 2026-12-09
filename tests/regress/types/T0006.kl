@@ -1,0 +1,13 @@
+// T0006: assigning to a `let` or a parameter; a `var` may be assigned.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0006 @ 9:5
+// EXPECT-CODE: T0006 @ 10:5
+fn f(n: u32) -> u32 {
+    let a = n
+    var b = n
+    a = 1
+    n += 1
+    b += 1
+    b
+}

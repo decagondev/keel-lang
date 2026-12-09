@@ -1,0 +1,1 @@
+let v = find(&xs, 8).unwrap_or(0)   // an Option<usize>

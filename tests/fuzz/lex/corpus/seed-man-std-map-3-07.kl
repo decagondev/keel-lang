@@ -1,0 +1,8 @@
+pub fn contains(&self, k: K) -> bool
+    ensures result == self.view().contains(k)
+
+pub fn get(&self, k: K) -> Option<&V>
+    ensures match result {
+        Some(v) => self.view().contains(k) && *v == self.view()[k]
+        None => !self.view().contains(k)
+    }

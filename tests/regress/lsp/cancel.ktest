@@ -1,0 +1,4 @@
+# keel-lsp(1) Proving (KEEL-102): quick edits cancel the proving of older text; statuses come for
+# rising versions only, the last one included.
+# RUN: cp %S/Inputs/kinds.kl . && %{python} %S/client.py %{keel} %S/Inputs/cancel.lsp
+# EXPECT-OUT-FILE: golden/cancel.txt

@@ -1,0 +1,13 @@
+trusted fn addr(x: &mut u8) -> *mut u8 = x as *mut u8
+
+trusted fn poke(p: *mut u8) {
+    *p = 7
+}
+
+fn stale() -> u8 {
+    var x: u8 = 1
+    let p = addr(&mut x)
+    x = 1
+    poke(p) // x is unknown from here: `poke` may have written it through p
+    x
+}

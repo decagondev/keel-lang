@@ -1,0 +1,4 @@
+pub spec fn sorted(a: seq<int>) -> bool             // every element is <= every later one
+pub spec fn sum(a: seq<int>, lo: int, hi: int) -> int   // a[lo] + ... + a[hi - 1]
+pub spec fn count(a: seq<int>, x: int, n: int) -> nat   // how many of a[0..n] are x
+pub spec fn is_permutation(a: seq<int>, b: seq<int>) -> bool  // same elements, as many times

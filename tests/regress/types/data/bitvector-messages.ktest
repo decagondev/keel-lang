@@ -1,0 +1,12 @@
+# What keel-proving(7) BIT-VECTOR PROOFS' refusals say (KEEL-088); bitvector.kl pins codes and
+# places.
+# RUN: %{keel} check %S/bitvector.kl 2>&1 | grep -E '^error|help:' | sed 's/^ *//' | sort -u
+# EXPECT-OUT: = help: a spec fn is expanded where a @bitvector function uses it (keel-proving(7) BIT-VECTOR PROOFS)
+# EXPECT-OUT: = help: an item takes each attribute once
+# EXPECT-OUT: = help: bit-vectors hold fixed-width integers (keel-proving(7) BIT-VECTOR PROOFS)
+# EXPECT-OUT: = help: keel-proving(7) BIT-VECTOR PROOFS
+# EXPECT-OUT: error[T0001]: `@bitvector` goes on a function or a lemma
+# EXPECT-OUT: error[T0001]: `@bitvector` is given twice
+# EXPECT-OUT: error[T0001]: `@bitvector` takes no arguments
+# EXPECT-OUT: error[T0001]: a `@bitvector` function returns an integer, a bool or `()`, not a `Option<u32>`
+# EXPECT-OUT: error[T0001]: a `@bitvector` function's parameter is an integer or a bool, not a `[u8; 4]`

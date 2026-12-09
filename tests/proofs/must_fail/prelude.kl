@@ -1,0 +1,25 @@
+// must_fail: a caller of Option's and Result's methods must prove their requires (V0001), and
+// knows nothing more than their contracts (V0002) (KEEL-090).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0001 @ 10:35
+// EXPECT-CODE: V0001 @ 11:38
+// EXPECT-CODE: V0002 @ 13:13
+// EXPECT-CODE: V0002 @ 16:13
+// EXPECT-CODE: V0008 @ 24:5
+fn maybe(o: Option<u32>) -> u32 = o.unwrap()           // o may be None
+fn errs(r: Result<u8, bool>) -> u8 = r.unwrap()        // r may be Err
+fn default_not_value(o: Option<u32>) -> u32
+    ensures result == 7                                 // only when o is None
+= o.unwrap_or(7)
+fn wrong_error(o: Option<u8>) -> Result<u8, bool>
+    ensures o == None ==> result == Err(true)          // the error given is false
+= o.ok_or(false)
+fn big(x: u32) -> bool
+    requires x > 5
+    ensures result
+= true
+fn junction(n: u32) {
+    let ok = n > 5 && big(n)                          // big's requires holds on its side only
+    assert n > 5                                       // not when n <= 5
+}

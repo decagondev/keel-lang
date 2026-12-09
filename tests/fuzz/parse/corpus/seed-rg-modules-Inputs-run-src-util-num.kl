@@ -1,0 +1,11 @@
+pub fn clamp(x: u32, hi: u32) -> u32
+    ensures result <= hi
+= if x > hi { hi } else { x }
+
+fn helper() -> u32
+    ensures result == 5
+= 5
+
+pub fn five() -> u32
+    ensures result == 5
+= helper()

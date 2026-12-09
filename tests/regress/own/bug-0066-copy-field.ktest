@@ -1,0 +1,6 @@
+# BUG-0066: a struct with a Copy field and a field that needs dropping, split by borrowing the
+# second field, was still whole, but the drop check (KEEL_ASSERTIONS builds) counted the Copy
+# field as "not there" and stopped the build with "drops `_2`, which may have moved". Building
+# it must pass the drop check and run.
+# RUN: printf 'use std.vec.{Vec}\nstruct L {\n    pub pos: usize\n    pub items: Vec<u8>\n}\nimpl L {\n    fn new() -> L\n    ensures result.pos == 0\n    = L { pos: 0, items: Vec.new() }\n}\nfn main() -> i32 {\n    let lx = L.new()\n    if lx.items.len() == 0 { 7 } else { 1 }\n}\n' > %t/m.kl && %{keel} -C %t build -q m.kl && %t/.keel/build/m; echo "exit $?"
+# EXPECT-OUT: exit 7

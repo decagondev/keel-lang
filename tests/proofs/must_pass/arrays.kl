@@ -1,0 +1,174 @@
+// must_pass: arrays, slices and quantifiers (KEEL-037). Index bounds (V0004) from requires, loop
+// bounds and invariants; slicing; arrays as values; quantified contracts and invariants, with
+// automatic triggers and an @trigger; exists with a witness from the code.
+// RUN: %{keel} prove --diag=json %s
+
+/// The largest element: forall and exists in the ensures (examples/max_of.kl).
+fn max_of(a: &[i32]) -> i32
+    requires a.len > 0
+    ensures forall i in 0..a.len: result >= a[i]
+    ensures exists i in 0..a.len: result == a[i]
+{
+    var best = a[0]
+    for i in 1..a.len
+        invariant forall j in 0..i: best >= a[j]
+        invariant exists j in 0..i: best == a[j]
+    {
+        if a[i] > best { best = a[i] }
+    }
+    best
+}
+
+/// A linear search with a while loop: the index stays in bounds, and the answer is right.
+fn contains(a: &[u32], key: u32) -> bool
+    ensures result ==> (exists i in 0..a.len: a[i] == key)
+    ensures !result ==> (forall i in 0..a.len: a[i] != key)
+{
+    var i: usize = 0
+    while i < a.len
+        invariant i <= a.len
+        invariant forall j in 0..i: a[j] != key
+        decreases a.len - i
+    {
+        if a[i] == key { return true }
+        i += 1
+    }
+    false
+}
+
+/// Binary search returning a position or a.len (Option is W3): the classic invariants. Sorted is
+/// stated pairwise: from adjacent pairs (`a[i - 1] <= a[i]`) `a[i] <= a[mid]` follows only by
+/// induction, which the solver does not do (keel-proving(7) QUANTIFIERS).
+fn search(a: &[u32], key: u32) -> usize
+    requires forall i in 0..a.len: forall j in i..a.len: a[i] <= a[j]
+    ensures result <= a.len
+    ensures result < a.len ==> a[result] == key
+    ensures result == a.len ==> (forall i in 0..a.len: a[i] != key)
+{
+    var lo: usize = 0
+    var hi = a.len
+    while lo < hi
+        invariant lo <= hi && hi <= a.len
+        invariant forall i in 0..lo: a[i] < key
+        invariant forall i in hi..a.len: a[i] > key
+        decreases hi - lo
+    {
+        let mid = lo + (hi - lo) / 2
+        if a[mid] == key { return mid }
+        if a[mid] < key { lo = mid + 1 } else { hi = mid }
+    }
+    a.len
+}
+
+/// Bounds from a requires, and a write to a local array: the others stay.
+fn third(a: [u32; 4]) -> [u32; 4]
+    ensures result[2] == 0
+    ensures result[0] == a[0] && result[1] == a[1] && result[3] == a[3]
+{
+    var b = a
+    b[2] = 0
+    b
+}
+
+/// Filling an array in a loop: the written prefix is known, the rest is not needed.
+fn zeros() -> [u8; 16]
+    ensures forall i in 0..16usize: result[i] == 0
+{
+    var a = [1u8; 16]
+    for i in 0..16usize
+        invariant forall j in 0..i: a[j] == 0
+    {
+        a[i] = 0
+    }
+    a
+}
+
+/// [x; n], literals, nested arrays, and .len of each.
+fn shapes() {
+    let z = [7u8; 3]
+    assert z[0] == 7 && z[2] == 7 && z.len == 3
+    let xs: [u32; 3] = [4, 5, 6]
+    assert xs[1] == 5
+    var grid = [[0u8; 2]; 3]
+    grid[1][0] = 9
+    assert grid[1][0] == 9 && grid[0][0] == 0 && grid[1][1] == 0
+    assert grid.len == 3 && grid[2].len == 2
+}
+
+/// Slicing: a sub-slice's elements and length, from an array and from a slice.
+fn middle(a: &[u32; 5]) -> u64
+    requires a[1] == 10 && a[2] == 20 && a[3] == 30
+    ensures result == 50
+{
+    let s: &[u32] = &a[1..4]
+    let t: &[u32] = &s[1..=2]
+    assert s.len == 3 && t.len == 2
+    t[0] as u64 + t[1] as u64
+}
+
+/// A &[T; n] passed where a &[T] is expected keeps its length and elements.
+fn sum3(a: &[u32]) -> u64
+    requires a.len == 3
+    ensures result == a[0] + a[1] + a[2]
+= a[0] as u64 + a[1] as u64 + a[2] as u64
+
+fn calls_sum3() -> u64
+    ensures result == 6
+{
+    let xs: [u32; 3] = [1, 2, 3]
+    sum3(&xs)
+}
+
+/// An explicit trigger: f(i) is the pattern, so `assert f(k)` instantiates the requires.
+spec fn small(x: u32) -> bool = x < 100
+
+fn uses_trigger(a: &[u32], k: usize)
+    requires forall i in 0..a.len @trigger(a[i]): small(a[i])
+    requires k < a.len
+{
+    assert small(a[k])
+}
+
+/// A typed binder.
+fn all_small(x: u32) -> bool
+    ensures forall (y: u8): y <= 255
+= true
+
+/// A for loop over a slice's indices: bounds come free.
+fn total(a: &[u32]) -> u64
+    requires a.len <= 1000
+    requires forall i in 0..a.len: a[i] <= 1000
+{
+    var t: u64 = 0
+    for i in 0..a.len
+        invariant t <= i * 1000
+    {
+        t += a[i] as u64
+    }
+    t
+}
+
+/// Inside a quantifier an `if` (or a spec fn's `let`) is a term of the bound variable, so the
+/// per-i value proves (one value for every i would not).
+spec fn twice(x: u32) -> int {
+    let y = x * 2
+    y
+}
+
+fn per_i_values() {
+    assert forall i in 0..3: (if i < 5 { 1 } else { 0 }) == 1
+    assert forall i in 0..10u32: twice(i) == i + i
+}
+
+/// An inclusive quantifier covers its last value.
+fn inclusive(a: &[u32])
+    requires a.len == 3
+    requires forall i in 0..=2: a[i] > 0
+{
+    assert a[2] > 0
+}
+
+/// old() inside a quantifier: the bound variable is the same at entry.
+fn copy(a: [u32; 3]) -> [u32; 3]
+    ensures forall i in 0..3usize: result[i] == old(a[i])
+= a

@@ -1,0 +1,2 @@
+law no_lock_while_open(e: Event): step(Open, e) != Locked
+law locked_needs_unlock(e: Event): e != Unlock ==> step(Locked, e) == Locked

@@ -1,0 +1,17 @@
+error[V0008]: assertion may not hold
+ --> Inputs/datatype-counterexample.kl:5:5
+  |
+5 |     assert a.x == b.x
+  |     ^^^^^^^^^^^^^^^^^ this assert
+  = counterexample: a = P { x: 0, y: 0 }, b = P { x: 1, y: 0 }
+  = help: add the facts it needs before it
+
+error[V0008]: assertion may not hold
+  --> Inputs/datatype-counterexample.kl:10:18
+   |
+10 |     C(v, f) => { assert !f || v < 3; v }
+   |                  ^^^^^^^^^^^^^^^^^^ this assert
+   = counterexample: e = C(3, true)
+   = help: add the facts it needs before it
+
+2 errors

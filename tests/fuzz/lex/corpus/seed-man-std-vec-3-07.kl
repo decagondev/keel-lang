@@ -1,0 +1,5 @@
+pub fn pop(&mut self) -> Option<T>
+    ensures old(self.view()).len == 0 ==> result.is_none() && self.view() == old(self.view())
+    ensures old(self.view()).len > 0 ==>
+        result == Some(old(self.view())[old(self.view()).len - 1]) &&
+        self.view() == old(self.view())[0..old(self.view()).len - 1]

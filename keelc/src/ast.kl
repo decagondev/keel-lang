@@ -1,0 +1,247 @@
+// keelc's syntax tree (KEEL-112, docs/architecture/13-bootstrap.md section 8): one arena of nodes,
+// built bottom up. A rule marks the stack, parses its children (each leaves its node on the
+// stack), and closes: the children move into a contiguous run of `kids` and the new node takes
+// their place. A node's children were all made before it, so each child's id is less than its
+// parent's: what the dump's recursion decreases on.
+//
+// What `keel check --dump-ast` prints (compiler/ast/src/ast.cpp, the Walker) is the contract: a
+// node's tag and flags spell its kind, and its label is text written once into `text`. A hidden
+// node is part of the tree the parser built but not of the dump (a const parameter's type, an
+// impl's trait written as a type, a struct literal's path), or what only the resolver reads
+// (KEEL-113): a generic's parameters and bounds, a `use`'s braced names.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use out.{Out}
+
+/// What a node is: one per kind the dump spells, the flags below choosing among spellings.
+pub enum Tag {
+    Module
+    Attr
+    ErrorItem
+    Use
+    Const
+    ConstAssert
+    Fn
+    Param
+    Returns
+    Requires
+    Ensures
+    Decreases
+    Body
+    Struct
+    Field
+    Invariant
+    Enum
+    Variant
+    Alias
+    Where
+    Trait
+    Law
+    By
+    Impl
+    Test
+    ErrorPattern
+    Pattern
+    PatternField
+    ErrorType
+    Type
+    ErrorStmt
+    Let
+    Reveal
+    Var
+    Assign
+    ExprStmt
+    Return
+    While
+    For
+    Break
+    Continue
+    Assert
+    Assume
+    TrustedStmt
+    LoopInvariant
+    LoopDecreases
+    Array
+    Repeat
+    Old
+    Quant
+    Trigger
+    SelfValue
+    Asm
+    AsmIn
+    AsmOut
+    AsmInOut
+    AsmClobber
+    StructLit
+    FieldInit
+    Match
+    Arm
+    Guard
+    ErrorExpr
+    Int
+    Bool
+    Str
+    Byte
+    Name
+    ResultExpr
+    Paren
+    Unary
+    Cast
+    Index
+    Try
+    Binary
+    Chain
+    Call
+    TypeArgs
+    FieldExpr
+    If
+    Block
+    Tail
+    Ident // hidden: a name; a `use`'s braced names
+    Generics // hidden: `<...>`, its TypeParam, ConstParam (its type a child) and Bound nodes
+    TypeParam
+    ConstParam
+    Bound
+}
+
+/// No token: a node's `name` when it has none.
+pub const NO_TOKEN: usize = 18446744073709551615
+
+/// One node. Spans are byte offsets; `tok` is the index of its first token.
+pub struct Node {
+    pub tag: Tag
+    pub lo: usize
+    pub hi: usize
+    pub tok: usize
+    pub label_lo: usize // its label, text[label_lo..label_hi]; empty if none
+    pub label_hi: usize
+    pub kids_lo: usize // its children, kids[kids_lo..kids_lo + kids_n]
+    pub kids_n: usize
+    pub op: u8 // Binary, Unary, Assign: the operator's index (ast::BinOp, UnOp, AssignOp)
+    pub abi: usize // Fn with is_extern: the ABI string's token
+    pub hidden: bool
+    pub is_pub: bool
+    pub is_trusted: bool
+    pub is_extern: bool
+    pub is_spec: bool
+    pub is_lemma: bool
+    pub is_ghost: bool // `ghost let`
+    pub semicolon: bool // ExprStmt: `expr;`
+    pub eq_body: bool // Body: `body =`
+    pub is_forall: bool // Quant
+    // For the resolver (KEEL-113): the token of the name the node declares or uses (NO_TOKEN if
+    // none), and for a path, its number of segments: tokens name, name + 2, ... (`.` between).
+    pub name: usize
+    pub segs: usize
+}
+
+/// A node with nothing set but where it is.
+pub fn node(tag: Tag, lo: usize, hi: usize, tok: usize) -> Node = Node {
+    tag: tag,
+    lo: lo,
+    hi: hi,
+    tok: tok,
+    label_lo: 0,
+    label_hi: 0,
+    kids_lo: 0,
+    kids_n: 0,
+    op: 0,
+    abi: 0,
+    hidden: false,
+    is_pub: false,
+    is_trusted: false,
+    is_extern: false,
+    is_spec: false,
+    is_lemma: false,
+    is_ghost: false,
+    semicolon: false,
+    eq_body: false,
+    is_forall: false,
+    name: NO_TOKEN,
+    segs: 0
+}
+
+/// The tree being built.
+pub struct Tree {
+    pub nodes: Vec<Node>
+    pub kids: Vec<usize>
+    pub stack: Vec<usize> // the nodes made and not yet a child of another, in order
+    pub text: Out // every label
+    pub failed: bool // a push failed: out of memory
+}
+
+impl Tree {
+    pub fn new() -> Tree =
+        Tree { nodes: Vec.new(), kids: Vec.new(), stack: Vec.new(), text: Out.new(), failed: false }
+
+    /// Where the next node's children start on the stack.
+    pub fn mark(&self) -> usize = self.stack.len()
+
+    /// Where the node on top of the stack is: the mark of a node that takes it as its first child
+    /// (an operator's left operand, a call's callee). The stack's length if it is empty.
+    pub fn top_mark(&self) -> usize = if self.stack.len() > 0 { self.stack.len() - 1 } else { 0 }
+
+    /// The node on top of the stack, if any.
+    pub fn top(&self) -> Option<usize> =
+        if self.stack.len() > 0 { Some(*self.stack.get(self.stack.len() - 1)) } else { None }
+
+    /// Where the next label starts.
+    pub fn label_at(&self) -> usize = self.text.bytes.len()
+
+    /// A node with no children, onto the stack; its id.
+    pub fn leaf(&mut self, a: &mut SysAlloc, n: Node) -> usize {
+        let id = self.nodes.len()
+        let r = self.nodes.push(a, n)
+        if !r.is_ok() {
+            self.failed = true
+            return id
+        }
+        let s = self.stack.push(a, id)
+        if !s.is_ok() { self.failed = true }
+        id
+    }
+
+    /// A node whose children are the stack from `at` up: they move into `kids`, it takes their
+    /// place.
+    pub fn close(&mut self, a: &mut SysAlloc, at: usize, n: Node) -> usize {
+        var m = n
+        m.kids_lo = self.kids.len()
+        let len = self.stack.len()
+        var k = at
+        while k < len
+            decreases len - k
+        {
+            if k >= self.stack.len() { break }
+            let r = self.kids.push(a, *self.stack.get(k))
+            if !r.is_ok() { self.failed = true }
+            k = k + 1
+        }
+        m.kids_n = if at < len { len - at } else { 0 }
+        self.drop_to(at)
+        self.leaf(a, m)
+    }
+
+    /// Forgets the stack from `at` up: those nodes are in no tree (a broken item's parts).
+    pub fn drop_to(&mut self, at: usize) {
+        let len = self.stack.len()
+        var left = if len > at { len - at } else { 0 }
+        while left > 0
+            decreases left
+        {
+            let _ = self.stack.pop()
+            left = left - 1
+        }
+    }
+
+    /// The node on top of the stack stays where it is, but the dump leaves it out.
+    pub fn hide_top(&mut self) {
+        match self.top() {
+            Some(id) => if id < self.nodes.len() {
+                var n = *self.nodes.get(id)
+                n.hidden = true
+                self.nodes.set(id, n)
+            }
+            None => {}
+        }
+    }
+}

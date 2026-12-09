@@ -1,0 +1,119 @@
+// must_pass: traits with laws (keel-generics(7) TRAITS, KEEL-028). Each impl proves its trait's
+// laws (Version's Eq and Ord, Rect's Shape); generic code relies on them (antisymmetry and
+// transitivity of `cmp`, Shape's law) at every type it is used at; `!=`, `<=` and `>=` are `eq`
+// and `cmp`; an impl's method recurses with its own `decreases`; std's `Ord for u32` is proven
+// because the program uses it; a trait method's contract is what callers know.
+// RUN: %{keel} prove --diag=json %s
+struct Version {
+    major: u8
+    minor: u8
+}
+
+impl Eq for Version {
+    fn eq(&self, other: &Self) -> bool = self.major == other.major && self.minor == other.minor
+}
+
+impl Ord for Version {
+    fn cmp(
+        &self,
+        other: &Self
+    ) -> Ordering = if self.major < other.major { Less } else if self.major > other.major { Greater } else if self.minor < other.minor { Less } else if self.minor > other.minor { Greater } else { Equal }
+}
+
+// antisymmetry: `a < b` exactly when `b > a`, for every T: Ord
+fn before<T: Ord>(a: T, b: T) -> bool
+    ensures result == (b > a)
+= a < b
+
+// transitivity
+fn ordered<T: Ord + Copy>(a: T, b: T, c: T) -> bool
+    requires a < b && b < c
+    ensures result
+= a < c
+
+// `eq` and `cmp == Equal` agree (Ord's law `consistent`)
+fn equal_means_eq<T: Ord>(a: T, b: T) -> bool
+    ensures result == a.eq(&b)
+= a.cmp(&b) == Equal
+
+// each operator is `cmp` (or `eq`) as keel-generics(7) OPERATORS AND EQUALITY says
+fn not_equal<T: Eq>(a: T, b: T) -> bool
+    ensures result == !a.eq(&b)
+= a != b
+
+fn at_most<T: Ord>(a: T, b: T) -> bool
+    ensures result == !(a > b)
+= a <= b
+
+fn at_least<T: Ord>(a: T, b: T) -> bool
+    ensures result == !(a < b)
+= a >= b
+
+fn uses_them(v: Version, w: Version, x: u32, y: u32) -> bool {
+    let n = not_equal(v, w) || at_most(v, w) || at_least(v, w)
+
+    let p = before(v, w)
+    let q = before(x, y) // u32: std's Ord for u32 is proven for this program
+    let e = equal_means_eq(v, w)
+    p || q || e || n
+}
+
+fn chain_of_versions(a: Version, b: Version, c: Version) -> bool
+    requires a < b && b < c
+    ensures result
+= ordered(a, b, c)
+
+trait Shape {
+    fn area(&self) -> u32
+        ensures result >= 1
+
+    fn sides(&self) -> u8
+
+    law some_sides(s: Self): s.sides() >= 3
+}
+
+struct Rect {
+    w: u16
+    h: u16
+}
+
+impl Shape for Rect {
+    fn area(&self) -> u32 = (self.w as u32) * (self.h as u32) + 1
+
+    fn sides(&self) -> u8 = 4
+}
+
+// Shape's contract and its law, for every T: Shape
+fn total<T: Shape>(a: &T, b: &T) -> u64
+    ensures result >= 2
+= (a.area() as u64) + (b.area() as u64)
+
+fn polygon<T: Shape>(s: &T) -> bool
+    ensures result
+= s.sides() >= 3
+
+fn rects(r: Rect, q: Rect) -> bool
+    ensures result
+{
+    let t = total(&r, &q)
+    polygon(&r) && t >= 2
+}
+
+// an impl's method may recurse, with its own `decreases` (the only contract it writes)
+trait Steps {
+    fn steps(&self) -> u32
+}
+
+struct Countdown {
+    n: u8
+}
+
+impl Steps for Countdown {
+    fn steps(&self) -> u32
+        decreases self.n
+    {
+        if self.n == 0 { return 0 }
+        let c = Countdown { n: self.n - 1 }
+        c.steps()
+    }
+}

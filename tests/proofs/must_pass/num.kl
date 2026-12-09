@@ -1,0 +1,133 @@
+// must_pass: std.num proven at every integer type (std.num(3), KEEL-091). Each function is generic
+// over `T: Int` and proven per instance, with nothing trusted: here every one at each unsigned
+// type, and in num-signed.kl at each signed one (two files, so that each fits the proof lanes'
+// time limits under ASan). Then code that uses them is proven from their contracts: a checked add either fits or
+// says so, a saturating add stays in range and keeps order, a truncation keeps the low bits, an
+// aligned size is a multiple at most `a - 1` past, a power of two is one, and the bit counts are
+// within the width.
+// RUN: %{keel} prove --diag=json %s
+use std.num
+
+fn at_u8(a: u8, b: u8) -> u32 {
+    let c1 = num.checked_add(a, b)
+    let c2 = num.checked_sub(a, b)
+    let c3 = num.checked_mul(a, b)
+    let c4 = num.checked_div(a, b)
+    let s1 = num.saturating_add(a, b)
+    let s2 = num.saturating_sub(a, b)
+    let s3 = num.saturating_mul(a, b)
+    let t1: i64 = num.trunc(a)
+    let t2: u8 = num.trunc(a)
+    let t3: i8 = num.trunc(b)
+    let z = num.trailing_zeros(b)
+    let o = num.count_ones(a)
+    num.leading_zeros(a)
+}
+
+fn at_u16(a: u16, b: u16) -> u32 {
+    let c1 = num.checked_add(a, b)
+    let c2 = num.checked_sub(a, b)
+    let c3 = num.checked_mul(a, b)
+    let c4 = num.checked_div(a, b)
+    let s1 = num.saturating_add(a, b)
+    let s2 = num.saturating_sub(a, b)
+    let s3 = num.saturating_mul(a, b)
+    let t1: i64 = num.trunc(a)
+    let t2: u8 = num.trunc(a)
+    let t3: i8 = num.trunc(b)
+    let z = num.trailing_zeros(b)
+    let o = num.count_ones(a)
+    num.leading_zeros(a)
+}
+
+fn at_u32(a: u32, b: u32) -> u32 {
+    let c1 = num.checked_add(a, b)
+    let c2 = num.checked_sub(a, b)
+    let c3 = num.checked_mul(a, b)
+    let c4 = num.checked_div(a, b)
+    let s1 = num.saturating_add(a, b)
+    let s2 = num.saturating_sub(a, b)
+    let s3 = num.saturating_mul(a, b)
+    let t1: i64 = num.trunc(a)
+    let t2: u8 = num.trunc(a)
+    let t3: i8 = num.trunc(b)
+    let z = num.trailing_zeros(b)
+    let o = num.count_ones(a)
+    num.leading_zeros(a)
+}
+
+fn at_u64(a: u64, b: u64) -> u32 {
+    let c1 = num.checked_add(a, b)
+    let c2 = num.checked_sub(a, b)
+    let c3 = num.checked_mul(a, b)
+    let c4 = num.checked_div(a, b)
+    let s1 = num.saturating_add(a, b)
+    let s2 = num.saturating_sub(a, b)
+    let s3 = num.saturating_mul(a, b)
+    let t1: i64 = num.trunc(a)
+    let t2: u8 = num.trunc(a)
+    let t3: i8 = num.trunc(b)
+    let z = num.trailing_zeros(b)
+    let o = num.count_ones(a)
+    num.leading_zeros(a)
+}
+
+fn at_usize(a: usize, b: usize) -> u32 {
+    let c1 = num.checked_add(a, b)
+    let c2 = num.checked_sub(a, b)
+    let c3 = num.checked_mul(a, b)
+    let c4 = num.checked_div(a, b)
+    let s1 = num.saturating_add(a, b)
+    let s2 = num.saturating_sub(a, b)
+    let s3 = num.saturating_mul(a, b)
+    let t1: i64 = num.trunc(a)
+    let t2: u8 = num.trunc(a)
+    let t3: i8 = num.trunc(b)
+    let z = num.trailing_zeros(b)
+    let o = num.count_ones(a)
+    num.leading_zeros(a)
+}
+
+fn sum_or_max(a: u32, b: u32) -> u32
+    ensures result == (if a + b <= u32.MAX { a + b } else { u32.MAX })
+= match num.checked_add(a, b) {
+    Some(s) => s
+    None => u32.MAX
+}
+
+fn clamp_add(a: i16, b: i16) -> i16
+    requires b >= 0
+    ensures result >= a
+= num.saturating_add(a, b)
+
+fn low_byte(x: u32) -> u8
+    ensures (result - x) % 256 == 0
+= num.trunc(x)
+
+fn signed_byte(x: u16) -> i8
+    requires x == 200
+    ensures result == -56
+= num.trunc(x)
+
+fn page(n: usize) -> usize
+    requires n <= 1000000
+    ensures result >= n && result % 4096 == 0 && result < n + 4096
+= num.align_up(n, 4096)
+
+fn kib() -> u64
+    ensures result == 1024
+{
+    reveal num.two_to with fuel 11
+    num.pow2(10)
+}
+
+fn width_of_byte(x: u8) -> u32
+    ensures result <= num.bit_len(255)
+= num.count_ones(x)
+
+fn power_of_one() -> bool
+    ensures result
+{
+    reveal num.power_of_two
+    num.is_pow2(1)
+}

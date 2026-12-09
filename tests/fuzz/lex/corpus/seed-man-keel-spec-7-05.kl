@@ -1,0 +1,6 @@
+fn check_front(a: &[u32], mid: usize)
+    requires sorted(a) && mid <= a.len
+    ensures sorted(a[0..mid])
+{
+    sorted_prefix(a, mid)
+}

@@ -1,0 +1,2 @@
+pub fn swap<T>(a: &mut T, b: &mut T)
+    ensures *a == old(*b) && *b == old(*a)

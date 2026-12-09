@@ -1,0 +1,5 @@
+# keel-doc(1) on a package (KEEL-101): with no path, the package of the nearest keel.toml, written
+# into its .keel/doc; each module a page named after it, the root after its file; the index lists
+# them with their item counts and the first sentence of their first item's comment. READ it after --update.
+# RUN: %{keel} new pkg > /dev/null && printf '/// The entry. More here.\npub fn main() {}\n' > pkg/src/main.kl && mkdir -p pkg/src/net && printf '/// Parses addresses.\npub fn parse() -> u32 = 0\n\npub fn other() -> u32 = 1\n' > pkg/src/net/ip.kl && cd pkg/src && %{keel} doc && ls ../.keel/doc && python3 %S/outline.py ../.keel/doc/index.html
+# EXPECT-OUT-FILE: golden/package.txt

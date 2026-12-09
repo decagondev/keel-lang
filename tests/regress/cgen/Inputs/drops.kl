@@ -1,0 +1,30 @@
+use std.io
+
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+        io.println_u64(self.id as u64)
+    }
+}
+
+struct Pair {
+    a: N
+    k: u8
+}
+
+fn take(n: N) {}
+
+fn maybe(c: bool) {
+    let p = Pair { a: N { id: 1 }, k: 2 }
+    let o = Some(N { id: 3 })
+    if c {
+        take(p.a)
+    }
+}
+
+fn main() {
+    maybe(true)
+}

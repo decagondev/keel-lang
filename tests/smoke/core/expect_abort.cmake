@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.25)  # script mode (BUG-0001)
+# Runs PROBE with ARG and passes only if it terminates abnormally AND stderr matches EXPECT.
+# (ctest alone cannot do this: it fails every aborted process before checking output.)
+execute_process(COMMAND ${PROBE} ${ARG} RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE out)
+if(rc EQUAL 0)
+    message(FATAL_ERROR "expected an abort, but '${PROBE} ${ARG}' exited 0. Output:\n${out}")
+endif()
+if(NOT out MATCHES "${EXPECT}")
+    message(FATAL_ERROR "aborted (${rc}) but output did not match '${EXPECT}':\n${out}")
+endif()
+message(STATUS "aborted as expected (${rc}): ${out}")

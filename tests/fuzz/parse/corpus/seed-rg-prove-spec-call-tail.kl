@@ -1,0 +1,18 @@
+// BUG-0043: a block whose value is a call of a spec function (`{ t(x) }`, a branch of an `if` in
+// a contract or a spec body) was lowered as a lemma call, its value dropped, and the HIR validator
+// stopped the compiler ("a block without a value typed int"). Only a call whose value is `()` is
+// a lemma's. Each form here proves.
+// RUN: %{keel} prove %s
+// EXPECT-EXIT: 0
+spec fn t(x: int) -> int = x + 1
+
+spec fn g(x: int) -> int = if x == 0 { 1 } else { t(x) }
+
+spec fn h(x: int) -> int { if x == 0 { t(x) } else { t(x - 1) } }
+
+fn f(x: i32) -> u32
+    requires x == 0
+    ensures result == (if x == 0 { t(0) } else { t(if x >= 0 { x } else { x + 7 }) })
+= 1
+
+law g_at_two(): g(2) == 3

@@ -1,0 +1,8 @@
+// Input of tests/run/keel-test-package.ktest (KEEL-060): the root's tests run first.
+use util.num
+
+fn main() {}
+
+test "root uses a module" {
+    expect(num.inc(1) == 2)
+}

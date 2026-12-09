@@ -1,0 +1,2 @@
+pub fn is_digit(c: u8) -> bool
+    ensures result == (c >= b'0' && c <= b'9')

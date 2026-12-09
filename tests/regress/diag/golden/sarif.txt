@@ -1,0 +1,419 @@
+{
+ "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+ "version": "2.1.0",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "name": "keel",
+     "version": "0.0.0",
+     "semanticVersion": "0.0.0",
+     "informationUri": "https://keel-lang.vortixwave.com/",
+     "rules": [
+      {
+       "id": "D0003",
+       "shortDescription": {
+        "text": "no keel.toml found"
+       },
+       "helpUri": "https://keel-lang.vortixwave.com/manual/keel-errors.7.html#d0003-no-keeltoml-found",
+       "defaultConfiguration": {
+        "level": "error"
+       }
+      },
+      {
+       "id": "N0001",
+       "shortDescription": {
+        "text": "unknown name"
+       },
+       "helpUri": "https://keel-lang.vortixwave.com/manual/keel-errors.7.html#n0001-unknown-name",
+       "defaultConfiguration": {
+        "level": "error"
+       }
+      },
+      {
+       "id": "W0100",
+       "shortDescription": {
+        "text": "flaky proof"
+       },
+       "helpUri": "https://keel-lang.vortixwave.com/manual/keel-errors.7.html#w0100-flaky-proof",
+       "defaultConfiguration": {
+        "level": "warning"
+       }
+      },
+      {
+       "id": "T0001",
+       "shortDescription": {
+        "text": "type mismatch"
+       },
+       "helpUri": "https://keel-lang.vortixwave.com/manual/keel-errors.7.html#t0001-type-mismatch",
+       "defaultConfiguration": {
+        "level": "error"
+       }
+      },
+      {
+       "id": "V0003",
+       "shortDescription": {
+        "text": "arithmetic overflow possible"
+       },
+       "helpUri": "https://keel-lang.vortixwave.com/manual/keel-errors.7.html#v0003-arithmetic-overflow-possible",
+       "defaultConfiguration": {
+        "level": "error"
+       }
+      },
+      {
+       "id": "W0001",
+       "shortDescription": {
+        "text": "unused variable"
+       },
+       "helpUri": "https://keel-lang.vortixwave.com/manual/keel-errors.7.html#w0001-unused-variable",
+       "defaultConfiguration": {
+        "level": "warning"
+       }
+      },
+      {
+       "id": "L0002",
+       "shortDescription": {
+        "text": "unterminated string"
+       },
+       "helpUri": "https://keel-lang.vortixwave.com/manual/keel-errors.7.html#l0002-unterminated-string",
+       "defaultConfiguration": {
+        "level": "error"
+       }
+      }
+     ]
+    }
+   },
+   "originalUriBaseIds": {
+    "SRCROOT": {
+     "uri": "file:///home/me/ring/"
+    },
+    "KEELSTD": {
+     "description": {
+      "text": "keel's standard library, built into keel"
+     }
+    }
+   },
+   "columnKind": "unicodeCodePoints",
+   "results": [
+    {
+     "ruleId": "D0003",
+     "ruleIndex": 0,
+     "level": "error",
+     "message": {
+      "text": "no keel.toml found\nhelp: run `keel new` or pass a file"
+     },
+     "properties": {
+      "notes": [],
+      "help": "run `keel new` or pass a file"
+     }
+    },
+    {
+     "ruleId": "N0001",
+     "ruleIndex": 1,
+     "level": "error",
+     "message": {
+      "text": "unknown name `u32`"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/ring.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 2,
+         "startColumn": 8,
+         "endLine": 2,
+         "endColumn": 11
+        }
+       }
+      }
+     ],
+     "relatedLocations": [
+      {
+       "id": 1,
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/ring.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 2,
+         "startColumn": 8,
+         "endLine": 2,
+         "endColumn": 11
+        }
+       },
+       "message": {
+        "text": "not found in this scope"
+       }
+      }
+     ],
+     "properties": {
+      "notes": []
+     }
+    },
+    {
+     "ruleId": "W0100",
+     "ruleIndex": 2,
+     "level": "note",
+     "message": {
+      "text": "proof of `push` was flaky across seeds"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/ring.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 6,
+         "startColumn": 4,
+         "endLine": 6,
+         "endColumn": 8
+        }
+       }
+      }
+     ],
+     "properties": {
+      "notes": []
+     }
+    },
+    {
+     "ruleId": "T0001",
+     "ruleIndex": 3,
+     "level": "error",
+     "message": {
+      "text": "function body has type `()`\nnote: `push` is declared to return `bool`"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/ring.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 6,
+         "startColumn": 31,
+         "endLine": 8,
+         "endColumn": 2
+        }
+       }
+      }
+     ],
+     "relatedLocations": [
+      {
+       "id": 1,
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/ring.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 6,
+         "startColumn": 31,
+         "endLine": 8,
+         "endColumn": 2
+        }
+       },
+       "message": {
+        "text": "expected `bool`"
+       }
+      },
+      {
+       "id": 2,
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/caf%C3%A9.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 1,
+         "startColumn": 1,
+         "endLine": 1,
+         "endColumn": 4
+        }
+       },
+       "message": {
+        "text": "declared elsewhere"
+       }
+      }
+     ],
+     "properties": {
+      "notes": [
+       "`push` is declared to return `bool`"
+      ]
+     }
+    },
+    {
+     "ruleId": "V0003",
+     "ruleIndex": 4,
+     "level": "error",
+     "message": {
+      "text": "arithmetic overflow possible\ncounterexample: r.head = 4294967295, r.len = 1\nhelp: add `invariant head < 64` to struct Ring"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/ring.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 7,
+         "startColumn": 12,
+         "endLine": 7,
+         "endColumn": 26
+        }
+       }
+      }
+     ],
+     "relatedLocations": [
+      {
+       "id": 1,
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/ring.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 7,
+         "startColumn": 12,
+         "endLine": 7,
+         "endColumn": 26
+        }
+       },
+       "message": {
+        "text": "u32 addition may exceed u32.MAX"
+       }
+      },
+      {
+       "id": 2,
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/ring.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 3,
+         "startColumn": 5,
+         "endLine": 3,
+         "endColumn": 9
+        }
+       },
+       "message": {
+        "text": "`head` has no upper bound"
+       }
+      }
+     ],
+     "properties": {
+      "notes": [],
+      "help": "add `invariant head < 64` to struct Ring",
+      "counterexample": {
+       "r.head": "4294967295",
+       "r.len": "1"
+      }
+     }
+    },
+    {
+     "ruleId": "W0001",
+     "ruleIndex": 5,
+     "level": "warning",
+     "message": {
+      "text": "unused variable `caf\u00e9`\nhelp: remove it or rename it to `_caf\u00e9`"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/caf%C3%A9.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 1,
+         "startColumn": 5,
+         "endLine": 1,
+         "endColumn": 9
+        }
+       }
+      }
+     ],
+     "relatedLocations": [
+      {
+       "id": 1,
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/caf%C3%A9.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 1,
+         "startColumn": 5,
+         "endLine": 1,
+         "endColumn": 9
+        }
+       },
+       "message": {
+        "text": "never read"
+       }
+      }
+     ],
+     "properties": {
+      "notes": [],
+      "help": "remove it or rename it to `_caf\u00e9`"
+     }
+    },
+    {
+     "ruleId": "L0002",
+     "ruleIndex": 6,
+     "level": "error",
+     "message": {
+      "text": "unterminated string"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/caf%C3%A9.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 2,
+         "startColumn": 14,
+         "endLine": 2,
+         "endColumn": 14
+        }
+       }
+      }
+     ],
+     "relatedLocations": [
+      {
+       "id": 1,
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/caf%C3%A9.kl",
+         "uriBaseId": "SRCROOT"
+        },
+        "region": {
+         "startLine": 2,
+         "startColumn": 14,
+         "endLine": 2,
+         "endColumn": 14
+        }
+       },
+       "message": {
+        "text": "string starts at column 9 and is never closed"
+       }
+      }
+     ],
+     "properties": {
+      "notes": []
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+# BUG-0082: `keel check --dump-hir` of a program with inline asm prints an `asm` node; it threw.
+# RUN: %{keel} check --dump-hir %S/Inputs/bug-0082-asm.kl
+# EXPECT-OUT: exec fn halt() -> ()
+# EXPECT-OUT:   body
+# EXPECT-OUT:     block : ()
+# EXPECT-OUT:       asm : ()
+# EXPECT-OUT: exec fn add(x#0: u64, y#1: u64) -> u64
+# EXPECT-OUT:   body
+# EXPECT-OUT:     block : u64
+# EXPECT-OUT:       var r#2: u64
+# EXPECT-OUT:         local x#0 : u64
+# EXPECT-OUT:       expr
+# EXPECT-OUT:         asm : ()
+# EXPECT-OUT:           local r#2 : u64
+# EXPECT-OUT:           local y#1 : u64
+# EXPECT-OUT:       local r#2 : u64

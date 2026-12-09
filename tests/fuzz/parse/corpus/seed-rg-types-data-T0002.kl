@@ -1,0 +1,19 @@
+// T0002 and T0003 (KEEL-026): a variant takes its payload's number of values, in a call and in a
+// pattern; a variant without one, and a field, are not called.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0002 @ 15:15
+// EXPECT-CODE: T0005 @ 16:26
+// EXPECT-CODE: T0002 @ 16:30
+// EXPECT-CODE: T0005 @ 17:26
+// EXPECT-CODE: T0002 @ 17:30
+// EXPECT-CODE: T0003 @ 18:15
+// EXPECT-CODE: T0003 @ 19:22
+enum E { A(u8, u8), B }
+struct P { x: u8 }
+fn ok() -> E = A(1, 2)
+fn a() -> E = A(1)
+fn b(e: E) -> u8 = match e { A(x) => x, B => 0 }
+fn c(e: E) -> u8 = match e { A => 0, B => 1 }
+fn d() -> E = B(1)
+fn f(p: P) -> u8 = p.x()

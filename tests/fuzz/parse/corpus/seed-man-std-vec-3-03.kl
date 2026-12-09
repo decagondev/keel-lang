@@ -1,0 +1,2 @@
+pub fn Vec.with_capacity<A: Alloc>(a: &mut A, n: usize) -> Result<Vec<T>, AllocError>
+    ensures match result { Ok(v) => v.view() == seq.empty(), Err(_) => true }

@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.str(3) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a class="current" href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>STD.STR(3)</span><span>Keel Manual</span><span>STD.STR(3)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="stdstr3">std.str(3)</h1>
+<h2 id="name">NAME</h2>
+<p>std.str: UTF-8 text views, proven slicing and decoding, and proven number parsing</p>
+<p><strong>Available:</strong> W6 (KEEL-093)</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-keel">use std.str
+use std.str.{parse_u32, ParseError}
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>A <code>str</code> is a view of bytes that are valid UTF-8. A string literal is a <code>str</code>, and so is every value of type <code>str</code>: the only ways to make one are a literal, slicing a <code>str</code> at character boundaries, <code>str.from_utf8</code>, which checks, and <code>StrBuf.as_str</code>. Because a <code>str</code> is a reference, it is second-class (keel-ownership(7)). To keep text in a struct, own it in a <code>StrBuf</code>.</p>
+<h2 id="what-the-prover-knows">WHAT THE PROVER KNOWS</h2>
+<p>To the prover a <code>str</code> is its bytes, as a <code>&amp;[u8]</code> is (keel-types(7)):</p>
+<ul>
+<li><strong><code>s.len</code></strong> is its length in bytes;</li>
+<li><strong><code>s[i]</code></strong> is byte <code>i</code>, a <code>u8</code>, with the bounds obligation V0004;</li>
+<li><strong><code>s[i..j]</code></strong> is the <code>str</code> of bytes <code>i</code> to <code>j</code>, with two obligations:</li>
+<li>V0004 for <code>i &lt;= j &lt;= s.len</code>;</li>
+<li><strong>V0016</strong> for <code>i</code> and <code>j</code> being character boundaries, so the slice is valid UTF-8 too;</li>
+<li><strong><code>seq.of(s)</code></strong> is its bytes as a <code>seq&lt;u8&gt;</code>, for specifications.</li>
+</ul>
+<p><strong>Every <code>str</code> is valid UTF-8,</strong> and the prover knows it: <code>utf8(seq.of(s))</code> holds for every <code>s: str</code>, with no assumption to write. A proof about text may rely on it. For example, a byte of <code>s</code> that is not a continuation byte begins a whole character, and that character's bytes are all in <code>s</code>.</p>
+<p><strong>std.str's specifications are opaque outside it</strong> until revealed, as other modules' are (keel-modules(7)). Contracts that mention them still prove from one another: <code>is_boundary(s, i)</code> in a loop invariant, kept by <code>char_len</code>, needs no <code>reveal</code>. To reason about what one means, write <code>reveal is_decimal</code> (or the name it was imported as) in the function. <code>is_boundary</code> is the exception: the prover always knows what it means, so a slice proves wherever <code>is_boundary</code> holds at both ends.</p>
+<p>In specifications, <code>s[i..j]</code> is a <code>str</code> too, and makes no obligation. Out of bounds or off a boundary, it is some <code>str</code> nobody knows anything about, as an index out of bounds is some value (keel-spec(7)).</p>
+<h2 id="specifications">SPECIFICATIONS</h2>
+<pre><code class="language-keel">pub spec fn is_cont(b: u8) -&gt; bool = b &gt;= 0x80 &amp;&amp; b &lt; 0xC0
+</code></pre>
+<p>A continuation byte, <code>10xxxxxx</code>: never the first byte of a character.</p>
+<pre><code class="language-keel">pub spec fn width(b: u8) -&gt; int
+</code></pre>
+<p>The length of the character a first byte <code>b</code> begins: 1 for <code>0x00</code> to <code>0x7F</code>, 2 for <code>0xC2</code> to <code>0xDF</code>, 3 for <code>0xE0</code> to <code>0xEF</code>, 4 for <code>0xF0</code> to <code>0xF4</code>, and 0 for any other byte, which begins no character.</p>
+<pre><code class="language-keel">pub spec fn utf8(b: seq&lt;u8&gt;) -&gt; bool
+</code></pre>
+<p>Valid UTF-8 (RFC 3629), with no overlong forms, surrogates or values above <code>0x10FFFF</code>. Every byte that is not a continuation byte begins a character: <code>width</code> gives its length, its continuation bytes follow, a continuation byte follows nothing else, and the second byte is restricted after <code>0xE0</code>, <code>0xED</code>, <code>0xF0</code> and <code>0xF4</code>.</p>
+<pre><code class="language-keel">pub spec fn is_boundary(s: str, i: int) -&gt; bool = i == s.len || (0 &lt;= i &amp;&amp; i &lt; s.len &amp;&amp; !is_cont(s[i]))
+</code></pre>
+<p>Where a character begins, or the end. Because <code>s</code> is valid UTF-8, a slice between two boundaries is valid UTF-8 as well.</p>
+<pre><code class="language-keel">pub spec fn decode(s: str, i: int) -&gt; int
+</code></pre>
+<p>The code point of the character at boundary <code>i</code>, from its bytes: <code>s[i]</code> alone, or the low bits of <code>s[i]</code> followed by six bits from each continuation byte. It is below <code>0x110000</code> and is not a surrogate (<code>0xD800</code> to <code>0xDFFF</code>).</p>
+<pre><code class="language-keel">pub spec fn is_decimal(s: str) -&gt; bool = s.len &gt; 0 &amp;&amp; forall i in 0..s.len: is_digit(s[i])
+pub spec fn decimal_prefix(s: str, n: int) -&gt; int
+pub spec fn decimal_value(s: str) -&gt; int = decimal_prefix(s, s.len)
+</code></pre>
+<p>The number the first <code>n</code> digits denote: <code>decimal_prefix(s, 0)</code> is 0, and each further digit <code>d</code> makes the value <code>10 * v + d</code>. Leading zeros are allowed: <code>"007"</code> is 7.</p>
+<pre><code class="language-keel">pub spec fn is_signed_decimal(s: str) -&gt; bool
+pub spec fn signed_value(s: str) -&gt; int
+</code></pre>
+<p>An optional <code>-</code> and then a decimal. <code>"-42"</code> is -42. <code>"+42"</code>, <code>"-"</code> and <code>""</code> are not signed decimals.</p>
+<h2 id="api">API</h2>
+<h3 id="bytes-and-comparison">Bytes and comparison</h3>
+<pre><code class="language-keel">pub fn bytes(s: str) -&gt; &amp;[u8]
+    ensures result.len == s.len &amp;&amp; forall i in 0..s.len: result[i] == s[i]
+</code></pre>
+<p>The bytes, as a slice. No copy is made.</p>
+<pre><code class="language-keel">pub fn from_utf8(b: &amp;[u8]) -&gt; Result&lt;str, Utf8Error&gt;
+    ensures match result {
+        Ok(s) =&gt; utf8(seq.of(b)) &amp;&amp; s.len == b.len &amp;&amp; forall i in 0..b.len: s[i] == b[i]
+        Err(e) =&gt; !utf8(seq.of(b)) &amp;&amp; e.valid_up_to &lt;= b.len
+    }
+</code></pre>
+<p>The bytes as a <code>str</code>, after checking them. <code>Utf8Error</code> is a struct, and its field <code>valid_up_to</code> is where the first invalid character begins.</p>
+<pre><code class="language-keel">pub fn eq(a: str, b: str) -&gt; bool
+    ensures result == (a.len == b.len &amp;&amp; forall i in 0..a.len: a[i] == b[i])
+pub fn starts_with(s: str, p: str) -&gt; bool
+    ensures result == (p.len &lt;= s.len &amp;&amp; forall i in 0..p.len: s[i] == p[i])
+pub fn ends_with(s: str, p: str) -&gt; bool
+    ensures result == (p.len &lt;= s.len &amp;&amp; forall i in 0..p.len: s[s.len - p.len + i] == p[i])
+</code></pre>
+<p><code>==</code> and <code>!=</code> on two strs compare their bytes too, in code as in contracts (<code>a == b</code> is <code>seq.of(a) == seq.of(b)</code>). <code>impl Eq for str</code> is <code>eq</code> (KEEL-128), so text can be compared where an <code>Eq</code> is wanted. A <code>str</code> can be compared and hashed (std.map(3)), but never stored in a struct, a <code>Vec</code> or a map (keel-ownership(7) rule 4): std.intern(3) owns text and gives it out by id.</p>
+<h3 id="searching">Searching</h3>
+<pre><code class="language-keel">pub fn find(s: str, b: u8) -&gt; Option&lt;usize&gt;
+    ensures match result {
+        Some(i) =&gt; i &lt; s.len &amp;&amp; s[i] == b &amp;&amp; (forall j in 0..i: s[j] != b) &amp;&amp;
+            (b &lt; 0x80 ==&gt; is_boundary(s, i) &amp;&amp; is_boundary(s, i + 1))
+        None =&gt; forall i in 0..s.len: s[i] != b
+    }
+</code></pre>
+<p>The first byte <code>b</code>. An ASCII <code>b</code>, below <code>0x80</code>, is a whole character, so the position and the one after it are boundaries: <code>s[0..i]</code> and <code>s[i + 1..s.len]</code> prove.</p>
+<pre><code class="language-keel">pub fn find_str(s: str, p: str) -&gt; Option&lt;usize&gt;
+    ensures match result {
+        Some(i) =&gt; matches(s, p, i) &amp;&amp; is_boundary(s, i) &amp;&amp; is_boundary(s, i + p.len) &amp;&amp;
+            forall j in 0..i: !matches(s, p, j)
+        None =&gt; forall i in 0..s.len - p.len + 1: !matches(s, p, i)
+    }
+</code></pre>
+<p>The first place <code>p</code> occurs, where <code>matches(s, p, i)</code> is <code>i + p.len &lt;= s.len &amp;&amp; forall k in 0..p.len: s[i + k] == p[k]</code>. An empty <code>p</code> occurs at 0. Both ends of a match are boundaries, so <code>s[i..i + p.len]</code> makes no V0016. <code>split</code> and <code>split_once</code> are spelled with <code>find</code> or <code>find_str</code> and slicing:</p>
+<pre><code class="language-keel">match str.find(line, b'=') {
+    Some(i) =&gt; { let key = line[0..i]; let value = line[i + 1..line.len] }
+    None =&gt; {}
+}
+</code></pre>
+<h3 id="lemmas">Lemmas</h3>
+<pre><code class="language-keel">pub lemma ascii(s: str, i: int)
+    requires 0 &lt;= i &amp;&amp; i &lt; s.len &amp;&amp; s[i] &lt; 0x80
+    ensures is_boundary(s, i) &amp;&amp; is_boundary(s, i + 1)
+pub lemma sliced(s: str, i: int, j: int)
+    requires 0 &lt;= i &amp;&amp; i &lt;= j &amp;&amp; j &lt;= s.len &amp;&amp; is_boundary(s, i) &amp;&amp; is_boundary(s, j)
+    ensures utf8(seq.of(s)[i..j])
+pub lemma prefix_at_most(s: str, i: int)
+    requires 0 &lt;= i &amp;&amp; i &lt;= s.len
+    ensures is_decimal(s) ==&gt; decimal_value(s) &gt;= decimal_prefix(s, i)
+</code></pre>
+<ul>
+<li><code>ascii</code>: an ASCII byte is a whole character.</li>
+<li><code>sliced</code>: a slice at boundaries is valid UTF-8. This is why the prover may assume it of every <code>str</code> that slicing makes.</li>
+<li><code>prefix_at_most</code>: a parser that stops early, because a number got too big, uses it to show that the whole number is too big too (examples/parse_u32.kl).</li>
+</ul>
+<h3 id="trimming">Trimming</h3>
+<pre><code class="language-keel">pub spec fn is_space(b: u8) -&gt; bool = b == b' ' || b == b'\t' || b == b'\n' || b == b'\r'
+pub fn trim_start(s: str) -&gt; str
+pub fn trim_end(s: str) -&gt; str
+pub fn trim(s: str) -&gt; str
+</code></pre>
+<p><code>s</code> without its leading ASCII whitespace, its trailing ASCII whitespace, or both. The contracts say exactly which slice of <code>s</code> the result is. For example, <code>trim</code>'s says there are <code>a &lt;= b</code> such that <code>result</code> is <code>s[a..b]</code>, no byte before <code>a</code> or from <code>b</code> on is anything but whitespace, and, unless the result is empty, its first and last bytes are not whitespace.</p>
+<h3 id="characters">Characters</h3>
+<pre><code class="language-keel">pub fn char_len(s: str, i: usize) -&gt; usize
+    requires is_boundary(s, i) &amp;&amp; i &lt; s.len
+    ensures result == width(s[i]) &amp;&amp; 1 &lt;= result &amp;&amp; result &lt;= 4
+    ensures i + result &lt;= s.len &amp;&amp; is_boundary(s, i + result)
+pub fn char_at(s: str, i: usize) -&gt; u32
+    requires is_boundary(s, i) &amp;&amp; i &lt; s.len
+    ensures result == decode(s, i) &amp;&amp; result &lt; 0x110000 &amp;&amp; !(0xD800 &lt;= result &amp;&amp; result &lt;= 0xDFFF)
+</code></pre>
+<p>The length and the code point of the character at a boundary. There is no iterator yet; a loop steps by <code>char_len</code>:</p>
+<pre><code class="language-keel">var i: usize = 0
+while i &lt; s.len
+    invariant is_boundary(s, i) &amp;&amp; i &lt;= s.len
+    decreases s.len - i
+{
+    let c = str.char_at(s, i)
+    i += str.char_len(s, i)
+}
+</code></pre>
+<h3 id="numbers">Numbers</h3>
+<pre><code class="language-keel">pub enum ParseError { Empty, NotDigit, Overflow }
+pub struct Utf8Error { pub valid_up_to: usize }
+
+pub fn parse_u32(s: str) -&gt; Result&lt;u32, ParseError&gt;
+    ensures match result {
+        Ok(v) =&gt; is_decimal(s) &amp;&amp; v == decimal_value(s)
+        Err(_) =&gt; !is_decimal(s) || decimal_value(s) &gt; u32.MAX
+    }
+pub fn parse_u64(s: str) -&gt; Result&lt;u64, ParseError&gt;    // likewise, with u64.MAX
+pub fn parse_i64(s: str) -&gt; Result&lt;i64, ParseError&gt;
+    ensures match result {
+        Ok(v) =&gt; is_signed_decimal(s) &amp;&amp; v == signed_value(s)
+        Err(_) =&gt; !is_signed_decimal(s) || signed_value(s) &lt; i64.MIN || signed_value(s) &gt; i64.MAX
+    }
+</code></pre>
+<p>The number <code>s</code> spells, in decimal, and nothing else: no spaces, no <code>+</code>, no <code>_</code>. Trim first if needed. The error says why:
+- <code>Empty</code> for <code>""</code> (or a lone <code>-</code>);
+- <code>NotDigit</code> for any other byte;
+- <code>Overflow</code> for a number out of range.</p>
+<pre><code class="language-keel">pub fn is_digit(c: u8) -&gt; bool
+    ensures result == (c &gt;= b'0' &amp;&amp; c &lt;= b'9')
+</code></pre>
+<h3 id="strbuf">StrBuf</h3>
+<pre><code class="language-keel">pub struct StrBuf
+</code></pre>
+<p>A growable string that owns its bytes, which are a <code>Vec&lt;u8&gt;</code> (std.vec(3)). A <code>StrBuf</code> is valid UTF-8 at all times: that is its struct invariant.</p>
+<pre><code class="language-keel">pub fn StrBuf.new() -&gt; StrBuf
+pub spec fn view(&amp;self) -&gt; seq&lt;u8&gt;
+pub fn len(&amp;self) -&gt; usize
+pub fn push_str&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, s: str) -&gt; Result&lt;(), AllocError&gt;
+    ensures result.is_ok() ==&gt; self.view() == old(self.view()) + seq.of(s)
+    ensures result.is_err() ==&gt; self.view() == old(self.view())
+pub fn push_char&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, c: u32) -&gt; Result&lt;(), AllocError&gt;
+    requires c &lt; 0x110000 &amp;&amp; !(0xD800 &lt;= c &amp;&amp; c &lt;= 0xDFFF)
+pub fn as_str(&amp;self) -&gt; str
+pub fn push_u64&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, n: u64) -&gt; Result&lt;(), AllocError&gt;
+    ensures match result {
+        Ok(_) =&gt; self.view() == old(self.view()) + decimal(n)
+        Err(_) =&gt; self.view() == old(self.view())
+    }
+pub fn push_i64&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, n: i64) -&gt; Result&lt;(), AllocError&gt;
+    ensures match result {
+        Ok(_) =&gt; self.view() == old(self.view()) + signed_decimal(n)
+        Err(_) =&gt; self.view() == old(self.view())
+    }
+
+pub spec fn decimal(n: int) -&gt; seq&lt;u8&gt;         // n &gt;= 0 in decimal: &quot;0&quot;, &quot;7&quot;, &quot;42&quot;, no leading 0
+pub spec fn decimal_digits(n: int) -&gt; seq&lt;u8&gt;  // n's digits: none for 0; decimal(n) for n &gt; 0
+pub spec fn signed_decimal(n: int) -&gt; seq&lt;u8&gt;  // decimal(n), after a '-' when n &lt; 0
+</code></pre>
+<ul>
+<li><strong><code>push_str</code> and <code>push_char</code> append, or fail and change nothing.</strong> <code>push_char</code> writes the character's UTF-8 encoding.</li>
+<li><strong><code>push_u64</code> and <code>push_i64</code> append a number in decimal</strong> (KEEL-110), or fail and change nothing. Their contracts say exactly which bytes. <code>decimal_digits(n)</code> is a recursive spec function: <code>decimal_digits(n / 10)</code> and then the last digit. <code>decimal(n)</code> is that for <code>n &gt; 0</code>, and <code>"0"</code> for 0. A client that reveals both can know the bytes (<code>reveal decimal</code>, <code>reveal decimal_digits with fuel 3</code> for three digits). <code>i64.MIN</code> is written in full, <code>-9223372036854775808</code>.</li>
+<li><strong><code>as_str</code> views the contents</strong> for as long as the <code>StrBuf</code> is not changed.</li>
+<li><strong>The contracts state the contents as <code>self.view()</code>, a <code>seq&lt;u8&gt;</code>.</strong></li>
+<li><strong>Its memory is freed when it is dropped,</strong> as a <code>Vec</code>'s is (std.vec(3)).</li>
+</ul>
+<h2 id="examples">EXAMPLES</h2>
+<!-- test: check W6 -->
+
+<pre><code class="language-keel">use std.str
+use std.str.{parse_u32, ParseError, is_decimal, decimal_value}
+
+/// The value of `key=value` when the key is `port`, if it is a number.
+fn port(line: str) -&gt; Option&lt;u32&gt; {
+    match str.find(line, b'=') {
+        Some(i) =&gt; {
+            if !str.eq(line[0..i], &quot;port&quot;) { return None }
+            match parse_u32(str.trim(line[i + 1..line.len])) {
+                Ok(v) =&gt; Some(v)
+                Err(_) =&gt; None
+            }
+        }
+        None =&gt; None
+    }
+}
+</code></pre>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-types.7.html">keel-types(7)</a>, <a href="keel-proving.7.html">keel-proving(7)</a>, <a href="std.vec.3.html">std.vec(3)</a>, <a href="std.slice.3.html">std.slice(3)</a>, <a href="keel-examples.7.html">keel-examples(7)</a></p><p class="srcline">Source: <code>manual/std.str.3.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#what-the-prover-knows">WHAT THE PROVER KNOWS</a></li><li class="l2"><a href="#specifications">SPECIFICATIONS</a></li><li class="l2"><a href="#api">API</a></li><li class="l3"><a href="#bytes-and-comparison">Bytes and comparison</a></li><li class="l3"><a href="#searching">Searching</a></li><li class="l3"><a href="#lemmas">Lemmas</a></li><li class="l3"><a href="#trimming">Trimming</a></li><li class="l3"><a href="#characters">Characters</a></li><li class="l3"><a href="#numbers">Numbers</a></li><li class="l3"><a href="#strbuf">StrBuf</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

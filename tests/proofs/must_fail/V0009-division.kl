@@ -1,0 +1,14 @@
+// must_fail V0009: an unguarded divisor, a remainder by an unguarded divisor, and i32.MIN / -1,
+// which a non-zero divisor alone does not rule out.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0009 @ 8:33
+// EXPECT-CODE: V0009 @ 10:33
+// EXPECT-CODE: V0009 @ 14:3
+fn div(a: u32, b: u32) -> u32 = a / b
+
+fn rem(a: u64, b: u64) -> u64 = a % b
+
+fn signed(a: i32, b: i32) -> i32
+    requires b != 0
+= a / b

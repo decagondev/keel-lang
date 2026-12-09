@@ -1,0 +1,10 @@
+# Every malformed tag is reported: unknown kind, missing wave, not directly above the fence, unknown
+# diagnostic code, wrong fence language, unterminated block.
+# RUN: %{python} %S/../../../tools/manual/extract_examples.py --manual %S/fixtures/bad --check
+# EXPECT-EXIT: 1
+# EXPECT-OUT: problems.7.md:3: bad tag 'chek W1' (want check|run|fail:CODE and a wave, e.g. 'check W1')
+# EXPECT-OUT: problems.7.md:8: bad tag 'check' (want check|run|fail:CODE and a wave, e.g. 'check W1')
+# EXPECT-OUT: problems.7.md:13: tag must be directly above a ```keel fence
+# EXPECT-OUT: problems.7.md:19: V0999 is not a code in keel-errors(7)
+# EXPECT-OUT: problems.7.md:24: tag must be directly above a ```keel fence
+# EXPECT-OUT: problems.7.md:29: unterminated ```keel block

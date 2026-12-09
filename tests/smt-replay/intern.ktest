@@ -1,0 +1,5 @@
+# SMTOUT-001 for std.intern's corpus file (KEEL-128): every .smt2 that `keel prove --smt-out`
+# writes for must_pass/intern.kl replays with the z3 binary to keel's own verdict. Apart from
+# must_pass.ktest, as map.ktest is, to keep each within ktest's per-command limit.
+# RUN: sh %S/smt-replay.sh --proven %{keel} %{z3} %S/../proofs/must_pass/intern.kl
+# EXPECT-OUT: 876 queries replayed to keel's verdict

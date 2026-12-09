@@ -1,0 +1,8 @@
+// A trait's parse errors (KEEL-028): an item in the first column ends the trait, so a lost `}`
+// costs one message (keel-syntax(7)).
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0002 @ 8:1
+trait Shape {
+    fn area(&self) -> u32
+fn after() -> u8 = 1

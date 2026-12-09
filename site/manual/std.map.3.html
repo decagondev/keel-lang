@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.map(3) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a class="current" href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>STD.MAP(3)</span><span>Keel Manual</span><span>STD.MAP(3)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="stdmap3">std.map(3)</h1>
+<h2 id="name">NAME</h2>
+<p>std.map: a verified hash map, proven against a spec <code>map&lt;K, V&gt;</code></p>
+<p><strong>Available:</strong> W6 (KEEL-095)</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-keel">use std.map.{HashMap, Hash}
+use std.alloc.{SysAlloc}
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p><code>HashMap&lt;K, V&gt;</code> keeps its values in a dense <code>Vec&lt;V&gt;</code>, in the order they were inserted, its keys in a <code>Vec&lt;K&gt;</code> beside them, and an <em>index</em>: a table of slots that maps each key to its position, with open addressing and linear probing (KEEL-132):</p>
+<ul>
+<li><strong>A key's place in the index</strong> is its <em>home</em> slot, <code>k.hash() % capacity</code>, or the first slot after it that was free. After the last slot comes slot 0. Each full slot records its key's home, so the proofs about probe paths never reason about <code>%</code>.</li>
+<li><strong>Removing a key leaves a tombstone in the index,</strong> so the keys after it on the same probe path can still be found. Its value is taken out, and the last value moves into its place, so the values stay dense.</li>
+<li><strong>The index grows when it fills.</strong> When live keys and tombstones would take more than three quarters of it, <code>insert</code> moves the keys to a table twice as large, without the tombstones. Every key's home is computed again for the new size. The values do not move.</li>
+</ul>
+<p>Every function is proven against the map's model, <code>m.view()</code>, a spec <code>map&lt;K, V&gt;</code> (std.spec(3)). So a caller reasons about a <code>HashMap</code> as about the mathematical map: after <code>m.insert(a, 3, 7)</code>, <code>m.view()[3] == 7</code>. Nothing in std.map is trusted. It is built on std.vec(3).</p>
+<p><strong>Keys are <code>Copy</code>:</strong> integers, <code>bool</code>, and structs and enums of them. <strong>Values may own memory</strong> (KEEL-132): a <code>Vec</code>, a <code>StrBuf</code>, a <code>Box</code>. <code>insert</code> moves a value in, and gives back the one it replaces; <code>remove</code> moves the value out; <code>get</code> lends it, as an <code>Option&lt;&amp;V&gt;</code> that borrows the map. The map drops the values it still holds when it is dropped. A <code>str</code> can be neither a key nor a value, since no struct holds one (keel-ownership(7) rule 4): std.intern(3) keys by text.</p>
+<h2 id="the-hash-trait">THE HASH TRAIT</h2>
+<pre><code class="language-keel">pub trait Hash {
+    fn hash(&amp;self) -&gt; u64
+    fn same(&amp;self, other: &amp;Self) -&gt; bool
+
+    law identity(a: Self, b: Self): a.same(&amp;b) == (a == b)
+}
+</code></pre>
+<ul>
+<li><strong><code>hash</code></strong> is any function of the key. A poor one makes the map slower, never wrong.</li>
+<li><strong><code>same</code> is how the map compares keys,</strong> and its law says it is identity, <code>==</code> in a contract (keel-generics(7) OPERATORS AND EQUALITY). That is what lets the map's model be a <code>map&lt;K, V&gt;</code> with exact contracts. A key type whose equality ignores part of the value (case-insensitive text, say) cannot implement <code>Hash</code>.</li>
+<li><strong>std.map implements <code>Hash</code></strong> for every integer type, <code>bool</code> and <code>str</code>. The integers hash by Fibonacci hashing of their bits, a wrapping multiply by 2^64 / φ; a signed one's bits are its two's complement. A <code>str</code> hashes by FNV-1a over its bytes (KEEL-128): <code>text_hash(s)</code>, whose contract is <code>result == fnv(seq.of(s), s.len)</code>, with <code>pub spec fn fnv(b: seq&lt;u8&gt;, n: int) -&gt; u64</code> the hash of <code>b</code>'s first <code>n</code> bytes. A <code>HashMap&lt;str, V&gt;</code> cannot exist, since no struct holds a <code>str</code> (keel-ownership(7) rule 4): the impl is for hashing views, as std.intern(3) does with the text it owns.</li>
+<li><strong><code>hash</code> and <code>same</code> have <code>=</code> bodies</strong> in an impl, so the proofs can see them (keel-functions(7)). A method with a block body cannot be used in the map's specs.</li>
+<li><strong>Your own type</strong> can implement <code>Hash</code> in its own module (keel-generics(7) IMPLS):</li>
+</ul>
+<pre><code class="language-keel">struct Point { x: u32, y: u32 }
+
+impl Hash for Point {
+    fn hash(&amp;self) -&gt; u64 = (self.x as u64) * 1000003 + self.y as u64
+    fn same(&amp;self, other: &amp;Self) -&gt; bool = self.x == other.x &amp;&amp; self.y == other.y
+}
+</code></pre>
+<p>The law is proven for each impl, as every law is: an impl whose <code>same</code> ignores a field is <code>T0020</code>.</p>
+<h2 id="api">API</h2>
+<pre><code class="language-keel">pub struct HashMap&lt;K: Hash + Copy, V&gt;
+impl&lt;K: Hash + Copy, V&gt; HashMap&lt;K, V&gt;
+pub spec fn view(&amp;self) -&gt; map&lt;K, V&gt;
+</code></pre>
+<p>The map's model, which every contract below is stated in. <code>K: Hash + Copy</code> is a bound on the struct itself (keel-generics(7) BOUNDS): its invariant hashes its keys, and its index holds copies of them. <code>V</code> has no bound.</p>
+<pre><code class="language-keel">pub fn HashMap.new&lt;A: Alloc&gt;(a: &amp;mut A) -&gt; Result&lt;HashMap&lt;K, V&gt;, AllocError&gt;
+    ensures match result { Ok(m) =&gt; m.view() == map.empty(), Err(_) =&gt; true }
+</code></pre>
+<p>An empty map with a table of 8 slots.</p>
+<pre><code class="language-keel">pub fn len(&amp;self) -&gt; usize
+    ensures result == self.view().len
+</code></pre>
+<p>How many keys the map holds.</p>
+<pre><code class="language-keel">pub fn contains(&amp;self, k: K) -&gt; bool
+    ensures result == self.view().contains(k)
+
+pub fn get(&amp;self, k: K) -&gt; Option&lt;&amp;V&gt;
+    ensures match result {
+        Some(v) =&gt; self.view().contains(k) &amp;&amp; *v == self.view()[k]
+        None =&gt; !self.view().contains(k)
+    }
+</code></pre>
+<p>Whether <code>k</code> is a key, and its value, lent: the result borrows the map (keel-ownership(7) rule 5), so the map cannot change while it is used. For a <code>Copy</code> value, <code>*v</code> copies it out.</p>
+<pre><code class="language-keel">pub fn insert&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, k: K, v: V) -&gt; Result&lt;Option&lt;V&gt;, AllocError&gt;
+    ensures match result {
+        Ok(Some(old_v)) =&gt; old(self.view()).contains(k) &amp;&amp; old_v == old(self.view())[k] &amp;&amp;
+            self.view() == old(self.view()).insert(k, v)
+        Ok(None) =&gt; !old(self.view()).contains(k) &amp;&amp; self.view() == old(self.view()).insert(k, v)
+        Err(_) =&gt; self.view() == old(self.view())
+    }
+</code></pre>
+<p><code>k</code> mapped to <code>v</code>, which moves into the map. The result is the value <code>k</code> had, if it had one, moved out to the caller. <code>Err</code> only if memory ran out: for the index to grow, or for the key or the value. Then the map has not changed, and <code>v</code> has been dropped (as std.vec(3)'s <code>push</code> drops what it cannot hold).</p>
+<pre><code class="language-keel">pub fn remove(&amp;mut self, k: K) -&gt; Option&lt;V&gt;
+    ensures match result {
+        Some(v) =&gt; old(self.view()).contains(k) &amp;&amp; v == old(self.view())[k]
+        None =&gt; !old(self.view()).contains(k)
+    }
+    ensures self.view() == old(self.view()).remove(k)
+</code></pre>
+<p><code>k</code> and its value removed, and the value moved out to the caller. Removing never allocates.</p>
+<h2 id="what-is-proven">WHAT IS PROVEN</h2>
+<p>Each function's contract, and the map's invariant, which every function keeps:</p>
+<ul>
+<li><strong>The model.</strong> <code>view()</code> is the keys with their values, position by position: the key at position <code>i</code> maps to the value at position <code>i</code>.</li>
+<li><strong>The index.</strong> It maps each key to its position, and holds no other key: so no key is at two positions.</li>
+<li><strong>Homes.</strong> Each full slot of the index records its key's <code>k.hash() % capacity</code>.</li>
+<li><strong>Probe paths.</strong> Every slot from a key's home up to the key's own slot is in use or a tombstone, never empty. So a search from the home that reaches an empty slot has seen every place the key could be.</li>
+<li><strong><code>len</code></strong> is the number of keys, fewer than the index's slots. So a key that is not there always has a free slot on its path.</li>
+</ul>
+<p>Growing is proven too: the new index maps every key to the position it had. Removing moves the last value into the removed one's position, and the index is told.</p>
+<h2 id="examples">EXAMPLES</h2>
+<!-- test: check W6 -->
+
+<pre><code class="language-keel">use std.map.{HashMap}
+use std.alloc.{AllocError, SysAlloc}
+
+/// How many times each byte occurs, and how many distinct bytes there are.
+fn distinct(text: &amp;[u8]) -&gt; usize {
+    var heap = SysAlloc.new()
+    let made: Result&lt;HashMap&lt;u8, u64&gt;, AllocError&gt; = HashMap.new(&amp;mut heap)
+    match made {
+        Ok(m) =&gt; {
+            var counts = m
+            for i in 0..text.len {
+                let n = match counts.get(text[i]) {
+                    Some(c) =&gt; *c
+                    None =&gt; 0
+                }
+                if n &lt; u64.MAX { let _ = counts.insert(&amp;mut heap, text[i], n + 1) }
+            }
+            counts.len()
+        }
+        Err(_) =&gt; 0
+    }
+}
+</code></pre>
+<p>Values that own memory: a list of words per length, each a <code>Vec</code> moved into the map, appended to by taking it out and putting it back, and dropped with the map.</p>
+<!-- test: run W7 -->
+
+<pre><code class="language-keel">use std.map.{HashMap}
+use std.vec.{Vec}
+use std.alloc.{AllocError, SysAlloc}
+use std.io
+
+fn main() {
+    var a = SysAlloc.new()
+    let made: Result&lt;HashMap&lt;u64, Vec&lt;u8&gt;&gt;, AllocError&gt; = HashMap.new(&amp;mut a)
+    match made {
+        Ok(m) =&gt; {
+            var by_len = m
+            let words = [3, 5, 3, 4, 5, 3]
+            for i in 0..words.len {
+                let n = words[i] as u64
+                var list: Vec&lt;u8&gt; = match by_len.remove(n) {
+                    Some(l) =&gt; l
+                    None =&gt; Vec.new()
+                }
+                let _ = list.push(&amp;mut a, i as u8)
+                let _ = by_len.insert(&amp;mut a, n, list)
+            }
+            match by_len.get(3) {
+                Some(l) =&gt; io.println_u64(l.len() as u64)
+                None =&gt; {}
+            }
+            io.println_u64(by_len.len() as u64)
+        }
+        Err(_) =&gt; {}
+    }
+}
+</code></pre>
+<p>prints <code>3</code> (three words of length 3) and <code>3</code> (three lengths). The lists are dropped with the map.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="std.spec.3.html">std.spec(3)</a>, <a href="std.vec.3.html">std.vec(3)</a>, <a href="std.core.3.html">std.core(3)</a>, <a href="keel-generics.7.html">keel-generics(7)</a></p><p class="srcline">Source: <code>manual/std.map.3.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#the-hash-trait">THE HASH TRAIT</a></li><li class="l2"><a href="#api">API</a></li><li class="l2"><a href="#what-is-proven">WHAT IS PROVEN</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

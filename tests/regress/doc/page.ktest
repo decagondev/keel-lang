@@ -1,0 +1,6 @@
+# Golden: keel-doc(1) The pages (KEEL-101), a whole page as HTML: the site's look (style.css, the
+# manual's header), the module list and the entries at the side, anchors on entries. And the
+# pages written: index.html, the module's page, style.css, which is the site's own. READ it after
+# --update.
+# RUN: cp %S/Inputs/markdown.kl . && %{keel} doc markdown.kl -o out && ls out && cmp out/style.css %S/../../../tools/site/style.css && echo "style.css is the site's" && cat out/markdown.html
+# EXPECT-OUT-FILE: golden/page.txt

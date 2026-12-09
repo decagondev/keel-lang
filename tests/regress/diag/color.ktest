@@ -1,0 +1,4 @@
+# Golden color rendering of the diagnostics fixture (KEEL-004; migrated to ktest in KEEL-005).
+# After a deliberate change: ktest --update, then READ the new golden line by line (BUG-0007).
+# RUN: %{diag_fixture} color
+# EXPECT-OUT-FILE: golden/color.txt

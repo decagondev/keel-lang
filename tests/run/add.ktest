@@ -1,0 +1,3 @@
+# examples/add.kl, proven and run through the whole C matrix (KEEL-058).
+# RUN: sh %S/run_matrix.sh %{keel} %S/../../examples/add.kl
+# EXPECT-OUT: 42

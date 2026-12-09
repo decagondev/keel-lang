@@ -1,0 +1,15 @@
+struct Point {   pub x:u32,  y :  Option<Option<u8>>  } invariant x>0
+enum Shape {
+    Empty
+    Rect(u32,u32),
+}
+type Port=u16 where self>=1024
+impl Point {
+    fn norm(&self)->u32=self.x
+    fn set(&mut self,v:u32){self.x=v}
+}
+test "shapes" {
+    let p = Point{x:1,y:None}
+    let a = match s { Shape.Empty=>0, Rect(w,h) if w>0=>w*h, Point{x,y:0}=>x, -1..=9=>1, _=>2 }
+    if (Point { x: 1, y: None }) == p { a } else { 0 };
+}

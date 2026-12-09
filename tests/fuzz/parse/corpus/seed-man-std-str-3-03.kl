@@ -1,0 +1,1 @@
+pub spec fn width(b: u8) -> int

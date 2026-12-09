@@ -1,0 +1,17 @@
+== in pkg/src/net
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/pkg/
+rules: T0001
+T0001 error src/net/ipv4.kl@SRCROOT 1:25-1:29 expected `u32`, found `bool`
+== from outside, with -C
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/pkg/
+rules: T0001
+T0001 error src/net/ipv4.kl@SRCROOT 1:25-1:29 expected `u32`, found `bool`
+== no keel.toml
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/empty/
+rules: D0003
+D0003 error (nowhere) no keel.toml in this directory or any parent
+  | help: give a .kl file, or create a package with `keel new`
+  properties: help

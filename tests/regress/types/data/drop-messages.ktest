@@ -1,0 +1,5 @@
+# What `impl Drop for u8` says (keel-ownership(7) DROP, KEEL-073). drop.kl pins its code and place;
+# the orphan rule would refuse it at the same place too (neither Drop nor u8 is the program's), so
+# only the message tells that the rule that fired is Drop's own: an integer owns nothing to drop.
+# RUN: %{keel} check %S/drop.kl 2>&1 | grep -o 'error\[T0001\]: an impl of `Drop` is for a struct or an enum.*'
+# EXPECT-OUT: error[T0001]: an impl of `Drop` is for a struct or an enum: `u8` owns nothing to drop

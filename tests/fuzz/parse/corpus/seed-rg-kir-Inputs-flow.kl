@@ -1,0 +1,33 @@
+// The input of tests/regress/kir/flow.ktest (KEEL-070): each kind of control flow and place.
+struct Ring {
+    buf: [u32; 4]
+    len: usize
+} invariant len <= 4
+
+fn push(r: &mut Ring, x: u32) -> bool {
+    if r.len == 4 { return false }
+    r.buf[r.len] = x
+    r.len += 1
+    true
+}
+
+fn sum(r: &Ring) -> u64 {
+    var t: u64 = 0
+    for i in 0..r.len {
+        if r.buf[i] == 0 { continue }
+        t += r.buf[i] as u64
+    }
+    t
+}
+
+fn first(o: Option<u32>, ok: bool) -> u32
+= match o {
+    Some(x) if ok && x > 1 => x,
+    Some(_) => 1,
+    None => 0,
+}
+
+test "push" {
+    var r = Ring { buf: [0; 4], len: 0 }
+    expect(push(&mut r, 3))
+}

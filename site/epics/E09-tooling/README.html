@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E09: Developer Tooling · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a class="current" href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E09</h4><a href="../../epics/E09-tooling/KEEL-100-keel-fmt.html">KEEL-100: keel fmt</a><a href="../../epics/E09-tooling/KEEL-101-keel-doc.html">KEEL-101: keel doc</a><a href="../../epics/E09-tooling/KEEL-102-keel-lsp-mvp.html">KEEL-102: keel lsp MVP</a><a href="../../epics/E09-tooling/KEEL-103-keel-explain-and-the-errors-manual.html">KEEL-103: keel explain and the errors manual</a><a href="../../epics/E09-tooling/KEEL-104-sarif-renderer.html">KEEL-104: SARIF renderer</a><a href="../../epics/E09-tooling/KEEL-105-agent-kit.html">KEEL-105: Agent kit</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E09-tooling</div><h1 id="e09-developer-tooling">E09: Developer Tooling</h1>
+<p><strong>Goal:</strong> Make Keel pleasant: formatter, docs, editor support, diagnostics for machines, and first-class agent support.</p>
+<h2 id="user-stories">User stories</h2>
+<ul>
+<li><strong>US-09.1</strong>: As a Keel programmer, I want one canonical format, so that code reviews are about logic, not style.</li>
+<li><strong>US-09.2</strong>: As a Keel programmer, I want live proof status in my editor, so that I see what's proven as I type.</li>
+<li><strong>US-09.3</strong>: As an AI agent, I want a guide and stable JSON output, so that I can write Keel and proofs autonomously.</li>
+<li><strong>US-09.4</strong>: As a Keel programmer, I want <code>keel explain CODE</code>, so that every error teaches me something.</li>
+</ul>
+<h2 id="tickets">Tickets</h2>
+<table>
+<thead>
+<tr>
+<th>Ticket</th>
+<th>Title</th>
+<th>Wave</th>
+<th>Slice</th>
+<th>Depends on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="KEEL-103-keel-explain-and-the-errors-manual.html">KEEL-103</a></td>
+<td>keel explain and the errors manual</td>
+<td>W2</td>
+<td>S2.3</td>
+<td>KEEL-004</td>
+</tr>
+<tr>
+<td><a href="KEEL-100-keel-fmt.html">KEEL-100</a></td>
+<td>keel fmt</td>
+<td>W6</td>
+<td>S6.1</td>
+<td>KEEL-014</td>
+</tr>
+<tr>
+<td><a href="KEEL-101-keel-doc.html">KEEL-101</a></td>
+<td>keel doc</td>
+<td>W6</td>
+<td>S6.1</td>
+<td>KEEL-090</td>
+</tr>
+<tr>
+<td><a href="KEEL-102-keel-lsp-mvp.html">KEEL-102</a></td>
+<td>keel lsp MVP</td>
+<td>W6</td>
+<td>S6.1</td>
+<td>KEEL-100, KEEL-038</td>
+</tr>
+<tr>
+<td><a href="KEEL-104-sarif-renderer.html">KEEL-104</a></td>
+<td>SARIF renderer</td>
+<td>W6</td>
+<td>S6.3</td>
+<td>KEEL-004</td>
+</tr>
+<tr>
+<td><a href="KEEL-105-agent-kit.html">KEEL-105</a></td>
+<td>Agent kit</td>
+<td>W6</td>
+<td>S6.3</td>
+<td>KEEL-055, KEEL-039</td>
+</tr>
+</tbody>
+</table>
+<h2 id="dependency-graph">Dependency graph</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    KEEL_103[&quot;KEEL-103: keel explain and the errors manual&quot;]
+    KEEL_100[&quot;KEEL-100: keel fmt&quot;]
+    KEEL_101[&quot;KEEL-101: keel doc&quot;]
+    KEEL_102[&quot;KEEL-102: keel lsp MVP&quot;]
+    KEEL_104[&quot;KEEL-104: SARIF renderer&quot;]
+    KEEL_105[&quot;KEEL-105: Agent kit&quot;]
+    KEEL_004([&quot;KEEL-004&quot;]) -.-&gt; KEEL_103
+    KEEL_014([&quot;KEEL-014&quot;]) -.-&gt; KEEL_100
+    KEEL_090([&quot;KEEL-090&quot;]) -.-&gt; KEEL_101
+    KEEL_100 --&gt; KEEL_102
+    KEEL_038([&quot;KEEL-038&quot;]) -.-&gt; KEEL_102
+    KEEL_004([&quot;KEEL-004&quot;]) -.-&gt; KEEL_104
+    KEEL_055([&quot;KEEL-055&quot;]) -.-&gt; KEEL_105
+    KEEL_039([&quot;KEEL-039&quot;]) -.-&gt; KEEL_105
+</pre></div><p class="srcline">Source: <code>epics/E09-tooling/README.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#user-stories">User stories</a></li><li class="l2"><a href="#tickets">Tickets</a></li><li class="l2"><a href="#dependency-graph">Dependency graph</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

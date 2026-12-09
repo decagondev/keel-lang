@@ -1,0 +1,7 @@
+# Golden: counterexamples in human output (KEEL-034): source names, values as Keel literals, and
+# only the variables the failing obligation depends on (the goal, the path, and what defines them).
+# Values come from Z3's model, so this golden pins the pinned Z3 version's choice of witness.
+# READ it after --update: every listed state must really break the obligation.
+# RUN: %{keel} -C %S prove --no-cache Inputs/counterexample.kl
+# EXPECT-EXIT: 1
+# EXPECT-OUT-FILE: golden/counterexample.txt

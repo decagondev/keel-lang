@@ -1,0 +1,6 @@
+pub fn remove(&mut self, k: K) -> Option<V>
+    ensures match result {
+        Some(v) => old(self.view()).contains(k) && v == old(self.view())[k]
+        None => !old(self.view()).contains(k)
+    }
+    ensures self.view() == old(self.view()).remove(k)

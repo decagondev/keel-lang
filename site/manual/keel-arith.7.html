@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-arith(7) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a class="current" href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-ARITH(7)</span><span>Keel Manual</span><span>KEEL-ARITH(7)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-arith7">keel-arith(7)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-arith: how integer arithmetic works</p>
+<p><strong>Available:</strong> W1</p>
+<h2 id="two-worlds">TWO WORLDS</h2>
+<p>The meaning of <code>+</code> depends on <strong>where it is written</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Executable code (function bodies)</td>
+<td><strong>Machine arithmetic.</strong> The result must fit the type, and the compiler must prove it.</td>
+</tr>
+<tr>
+<td>Contracts, <code>spec fn</code>, <code>law</code>, <code>ghost</code> code</td>
+<td><strong>Mathematical arithmetic.</strong> Unbounded integers. Nothing overflows.</td>
+</tr>
+</tbody>
+</table>
+<p>Precisely, mathematical arithmetic applies in <code>requires</code>, <code>ensures</code>, <code>decreases</code>, loop <code>invariant</code> and <code>decreases</code>, <code>assert</code>, a struct's <code>invariant</code>, a type alias's <code>where</code>, a <code>spec fn</code> or <code>lemma</code>, a <code>law</code> and its <code>by</code> proof, and the initializer of a <code>ghost let</code>. Everywhere else in a function body it is machine arithmetic. These places are the <em>spec</em> and <em>ghost</em> modes of keel-contracts(7) MODES.</p>
+<p>There, integers of any types mix, and arithmetic gives an <code>int</code>, an unbounded integer. <code>nat</code> is an <code>int</code> that is at least 0. Both are spec-only types (<code>T0012</code> in compiled code).</p>
+<!-- test: check W1 -->
+
+<pre><code class="language-keel">fn add(a: u32, b: u32) -&gt; u32
+    requires a + b &lt;= u32.MAX // mathematical: the true sum
+    ensures result == a + b // mathematical
+= a + b // machine: proven not to overflow
+</code></pre>
+<h2 id="proof-obligations">PROOF OBLIGATIONS</h2>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Obligation</th>
+<th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a + b</code>, <code>a - b</code>, <code>a * b</code>, unary <code>-a</code></td>
+<td>result fits in the type</td>
+<td>V0003</td>
+</tr>
+<tr>
+<td><code>a / b</code>, <code>a % b</code></td>
+<td><code>b != 0</code>, and not <code>T.MIN / -1</code> for signed types</td>
+<td>V0009</td>
+</tr>
+<tr>
+<td><code>x as T</code></td>
+<td>value fits in <code>T</code></td>
+<td>V0010</td>
+</tr>
+<tr>
+<td><code>a &lt;&lt; n</code>, <code>a &gt;&gt; n</code></td>
+<td><code>n &lt; bit width</code></td>
+<td>V0015</td>
+</tr>
+</tbody>
+</table>
+<p>Nothing is checked at run time. If a property cannot be proven, the program does not compile.</p>
+<h2 id="wrapping-arithmetic">WRAPPING ARITHMETIC</h2>
+<p>When you <em>want</em> modular arithmetic (hashes, checksums, ring counters), say so:</p>
+<pre><code class="language-keel">let h = h *% 31 +% (c as u32)      // wraps modulo 2^32
+</code></pre>
+<p><code>+% -% *%</code> never produce obligations. For saturating, checked or overflowing variants, see <a href="std.num.3.html">std.num(3)</a>.</p>
+<p>The result is the mathematical result modulo <code>2^n</code> for an <code>n</code>-bit type, read back in the type's range: <code>255u8 +% 1</code> is <code>0</code>, and <code>127i8 +% 1</code> is <code>-128</code> (two's complement). The prover knows these values exactly, so a contract may say what a wrapping operation gives.</p>
+<p>In contracts and ghost code too, a wrapping operator is <strong>not</strong> mathematical: it keeps its operands' type and wraps at its width, so <code>w +% 10 == 4</code> holds for a <code>u8</code> <code>w</code> of 250 wherever it is written. Both sides must be the same machine integer type (a literal takes the other side's). On <code>int</code> or <code>nat</code>, which have no width, and on two different types, it is T0001: convert with <code>as</code> first, <code>(x as u32) +% 1</code>.</p>
+<h2 id="casts">CASTS</h2>
+<p><code>as</code> converts between integer types and is <strong>always value-preserving</strong>. Widening (<code>u8 as u32</code>) is trivially proven. Narrowing (<code>u32 as u8</code>) requires a proof that the value fits. To deliberately truncate, use <code>num.trunc</code> (std.num(3)): <code>let low: u8 = num.trunc(x)</code>.</p>
+<h2 id="division">DIVISION</h2>
+<p>Division truncates toward zero. <code>%</code> has the sign of the dividend, as in C: <code>-7 / 2</code> is <code>-3</code> and <code>-7 % 2</code> is <code>-1</code>. The prover uses exactly this meaning. In specifications a division by zero is not an error, and its value is unspecified: a contract that divides should say why the divisor is not zero.</p>
+<h2 id="bitwise-operations">BITWISE OPERATIONS</h2>
+<p><code>&amp; | ^ &lt;&lt; &gt;&gt;</code> work on unsigned and signed types. Proofs about them use a fast approximate model by default: the prover knows only that the result is a value of the type (and, for a shift, proves the amount is below the bit width, V0015). Functions that need exact bit-level reasoning add <code>@bitvector</code> (W5, keel-proving(7) BIT-VECTOR PROOFS).</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-contracts.7.html">keel-contracts(7)</a>, <a href="std.num.3.html">std.num(3)</a></p><p class="srcline">Source: <code>manual/keel-arith.7.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#two-worlds">TWO WORLDS</a></li><li class="l2"><a href="#proof-obligations">PROOF OBLIGATIONS</a></li><li class="l2"><a href="#wrapping-arithmetic">WRAPPING ARITHMETIC</a></li><li class="l2"><a href="#casts">CASTS</a></li><li class="l2"><a href="#division">DIVISION</a></li><li class="l2"><a href="#bitwise-operations">BITWISE OPERATIONS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

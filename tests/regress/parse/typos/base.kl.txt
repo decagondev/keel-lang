@@ -1,0 +1,28 @@
+use std.io
+
+/// Adds two numbers whose sum fits.
+fn add(a: u64, b: u64) -> u64
+    requires a + b <= u64.MAX
+    ensures result == a + b
+= a + b
+
+fn clamp(x: i32, lo: i32, hi: i32) -> i32
+    requires lo <= hi
+    ensures lo <= result <= hi
+= if x < lo { lo } else if x > hi { hi } else { x }
+
+fn total(n: u64) -> u64 {
+    var sum = 0
+    let step = add(n, 1)
+    sum += step * 2
+    if sum > 100 {
+        io.println("big")
+    }
+    assert sum >= step
+    sum
+}
+
+fn main() {
+    let t = total(5)
+    io.println_u64(t)
+}

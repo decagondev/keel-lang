@@ -1,0 +1,7 @@
+# PROOF-001 (KEEL-038): the proof cache is transparent. Every file in tests/proofs/must_pass/ prints
+# the same cold, warm and with --no-cache, human and JSON; a warm run adds nothing to the cache
+# when nothing needs proving again. The count pins how many comparisons ran. std.num's two files and
+# std.slice's are cache-num.ktest's and cache-slice.ktest's, so each fits ktest's per-command
+# limit under ASan.
+# RUN: sh %S/cache.sh %{keel} $(ls %S/must_pass/*.kl | grep -v -e '/num' -e '/slice' -e '/map' -e '/intern')
+# EXPECT-OUT: same output in 116 cold, warm and uncached runs

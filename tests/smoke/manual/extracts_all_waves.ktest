@@ -1,0 +1,6 @@
+# Raising the wave adds the W2 example; the W1 examples are unchanged.
+# RUN: %{python} %S/../../../tools/manual/extract_examples.py --manual %S/fixtures/good --out %t/out --max-wave 2
+# RUN: cd %t/out && ls
+# EXPECT-OUT: sample.7-1.kl
+# EXPECT-OUT: sample.7-2.kl
+# EXPECT-OUT: sample.7-3.kl

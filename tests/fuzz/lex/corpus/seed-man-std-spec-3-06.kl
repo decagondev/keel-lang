@@ -1,0 +1,9 @@
+use std.spec.{sum, sum_split}
+
+fn halves(a: &[u8]) -> u64
+    requires a.len <= 1000
+{
+    ghost let s = seq.of(a)
+    sum_split(s, 0, a.len / 2, a.len)
+    0
+}

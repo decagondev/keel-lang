@@ -1,0 +1,23 @@
+// tests/regress/audit: one of each kind keel-audit(1) lists that a program writes, and an
+// `assume` inside a `trusted fn` whose line counts once.
+
+extern "C" fn abs(x: i32) -> i32
+
+/// Reads a byte through a raw pointer.
+trusted fn peek(p: *u8) -> u8 {
+    assume(true)
+
+    *p
+}
+
+fn safe(x: u32) -> u32 {
+    var y = x
+    trusted {
+        // a comment line, which is not code
+        assume(y < 10)
+    }
+    y
+}
+
+fn main() {
+}

@@ -1,0 +1,51 @@
+== clamp
+proved 2 obligations
+fn clamp: 1 obligation
+1. V0002 Inputs/explain.kl:3:13 proven
+   goal:    x <= hi
+   knowing: 0 < hi
+            !(hi < x)
+exit 0
+== half
+proved 2 obligations
+fn half: 1 obligation
+1. V0004 Inputs/explain.kl:11:3 proven
+   goal:    0 <= i && i < a.len
+   knowing: i < a.len
+exit 0
+== none
+proved 2 obligations
+fn none: 0 obligations
+exit 0
+== bad, through_a_call
+error[V0003]: arithmetic overflow possible
+ --> Inputs/explain-fails.kl:1:23
+  |
+1 | fn bad(x: u8) -> u8 = x + 1
+  |                       ^^^^^ u8 addition may overflow
+  = counterexample: x = 255
+  = help: add a `requires` that bounds the operands, widen the type, or use a wrapping operator (`+%`) if wrapping is meant
+
+error[V0011]: not proved: an assignment to this place is not proved
+  --> Inputs/explain-fails.kl:11:5
+   |
+11 |     *pick(&mut p) = 9
+   |     ^^^^^^^^^^^^^^^^^
+   = help: see keel-proving(7) for what each wave proves
+
+2 errors
+fn bad: 1 obligation
+1. V0003 Inputs/explain-fails.kl:1:23 failed
+   goal:    0 <= x + 1 && x + 1 <= 255
+   knowing: (nothing beyond the types)
+fn through_a_call: 1 obligation
+1. V0011 Inputs/explain-fails.kl:11:5 not supported yet
+   why:     an assignment to this place is not proved
+== nosuch
+proved 2 obligations
+keel: `--explain`: no function `nosuch` in Inputs/explain.kl
+exit 2
+== json
+{"schema":1,"keel":"0.0.0"}
+{"summary":{"errors":0,"warnings":0,"notes":0}}
+{"function":"half","index":1,"code":"V0004","line":11,"column":3,"status":"proven","goal":"0 <= i && i < a.len","knowing":["i < a.len"]}

@@ -1,0 +1,43 @@
+// bench/sort (KEEL-061): std.slice.sort, the proven heap sort, on 2^18 pseudo-random u32s, 20
+// times. sort.c is the same heap sort by hand in C, qsort.c C's qsort; all print one checksum.
+use std.io
+use std.slice
+use std.num
+
+const N: usize = 262144
+
+const ROUNDS: u32 = 20
+
+/// xorshift64 (Marsaglia): the generator both sides share.
+fn next(s: u64) -> u64 {
+    var x = s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    x
+}
+
+fn main() {
+    var a = [0u32; 262144]
+    var seed: u64 = 88172645463325252
+    var check: u64 = 0
+    var r: u32 = 0
+    while r < ROUNDS
+        decreases ROUNDS - r
+    {
+        var i: usize = 0
+        while i < N
+            invariant i <= N
+            decreases N - i
+        {
+            seed = next(seed)
+            a[i] = num.trunc(seed >> 32)
+            i += 1
+        }
+        slice.sort(&mut a)
+        check = check *% 31 +% (a[0] as u64) +% (a[N / 2] as u64) +% (a[N - 1] as u64)
+        r += 1
+    }
+    io.print_u64(check)
+    io.println("")
+}

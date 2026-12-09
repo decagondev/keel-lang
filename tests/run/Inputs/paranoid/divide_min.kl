@@ -1,0 +1,9 @@
+// paranoid: i32.MIN % -1, which C leaves undefined (V0009).
+use std.io
+
+fn rem(a: i32, b: i32) -> i32 = a % b
+
+fn main() {
+    io.println_i64(rem(-7, 2) as i64)
+    io.println_i64(rem(-2147483648, -1) as i64)
+}

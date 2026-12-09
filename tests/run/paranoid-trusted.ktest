@@ -1,0 +1,8 @@
+# KEEL-059's acceptance, closed by KEEL-080 (PARANOID-001): a proven program whose `trusted fn` has a
+# false `ensures` is built by `keel run --paranoid` itself, and stops at the bounds check its
+# caller's proof relied on, with exit status 101. Proving it reports nothing: a trusted body is
+# not verified (keel-trusted(7)).
+# RUN: %{keel} prove %S/Inputs/trusted/false_contract.kl; %{keel} run --paranoid %S/Inputs/trusted/false_contract.kl; echo "exit $?"
+# EXPECT-OUT: proved 2 obligations
+# EXPECT-OUT: before
+# EXPECT-OUT: exit 101

@@ -1,0 +1,4 @@
+# keel-lsp(1) Proving (KEEL-102): every row of the code lens table (proving, proven, cached,
+# nothing to prove, failed with a count, trusted, blocked), in keel/proofStatus too.
+# RUN: cp %S/Inputs/kinds.kl . && %{python} %S/client.py %{keel} %S/Inputs/proof.lsp
+# EXPECT-OUT-FILE: golden/proof.txt

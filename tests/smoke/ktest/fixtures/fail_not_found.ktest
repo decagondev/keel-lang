@@ -1,0 +1,1 @@
+# RUN: ./relative/tool-that-does-not-exist

@@ -1,0 +1,52 @@
+// run: the refill rule's drops (keel-ownership(7) MOVES, KEEL-091) on every compiler and level,
+// and under ASan and UBSan: an element moved out of an array behind a reference and put back, at
+// a literal index and at a variable one. The write that puts it back drops nothing (the value it
+// replaces was moved out), so each N is dropped exactly once: the moved one by `keep`, the new
+// ones with the array at the end of main, in order.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 2
+// EXPECT-OUT: d2
+// EXPECT-OUT: mid
+// EXPECT-OUT: 1
+// EXPECT-OUT: d1
+// EXPECT-OUT: end
+// EXPECT-OUT: d4
+// EXPECT-OUT: d3
+use std.io
+
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+        io.print("d")
+        io.println_u64(self.id as u64)
+    }
+}
+
+fn keep(n: N) {
+    io.println_u64(n.id as u64)
+}
+
+fn element(a: &mut [N; 2], v: N) {
+    let t = a[1]
+    a[1] = v
+    keep(t)
+}
+
+fn at(a: &mut [N; 2], i: usize, v: N)
+    requires i < 2
+{
+    let t = a[i]
+    a[i] = v
+    keep(t)
+}
+
+fn main() {
+    var a = [N { id: 1 }, N { id: 2 }]
+    element(&mut a, N { id: 3 })
+    io.println("mid")
+    at(&mut a, 0, N { id: 4 })
+    io.println("end")
+}

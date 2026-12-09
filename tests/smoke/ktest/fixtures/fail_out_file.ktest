@@ -1,0 +1,2 @@
+# RUN: printf 'lead\n'
+# EXPECT-OUT-FILE: golden.txt

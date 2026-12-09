@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.vec · Keel API</title>
+<link rel="stylesheet" href="style.css">
+<style>.entry{margin:1.6rem 0;padding-top:.4rem;border-top:1px solid var(--line,#ddd)}.entry h3{margin:.2rem 0}.entry .decl{margin:.4rem 0}.marks{font-size:.85rem;color:var(--muted,#666)}.marks .mark{display:inline-block;border:1px solid currentColor;border-radius:.6rem;padding:0 .45rem;margin-right:.4rem}.marks .private{color:#a33}.marks .src{font-family:monospace}.hidden-fields{font-style:italic;color:var(--muted,#666)}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="active" href="index.html">std</a></nav>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Modules</h4><a href="std.alloc.html">std.alloc</a><a href="std.box.html">std.box</a><a href="std.core.html">std.core</a><a href="std.fs.html">std.fs</a><a href="std.intern.html">std.intern</a><a href="std.map.html">std.map</a><a href="std.mem.html">std.mem</a><a href="std.mmio.html">std.mmio</a><a href="std.num.html">std.num</a><a href="std.option.html">std.option</a><a href="std.result.html">std.result</a><a href="std.slice.html">std.slice</a><a href="std.spec.html">std.spec</a><a href="std.str.html">std.str</a><a class="current" href="std.vec.html">std.vec</a></div><div class="group"><h4>std.vec</h4><a href="#Vec">Vec</a><a href="#Vec.new">Vec.new</a><a href="#Vec.with_capacity">Vec.with_capacity</a><a href="#Vec.view">Vec.view</a><a href="#Vec.len">Vec.len</a><a href="#Vec.push">Vec.push</a><a href="#Vec.pop">Vec.pop</a><a href="#Vec.get">Vec.get</a><a href="#Vec.set">Vec.set</a><a href="#Vec.replace">Vec.replace</a><a href="#Vec.as_slice">Vec.as_slice</a></div></aside>
+  <main class="content"><div class="manhead"><span>std.vec</span><span>Keel API</span><span>std</span></div>
+<h1>std.vec</h1>
+<section class="entry" id="Vec">
+<h3><code>Vec</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted struct Vec&lt;T&gt; {}</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:6</span></p>
+</section>
+<section class="entry" id="Vec.new">
+<h3><code>Vec.new</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted fn new() -&gt; Vec&lt;T&gt;
+    ensures result.view() == seq.empty()</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:10</span></p>
+<p>An empty vector; it does not allocate.</p>
+</section>
+<section class="entry" id="Vec.with_capacity">
+<h3><code>Vec.with_capacity</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted fn with_capacity&lt;A: Alloc&gt;(a: &amp;mut A, n: usize) -&gt; Result&lt;Vec&lt;T&gt;, AllocError&gt;
+    ensures match result {
+        Ok(v) =&gt; v.view() == seq.empty()
+        Err(_) =&gt; true
+    }</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:14</span></p>
+<p>An empty vector with room for <code>n</code> elements.</p>
+</section>
+<section class="entry" id="Vec.view">
+<h3><code>Vec.view</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted spec fn view(&amp;self) -&gt; seq&lt;T&gt;</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:21</span></p>
+<p>Its elements, in order: what the proofs see.</p>
+</section>
+<section class="entry" id="Vec.len">
+<h3><code>Vec.len</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted fn len(&amp;self) -&gt; usize
+    ensures result == self.view().len</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:23</span></p>
+</section>
+<section class="entry" id="Vec.push">
+<h3><code>Vec.push</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted fn push&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, x: T) -&gt; Result&lt;(), AllocError&gt;
+    ensures result.is_ok() ==&gt; self.view() == old(self.view()).push(x)
+    ensures result.is_err() ==&gt; self.view() == old(self.view())</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:27</span></p>
+<p><code>x</code> at the end; when there is no memory for it, <code>x</code> is dropped and nothing changes.</p>
+</section>
+<section class="entry" id="Vec.pop">
+<h3><code>Vec.pop</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted fn pop(&amp;mut self) -&gt; Option&lt;T&gt;
+    ensures old(self.view()).len == 0 ==&gt; result.is_none() &amp;&amp; self.view() == old(self.view())
+    ensures old(self.view()).len &gt; 0 ==&gt;
+        result == Some(old(self.view())[old(self.view()).len - 1]) &amp;&amp;
+            self.view() == old(self.view())[0..old(self.view()).len - 1]</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:32</span></p>
+<p>The last element, taken out.</p>
+</section>
+<section class="entry" id="Vec.get">
+<h3><code>Vec.get</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted fn get(&amp;self, i: usize) -&gt; &amp;T
+    requires i &lt; self.view().len
+    ensures *result == self.view()[i]</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:38</span></p>
+</section>
+<section class="entry" id="Vec.set">
+<h3><code>Vec.set</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted fn set(&amp;mut self, i: usize, x: T)
+    requires i &lt; self.view().len
+    ensures self.view() == old(self.view()).update(i, x)</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:43</span></p>
+<p>Element <code>i</code> replaced by <code>x</code>; the old one is dropped.</p>
+</section>
+<section class="entry" id="Vec.replace">
+<h3><code>Vec.replace</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted fn replace(&amp;mut self, i: usize, x: T) -&gt; T
+    requires i &lt; self.view().len
+    ensures result == old(self.view())[i] &amp;&amp; self.view() == old(self.view()).update(i, x)</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:47</span></p>
+</section>
+<section class="entry" id="Vec.as_slice">
+<h3><code>Vec.as_slice</code></h3>
+<pre class="decl"><code class="language-keel">pub trusted fn as_slice(&amp;self) -&gt; &amp;[T]
+    ensures seq.of(*result) == self.view()</code></pre>
+<p class="marks"><span class="mark">trusted</span><span class="mark">compiler-written</span><span class="src">std/vec.kl:51</span></p>
+</section>
+</main>
+</div>
+<footer>Generated by <code>keel doc</code> (keel-doc(1)) from the declarations, contracts and <code>///</code> comments</footer>
+</body></html>

@@ -1,0 +1,57 @@
+// examples/uart.kl: a 16550 UART driver over std.mmio(3), the serial port of qemu's riscv64 virt
+// machine (keel-examples(7)). Nothing here is trusted: only std.mmio's `read`, `write` and `at`
+// are. It is proven for whatever the device does; tests/boot/riscv64-virt-uart.ktest boots it.
+use std.mmio
+use std.mmio.{Reg}
+
+/// The 16550's registers, one byte each, at consecutive addresses.
+@repr(C)
+pub struct Uart {
+    data: Reg<u8> // THR when written, RBR when read
+    ier: Reg<u8> // interrupt enable
+    iir: Reg<u8> // interrupt identification
+    lcr: Reg<u8> // line control
+    mcr: Reg<u8> // modem control
+    status: Reg<u8> // LSR, line status
+}
+
+const _ = assert(size_of::<Uart>() == 6)
+
+/// LSR bit 5: the transmit holding register can take a byte.
+const TX_EMPTY: u8 = 0x20
+
+/// The UART at qemu virt's 0x1000_0000.
+pub fn virt_uart() -> &Uart {
+    mmio.at(0x1000_0000)
+}
+
+/// Sends `b` once the transmitter is free, asking at most `tries` times. False if it never was.
+pub fn put(u: &Uart, b: u8, tries: u32) -> bool {
+    var left = tries
+    while left > 0
+        decreases left
+    {
+        if u.status.read() & TX_EMPTY != 0 {
+            u.data.write(b)
+            return true
+        }
+        left = left - 1
+    }
+    false
+}
+
+/// Sends `bytes` in order, giving each byte `tries` chances; stops at the first that the
+/// transmitter never took. How many were sent.
+pub fn write_all(u: &Uart, bytes: &[u8], tries: u32) -> usize
+    ensures result <= bytes.len
+{
+    var i: usize = 0
+    while i < bytes.len
+        invariant i <= bytes.len
+        decreases bytes.len - i
+    {
+        if !put(u, bytes[i], tries) { return i }
+        i += 1
+    }
+    bytes.len
+}

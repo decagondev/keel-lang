@@ -1,0 +1,31 @@
+// must_pass: nested loops over a grid, summed exactly: row and grid sums as recursive spec fns of
+// the prefix, one for each loop's invariant (Q-15, KEEL-041) (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+spec fn row(g: &[[u8; 4]; 4], r: usize, c: usize) -> nat
+    requires r < 4 && c <= 4
+    decreases c
+= if c == 0 { 0 } else { row(g, r, c - 1) + g[r][c - 1] }
+
+spec fn grid(g: &[[u8; 4]; 4], r: usize) -> nat
+    requires r <= 4
+    decreases r
+= if r == 0 { 0 } else { grid(g, r - 1) + row(g, r - 1, 4) }
+
+fn grid_sum(g: &[[u8; 4]; 4]) -> u32
+    ensures result == grid(g, 4)
+    ensures result <= 16 * 255
+{
+    var t: u32 = 0
+    for r in 0..4usize
+        invariant t <= 255 * 4 * r
+        invariant t == grid(g, r)
+    {
+        for c in 0..4usize
+            invariant t <= 255 * (4 * r + c)
+            invariant t == grid(g, r) + row(g, r, c)
+        {
+            t += g[r][c] as u32
+        }
+    }
+    t
+}

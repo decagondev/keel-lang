@@ -1,0 +1,4 @@
+# LEDGER-001: check_ledger.py must reject this broken ledger (fixtures/duplicate.md).
+# RUN: %{python} %S/check_ledger.py --ledger %S/fixtures/duplicate.md --laws-dir %S/fixtures/laws --ctest-names %S/fixtures/ctest_names.txt
+# EXPECT-EXIT: 1
+# EXPECT-OUT: LEDGER-001: FIX-001 appears 2 times

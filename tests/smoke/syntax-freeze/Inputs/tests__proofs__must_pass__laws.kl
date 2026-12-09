@@ -1,0 +1,119 @@
+// must_pass: laws, fuel, lemmas, ghost code and transparent pure functions (KEEL-041). A law is
+// proven for every value of its parameters' types; a `by` block runs first.
+// RUN: %{keel} prove --diag=json %s
+spec fn tri(n: nat) -> nat
+    decreases n
+= if n == 0 { 0 } else { n + tri(n - 1) }
+
+law tri_0(): tri(0) == 0
+
+law tri_step(n: nat): n > 0 ==> tri(n) == n + tri(n - 1) // one level: fuel 1
+
+law tri_3(): tri(3) == 6
+by {
+    reveal tri with fuel 4 // four levels: tri(3) down to tri(0)
+}
+
+// Integers range over their type: a u8 parameter is below 256.
+law u8_small(x: u8): (x as int) * 2 < 512
+
+// Enums: a quantifier over an enum tries every variant.
+enum Light { Red, Amber, Green }
+
+fn next(l: Light) -> Light = match l {
+    Red => Green
+    Green => Amber
+    Amber => Red
+}
+
+law cycles(l: Light): next(next(next(l))) == l // a transparent fn: its body
+
+law reachable(l: Light): exists (k: Light): next(k) == l
+
+law no_fixpoint(l: Light): forall (k: Light): next(k) != k
+
+// Structs: a parameter has its invariant.
+struct Span {
+    lo: u32
+    hi: u32
+} invariant lo <= hi
+
+fn width(s: Span) -> u32 = s.hi - s.lo
+
+law width_fits(s: Span): width(s) <= s.hi
+
+law spans_ordered(): forall (s: Span): s.lo <= s.hi // a struct binder has its invariant
+
+// A transparent fn's body is proven safe under its requires, which the call proves.
+fn diff(a: u32, b: u32) -> u32
+    requires a >= b
+= a - b
+
+law diff_zero(a: u32): diff(a, 0) == a
+
+// Lemmas: called as a statement, also as a block's last line; slices borrowed in specs.
+spec fn sorted(a: &[u32]) -> bool = forall i in 0..a.len: forall j in i..a.len: a[i] <= a[j]
+
+lemma sorted_prefix(a: &[u32], n: usize)
+    requires sorted(a) && n <= a.len
+    ensures sorted(a[0..n])
+{}
+
+fn check_front(a: &[u32], mid: usize)
+    requires sorted(a) && mid <= a.len
+    ensures sorted(a[0..mid])
+{
+    sorted_prefix(a, mid)
+}
+
+// A ghost variable in a `by` block, and an assert the rule uses.
+law tri_2(): tri(2) + tri(1) == 4
+by {
+    reveal tri with fuel 3
+    ghost let t = tri(2)
+    assert t == 3 // the rule's proof may use it
+}
+
+// The same function at every call site: an invariant over a prefix (Q-15).
+spec fn sum_to(a: &[u8], n: usize) -> nat
+    requires n <= a.len
+    decreases n
+= if n == 0 { 0 } else { sum_to(a, n - 1) + a[n - 1] }
+
+fn total(a: &[u8]) -> u64
+    requires a.len <= 1000
+    ensures result == sum_to(a, a.len)
+{
+    var t: u64 = 0
+    for i in 0..a.len
+        invariant t == sum_to(a, i)
+        invariant t <= 255 * i
+    {
+        t += a[i] as u64
+    }
+    t
+}
+
+// A value built inside a quantifier is read back: its payload is what it was built from.
+fn get(o: Option<u8>) -> u8 = match o {
+    Some(v) => v
+    None => 0
+}
+
+law built_and_read(): forall (y: u8): get(Some(y)) == y
+
+// An unfolded transparent body puts an `if` inside an array read: no trigger may contain it.
+fn clamp(x: u8) -> u8 = if x > 100 { 100 } else { x }
+
+law clamped_read(a: [u8; 101]): forall (k: u8): a[clamp(k)] >= 0
+
+// A spec fn whose requires calls a spec fn with a requires: the call proves them once.
+spec fn nonneg(n: int) -> bool
+    requires n >= 0
+= n >= 0
+
+spec fn half(n: int) -> int
+    requires n >= 0 && nonneg(n)
+= n / 2
+
+law half_small(n: int): n >= 0 ==> half(n) <= n

@@ -1,0 +1,93 @@
+// run: const parameters (keel-generics(7) Const parameters, KEEL-125), compiled once per number:
+// a buffer at 2 and 64, a ring of u16 at SIZE and of bool at 3, a loop to N reached through
+// another generic, and an enum of [u8; N]. Each instance is its own C type (`Buf_2`, `Buf_64`).
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 12
+// EXPECT-OUT: 8
+// EXPECT-OUT: 0
+// EXPECT-OUT: 63
+// EXPECT-OUT: 17
+// EXPECT-OUT: 7
+use std.io
+
+const SIZE: usize = 4
+
+struct Buf<const N: usize> {
+    data: [u8; N]
+    len: usize
+} invariant len <= N
+
+impl<const N: usize> Buf<N> {
+    fn new() -> Buf<N>
+        ensures result.len == 0
+    = Buf { data: [0; N], len: 0 }
+
+    fn push(&mut self, b: u8)
+        requires self.len < N
+        ensures self.len == old(self.len) + 1
+    {
+        self.data[self.len] = b
+        self.len += 1
+    }
+
+    fn room(&self) -> usize
+        ensures result == N - self.len
+    = N - self.len
+}
+
+struct Ring<T, const N: usize> {
+    items: [T; N]
+    head: usize
+} invariant head < N
+
+enum Slot<const N: usize> { Empty, Full([u8; N]) }
+
+fn ring<T: Copy, const N: usize>(fill: T) -> Ring<T, N>
+    requires N > 0
+    ensures result.head == 0
+= Ring { items: [fill; N], head: 0 }
+
+fn sum<const N: usize>(a: &[u32; N]) -> u64
+    requires N <= 1000
+    ensures result <= (N as u64) * 4294967295
+{
+    var total: u64 = 0
+    var i: usize = 0
+    while i < a.len
+        invariant i <= N && total <= (i as u64) * 4294967295
+        decreases N - i
+    {
+        total += a[i] as u64
+        i += 1
+    }
+    total
+}
+
+fn twice<const N: usize>(a: &[u32; N]) -> u64
+    requires N <= 500
+= sum(a) + sum::<N>(a)
+
+fn count<const N: usize>(s: &Slot<N>) -> usize
+    ensures result <= N
+= match *s {
+    Empty => 0
+    Full(_) => N
+}
+
+fn main() {
+    let r: Ring<u16, SIZE> = ring(7)
+    let q = ring::<bool, 3>(true)
+    let a = [1u32, 2, 3]
+    io.println_u64(twice(&a))
+    let s: Slot<8> = Full([0; 8])
+    io.println_u64(count(&s) as u64)
+    var small: Buf<2> = Buf.new()
+    small.push(7)
+    small.push(8)
+    var big: Buf<64> = Buf.new()
+    big.push(9)
+    io.println_u64(small.room() as u64)
+    io.println_u64(big.room() as u64)
+    io.println_u64(big.data[0] as u64 + small.data[1] as u64)
+    io.println_u64(r.items[3] as u64 + q.head as u64)
+}

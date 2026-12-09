@@ -1,0 +1,66 @@
+// must_fail: what an asm does not tell the prover must not prove (keel-trusted(7) INLINE
+// ASSEMBLY, KEEL-082). Each trap is wrong: an `inout` thought unchanged; an `out` thought to keep
+// its old value; an out to a field, an element, or `*p` thought unchanged.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 18:13
+// EXPECT-CODE: V0002 @ 28:13
+// EXPECT-CODE: V0002 @ 38:13
+// EXPECT-CODE: V0002 @ 48:13
+// EXPECT-CODE: V0002 @ 58:13
+
+struct Pair {
+    a: u64,
+    b: u64,
+}
+
+fn inout_kept() -> u64
+    ensures result == 1
+{
+    var x: u64 = 1
+    trusted {
+        asm("incq {0}", inout(reg) x, clobber("cc"))
+    }
+    x
+}
+
+fn out_kept() -> u64
+    ensures result == 4
+{
+    var x: u64 = 4
+    trusted {
+        asm("movq $9, {0}", out(reg) x)
+    }
+    x
+}
+
+fn field_kept() -> u64
+    ensures result == 0
+{
+    var p = Pair { a: 0, b: 0 }
+    trusted {
+        asm("movq $9, {0}", out(reg) p.a)
+    }
+    p.a
+}
+
+fn element_kept() -> u64
+    ensures result == 0
+{
+    var arr: [u64; 2] = [0, 0]
+    trusted {
+        asm("movq $9, {0}", out(reg) arr[0])
+    }
+    arr[0]
+}
+
+fn pointee_kept() -> u64
+    ensures result == 0
+{
+    var c: u64 = 0
+    trusted {
+        let q = &mut c as *mut u64
+        asm("movq $9, {0}", out(reg) *q)
+    }
+    c
+}

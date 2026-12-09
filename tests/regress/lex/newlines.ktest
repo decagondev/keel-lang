@@ -1,0 +1,3 @@
+# Golden: each newline rule and its edges (keel-lexical(7) NEWLINES). READ it after --update.
+# RUN: %{keel} -C %S check --dump-tokens Inputs/newlines.kl
+# EXPECT-OUT-FILE: golden/newlines.txt

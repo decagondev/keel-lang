@@ -1,0 +1,17 @@
+// N0005: `old` only in `ensures` and loop invariants.
+// RUN: %{resolvedump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: N0005 @ 7:14
+// EXPECT-CODE: N0005 @ 11:12
+fn inc(x: &mut u32)
+    requires old(*x) < 10
+    ensures *x == old(*x) + 1
+{
+    *x += 1
+    assert old(*x) < 11
+    while *x > 0
+        invariant *x <= old(*x)
+    {
+        *x -= 1
+    }
+}

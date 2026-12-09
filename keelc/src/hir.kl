@@ -1,0 +1,844 @@
+// keelc's HIR (KEEL-138): compiler/hir's tree in Keel, and its dump in hir::dump's format
+// (`keel check --dump-hir`). A node is an index into its pool; a node's list of nodes (a block's
+// statements, a call's arguments) is a run of a shared pool, committed when the node is complete.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use out.{Out}
+use resolve.{Resolver, getu}
+use types.{
+    TypeTable,
+    T_ERROR,
+    T_OPAQUE,
+    T_UNIT,
+    T_NEVER,
+    T_BOOL,
+    T_STR,
+    T_INT,
+    T_MATH,
+    T_FN,
+    T_ARRAY,
+    T_SLICE,
+    T_REF,
+    T_PTR,
+    T_RANGE,
+    T_ADT,
+    T_REFINED,
+    T_PARAM,
+    T_SEQ,
+    T_SET,
+    T_MAP,
+    T_CONST,
+    int_name
+}
+
+pub const NONE: usize = 18446744073709551615
+
+pub const NOSYM: u32 = 4294967295
+
+// hir::ExprKind, in its order
+pub const E_INT: u8 = 0
+
+pub const E_BOOL: u8 = 1
+
+pub const E_STR: u8 = 2
+
+pub const E_LOCAL: u8 = 3
+
+pub const E_ITEM: u8 = 4
+
+pub const E_UNARY: u8 = 5
+
+pub const E_BINARY: u8 = 6
+
+pub const E_CAST: u8 = 7
+
+pub const E_CALL: u8 = 8
+
+pub const E_IF: u8 = 9
+
+pub const E_BLOCK: u8 = 10
+
+pub const E_RESULT: u8 = 11
+
+pub const E_OLD: u8 = 12
+
+pub const E_INDEX: u8 = 13
+
+pub const E_ARRAY: u8 = 14
+
+pub const E_REPEAT: u8 = 15
+
+pub const E_LEN: u8 = 16
+
+pub const E_BUILTIN: u8 = 17
+
+pub const E_QUANT: u8 = 18
+
+pub const E_STRUCT: u8 = 19
+
+pub const E_FIELD: u8 = 20
+
+pub const E_VARIANT: u8 = 21
+
+pub const E_MATCH: u8 = 22
+
+pub const E_SPEC: u8 = 23
+
+pub const E_OPAQUE: u8 = 24
+
+pub const E_TEMP: u8 = 25
+
+pub const E_ASM: u8 = 26
+
+// hir::StmtKind
+pub const S_LET: u8 = 0
+
+pub const S_ASSIGN: u8 = 1
+
+pub const S_EXPR: u8 = 2
+
+pub const S_RETURN: u8 = 3
+
+pub const S_ASSERT: u8 = 4
+
+pub const S_ASSUME: u8 = 5
+
+pub const S_WHILE: u8 = 6
+
+pub const S_BREAK: u8 = 7
+
+pub const S_CONTINUE: u8 = 8
+
+pub const S_DROP: u8 = 9
+
+pub const S_OPAQUE: u8 = 10
+
+// hir::PatternKind
+pub const P_WILDCARD: u8 = 0
+
+pub const P_BINDING: u8 = 1
+
+pub const P_LITERAL: u8 = 2
+
+pub const P_RANGE: u8 = 3
+
+pub const P_VARIANT: u8 = 4
+
+pub const P_STRUCT: u8 = 5
+
+// hir::Mode
+pub const M_EXEC: u8 = 0
+
+pub const M_GHOST: u8 = 1
+
+pub const M_SPEC: u8 = 2
+
+/// A run of a pool: lo, then n.
+pub struct Span2 {
+    pub lo: usize
+    pub n: usize
+}
+
+pub fn no_run() -> Span2 = Span2 { lo: 0, n: 0 }
+
+pub struct HExpr {
+    pub kind: u8
+    pub ty: usize
+    pub mode: u8
+    pub value: u64 // Int, Bool, Repeat; Field's and Variant's number; SpecOp's op
+    pub negative: bool
+    pub text: u32 // Str, Builtin, Item, StructLit, Field, Variant: a symbol (NOSYM: none)
+    pub local: usize
+    pub def: usize
+    pub op: u8 // Unary's or Binary's operator (keelc's ast codes)
+    pub kids: Span2 // into kids
+    pub stmts: Span2 // Block: into stmt_ids
+    pub is_trusted: bool
+    pub is_forall: bool
+    pub binders: Span2 // Quant: into binder_ids
+    pub range: usize // Quant: an expression, or NONE
+    pub trigger: usize
+    pub arms: Span2 // Match: into arms
+}
+
+pub fn blank_expr(kind: u8, ty: usize, mode: u8) -> HExpr = HExpr {
+    kind: kind,
+    ty: ty,
+    mode: mode,
+    value: 0,
+    negative: false,
+    text: NOSYM,
+    local: NONE,
+    def: NONE,
+    op: 0,
+    kids: no_run(),
+    stmts: no_run(),
+    is_trusted: false,
+    is_forall: true,
+    binders: no_run(),
+    range: NONE,
+    trigger: NONE,
+    arms: no_run()
+}
+
+pub struct HStmt {
+    pub kind: u8
+    pub mode: u8
+    pub local: usize
+    pub place: usize
+    pub value: usize
+    pub invariants: Span2 // While: into kids
+    pub dec: usize
+    pub body: usize
+    pub step: usize // a statement
+}
+
+pub fn blank_stmt(kind: u8) -> HStmt = HStmt {
+    kind: kind,
+    mode: M_EXEC,
+    local: NONE,
+    place: NONE,
+    value: NONE,
+    invariants: no_run(),
+    dec: NONE,
+    body: NONE,
+    step: NONE
+}
+
+pub struct HPattern {
+    pub kind: u8
+    pub ty: usize
+    pub local: usize
+    pub value: u64
+    pub negative: bool
+    pub hi: u64
+    pub hi_negative: bool
+    pub inclusive: bool
+    pub def: usize
+    pub index: usize
+    pub kids: Span2 // into pattern_ids
+}
+
+pub fn blank_pattern(kind: u8, ty: usize) -> HPattern = HPattern {
+    kind: kind,
+    ty: ty,
+    local: NONE,
+    value: 0,
+    negative: false,
+    hi: 0,
+    hi_negative: false,
+    inclusive: false,
+    def: NONE,
+    index: 0,
+    kids: no_run()
+}
+
+pub struct HArm {
+    pub pattern: usize
+    pub guard: usize
+    pub body: usize
+}
+
+pub struct HLocal {
+    pub name: u32 // NOSYM: a temporary
+    pub ty: usize
+    pub mode: u8
+    pub is_mut: bool
+}
+
+pub struct HFunction {
+    pub def: usize
+    pub name: u32
+    pub test_name: u32 // a test block's string token (NOSYM: not a test)
+    pub mode: u8
+    pub params: Span2 // into binder_ids
+    pub ret: usize
+    pub reqs: Span2 // into kids
+    pub enss: Span2
+    pub decs: Span2
+    pub body: usize
+}
+
+pub struct HConst {
+    pub def: usize
+    pub name: u32
+    pub ty: usize
+    pub value: usize
+    pub is_assert: bool // `const _ = assert(c)`
+}
+
+/// A struct's invariant or an alias's `where`: its title (sorted on), its self, its body.
+pub struct HPredicate {
+    pub title: Span2 // into titles
+    pub self_: usize
+    pub body: usize
+}
+
+pub struct Hir {
+    pub exprs: Vec<HExpr>
+    pub stmts: Vec<HStmt>
+    pub patterns: Vec<HPattern>
+    pub arms: Vec<HArm>
+    pub locals: Vec<HLocal>
+    pub kids: Vec<usize>
+    pub stmt_ids: Vec<usize>
+    pub binder_ids: Vec<usize>
+    pub pattern_ids: Vec<usize>
+    pub functions: Vec<HFunction>
+    pub consts: Vec<HConst>
+    pub predicates: Vec<HPredicate>
+    pub titles: Vec<u8>
+}
+
+fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usize.MAX }
+
+fn get_id(v: &Vec<usize>, i: usize) -> usize = if i < v.len() { *v.get(i) } else { NONE }
+
+/// Each list run of v, appended to pool: its run.
+fn commit(a: &mut SysAlloc, pool: &mut Vec<usize>, v: &Vec<usize>) -> Span2 {
+    let lo = pool.len()
+    for i in 0..v.len() { let _ = pool.push(a, *v.get(i)) }
+    Span2 { lo: lo, n: v.len() }
+}
+
+impl Hir {
+    pub fn new() -> Hir = Hir {
+        exprs: Vec.new(),
+        stmts: Vec.new(),
+        patterns: Vec.new(),
+        arms: Vec.new(),
+        locals: Vec.new(),
+        kids: Vec.new(),
+        stmt_ids: Vec.new(),
+        binder_ids: Vec.new(),
+        pattern_ids: Vec.new(),
+        functions: Vec.new(),
+        consts: Vec.new(),
+        predicates: Vec.new(),
+        titles: Vec.new()
+    }
+
+    pub fn expr(&self, i: usize) -> HExpr =
+        if i < self.exprs.len() { *self.exprs.get(i) } else { blank_expr(E_OPAQUE, 0, M_EXEC) }
+
+    pub fn stmt(&self, i: usize) -> HStmt =
+        if i < self.stmts.len() { *self.stmts.get(i) } else { blank_stmt(S_OPAQUE) }
+
+    pub fn pattern(&self, i: usize) -> HPattern =
+        if i < self.patterns.len() { *self.patterns.get(i) } else { blank_pattern(P_WILDCARD, 0) }
+
+    pub fn local(
+        &self,
+        i: usize
+    ) -> HLocal = if i < self.locals.len() { *self.locals.get(i) } else { HLocal { name: NOSYM, ty: 0, mode: M_EXEC, is_mut: false } }
+
+    pub fn add_expr(&mut self, a: &mut SysAlloc, e: HExpr) -> usize {
+        let i = self.exprs.len()
+        let _ = self.exprs.push(a, e)
+        i
+    }
+
+    pub fn set_expr(&mut self, i: usize, e: HExpr) {
+        if i < self.exprs.len() { self.exprs.set(i, e) }
+    }
+
+    pub fn add_stmt(&mut self, a: &mut SysAlloc, s: HStmt) -> usize {
+        let i = self.stmts.len()
+        let _ = self.stmts.push(a, s)
+        i
+    }
+
+    pub fn set_stmt(&mut self, i: usize, s: HStmt) {
+        if i < self.stmts.len() { self.stmts.set(i, s) }
+    }
+
+    pub fn add_pattern(&mut self, a: &mut SysAlloc, p: HPattern) -> usize {
+        let i = self.patterns.len()
+        let _ = self.patterns.push(a, p)
+        i
+    }
+
+    pub fn add_local(&mut self, a: &mut SysAlloc, l: HLocal) -> usize {
+        let i = self.locals.len()
+        let _ = self.locals.push(a, l)
+        i
+    }
+
+    pub fn set_local_type(&mut self, i: usize, t: usize) {
+        if i < self.locals.len() {
+            var l = *self.locals.get(i)
+            l.ty = t
+            self.locals.set(i, l)
+        }
+    }
+
+    /// e's kids, as v.
+    pub fn set_kids(&mut self, a: &mut SysAlloc, e: usize, v: &Vec<usize>) {
+        var x = self.expr(e)
+        x.kids = commit(a, &mut self.kids, v)
+        self.set_expr(e, x)
+    }
+
+    pub fn kids_run(&mut self, a: &mut SysAlloc, v: &Vec<usize>) -> Span2 =
+        commit(a, &mut self.kids, v)
+
+    pub fn stmts_run(&mut self, a: &mut SysAlloc, v: &Vec<usize>) -> Span2 =
+        commit(a, &mut self.stmt_ids, v)
+
+    pub fn binders_run(&mut self, a: &mut SysAlloc, v: &Vec<usize>) -> Span2 =
+        commit(a, &mut self.binder_ids, v)
+
+    pub fn patterns_run(&mut self, a: &mut SysAlloc, v: &Vec<usize>) -> Span2 =
+        commit(a, &mut self.pattern_ids, v)
+
+    pub fn arms_run(&mut self, a: &mut SysAlloc, v: &Vec<HArm>) -> Span2 {
+        let lo = self.arms.len()
+        for i in 0..v.len() { let _ = self.arms.push(a, *v.get(i)) }
+        Span2 { lo: lo, n: v.len() }
+    }
+
+    pub fn kid(&self, e: usize, i: usize) -> usize {
+        let x = self.expr(e)
+        if i < x.kids.n { get_id(&self.kids, add(x.kids.lo, i)) } else { NONE }
+    }
+
+    pub fn arm(
+        &self,
+        i: usize
+    ) -> HArm = if i < self.arms.len() { *self.arms.get(i) } else { HArm { pattern: NONE, guard: NONE, body: NONE } }
+}
+
+// ---- The dump (hir::dump)
+
+fn kind_word(
+    k: u8
+) -> str = if k == E_INT { "int" } else if k == E_BOOL { "bool" } else if k == E_STR { "str" } else if k == E_LOCAL { "local" } else if k == E_ITEM { "item" } else if k == E_UNARY { "unary" } else if k == E_BINARY { "binary" } else if k == E_CAST { "cast" } else if k == E_CALL { "call" } else if k == E_IF { "if" } else if k == E_BLOCK { "block" } else if k == E_RESULT { "result" } else if k == E_OLD { "old" } else if k == E_INDEX { "index" } else if k == E_ARRAY { "array" } else if k == E_REPEAT { "repeat" } else if k == E_LEN { "len" } else if k == E_BUILTIN { "builtin" } else if k == E_QUANT { "quant" } else if k == E_STRUCT { "struct" } else if k == E_FIELD { "field" } else if k == E_VARIANT { "variant" } else if k == E_MATCH { "match" } else if k == E_SPEC { "spec" } else if k == E_OPAQUE { "opaque" } else if k == E_TEMP { "temp" } else { "asm" }
+
+pub fn mode_word(m: u8) -> str =
+    if m == M_GHOST { "ghost" } else if m == M_SPEC { "spec" } else { "exec" }
+
+/// ast::spelling of a unary operator (keelc's codes: 0 neg, 1 not, 2 deref, 3 ref, 4 refmut).
+fn un_spelling(
+    op: u8
+) -> str = if op == 0 { "-" } else if op == 1 { "!" } else if op == 2 { "*" } else if op == 3 { "&" } else { "&mut" }
+
+/// ast::spelling of a binary operator.
+pub fn bin_word(
+    op: u8
+) -> str = if op == 0 { "<==>" } else if op == 1 { "==>" } else if op == 2 { "||" } else if op == 3 { "&&" } else if op == 4 { "==" } else if op == 5 { "!=" } else if op == 6 { "<" } else if op == 7 { "<=" } else if op == 8 { ">" } else if op == 9 { ">=" } else if op == 10 { "|" } else if op == 11 { "^" } else if op == 12 { "&" } else if op == 13 { "<<" } else if op == 14 { ">>" } else if op == 15 { ".." } else if op == 16 { "..=" } else if op == 17 { "+" } else if op == 18 { "-" } else if op == 19 { "+%" } else if op == 20 { "-%" } else if op == 21 { "*" } else if op == 22 { "/" } else if op == 23 { "%" } else { "*%" }
+
+/// hir::spec_op_name, by hir::SpecOp.
+pub fn spec_op_word(
+    op: u64
+) -> str = if op == 0 { "seq.update" } else if op == 1 { "seq.push" } else if op == 2 { "seq.concat" } else if op == 3 { "seq.empty" } else if op == 4 { "seq.of" } else if op == 5 { "set.contains" } else if op == 6 { "set.insert" } else if op == 7 { "set.remove" } else if op == 8 { "set.subset" } else if op == 9 { "set.empty" } else if op == 10 { "map.contains" } else if op == 11 { "map.insert" } else if op == 12 { "map.remove" } else if op == 13 { "map.keys" } else { "map.empty" }
+
+const FUEL: usize = 4096
+
+const DEPTH: usize = 1000000
+
+/// TypeTable::name of id, into o.
+pub fn put_type(a: &mut SysAlloc, o: &mut Out, t: &TypeTable, r: &Resolver, id: usize, dp: usize)
+    decreases dp
+{
+    if dp == 0 { return }
+    let x = t.get(id)
+    let k = x.kind
+    if k == T_ERROR { o.text(a, "{error}") } else if k == T_OPAQUE { o.text(a, "{not yet typed}") } else if k == T_UNIT { o.text(a, "()") } else if k == T_NEVER { o.text(a, "never") } else if k == T_BOOL { o.text(a, "bool") } else if k == T_STR { o.text(a, "str") } else if k == T_INT { o.text(a, int_name(x.int_kind)) } else if k == T_MATH { o.text(a, if x.nat { "nat" } else { "int" }) } else if k == T_ARRAY {
+        o.text(a, "[")
+        put_type(a, o, t, r, t.part(id, 0), dp - 1)
+        o.text(a, "; ")
+        if x.n > 1 { put_type(a, o, t, r, t.part(id, 1), dp - 1) } else { o.text(a, "?") }
+        o.text(a, "]")
+    } else if k == T_SLICE {
+        o.text(a, "[")
+        put_type(a, o, t, r, t.part(id, 0), dp - 1)
+        o.text(a, "]")
+    } else if k == T_REF {
+        o.text(a, if x.is_mut { "&mut " } else { "&" })
+        let e = t.part(id, 0)
+        if !x.is_mut && t.kind(e) == T_REF { o.text(a, " ") }
+        put_type(a, o, t, r, e, dp - 1)
+    } else if k == T_PTR {
+        o.text(a, if x.is_mut { "*mut " } else { "*" })
+        put_type(a, o, t, r, t.part(id, 0), dp - 1)
+    } else if k == T_RANGE {
+        o.text(a, "Range<")
+        put_type(a, o, t, r, t.part(id, 0), dp - 1)
+        o.text(a, ">")
+    } else if k == T_FN {
+        o.text(a, "fn(")
+        for i in 0..x.n {
+            if i > 0 { o.text(a, ", ") }
+            put_type(a, o, t, r, t.part(id, i), dp - 1)
+        }
+        o.text(a, ") -> ")
+        put_type(a, o, t, r, x.ret, dp - 1)
+    } else if k == T_ADT {
+        o.text(a, r.text(x.label))
+        for i in 0..x.n {
+            o.text(a, if i == 0 { "<" } else { ", " })
+            put_type(a, o, t, r, t.part(id, i), dp - 1)
+        }
+        if x.n > 0 { o.text(a, ">") }
+    } else if k == T_REFINED ||
+        k == T_PARAM { o.text(a, r.text(x.label)) } else if k == T_CONST { o.number(a, x.len) } else {
+        o.text(a, if k == T_SEQ { "seq<" } else if k == T_SET { "set<" } else { "map<" })
+        put_type(a, o, t, r, t.part(id, 0), dp - 1)
+        if k == T_MAP {
+            o.text(a, ", ")
+            put_type(a, o, t, r, t.part(id, 1), dp - 1)
+        }
+        o.text(a, ">")
+    }
+}
+
+/// The dumper: the HIR, its types and names.
+pub struct Dumper {
+    pub o: Out
+}
+
+fn indent(a: &mut SysAlloc, o: &mut Out, depth: usize) {
+    var i: usize = 0
+    while i < depth && i < 100000
+        decreases depth - i
+    {
+        o.text(a, "  ")
+        i = i + 1
+    }
+}
+
+fn put_number(a: &mut SysAlloc, o: &mut Out, v: u64, negative: bool) {
+    if negative { o.text(a, "-") }
+    o.number(a, v)
+}
+
+impl Dumper {
+    fn local(a: &mut SysAlloc, o: &mut Out, h: &Hir, r: &Resolver, id: usize) {
+        let l = h.local(id)
+        if l.name == NOSYM { o.text(a, "%t") } else { o.text(a, r.text(l.name)) }
+        o.text(a, "#")
+        o.number(a, id as u64)
+    }
+
+    fn typed_local(a: &mut SysAlloc, o: &mut Out, h: &Hir, t: &TypeTable, r: &Resolver, id: usize) {
+        Dumper.local(a, o, h, r, id)
+        o.text(a, ": ")
+        put_type(a, o, t, r, h.local(id).ty, FUEL)
+    }
+
+    /// The dump of the whole HIR (Dumper::run).
+    pub fn run(a: &mut SysAlloc, o: &mut Out, h: &Hir, t: &TypeTable, r: &Resolver) {
+        // the predicates, sorted by title
+        var order: Vec<usize> = Vec.new()
+        for i in 0..h.predicates.len() { let _ = order.push(a, i) }
+        sort_predicates(h, &mut order)
+        for i in 0..order.len() {
+            let pi = get_id(&order, i)
+            if pi < h.predicates.len() {
+                let p = *h.predicates.get(pi)
+                let tb = h.titles.as_slice()
+                let te = add(p.title.lo, p.title.n)
+                if p.title.lo <= te && te <= tb.len { o.slice(a, &tb[p.title.lo..te]) }
+                o.text(a, " (")
+                Dumper.local(a, o, h, r, p.self_)
+                o.text(a, ")\n")
+                Dumper.expr(a, o, h, t, r, p.body, 1, DEPTH)
+            }
+        }
+        for i in 0..h.functions.len() {
+            let f = *h.functions.get(i)
+            o.text(a, mode_word(f.mode))
+            o.text(a, " fn ")
+            if f.test_name != NOSYM {
+                o.text(a, "test ")
+                o.text(a, r.text(f.test_name))
+            } else if f.name != NOSYM { o.text(a, r.text(f.name)) } else { o.text(a, "_") }
+            o.text(a, "(")
+            for j in 0..f.params.n {
+                if j > 0 { o.text(a, ", ") }
+                Dumper.typed_local(a, o, h, t, r, get_id(&h.binder_ids, add(f.params.lo, j)))
+            }
+            o.text(a, ") -> ")
+            put_type(a, o, t, r, f.ret, FUEL)
+            o.text(a, "\n")
+            Dumper.clauses(a, o, h, t, r, f.reqs, "requires")
+            Dumper.clauses(a, o, h, t, r, f.enss, "ensures")
+            Dumper.clauses(a, o, h, t, r, f.decs, "decreases")
+            if f.body != NONE {
+                Dumper.line(a, o, 1, "body")
+                Dumper.expr(a, o, h, t, r, f.body, 2, DEPTH)
+            }
+        }
+        for i in 0..h.consts.len() {
+            let c = *h.consts.get(i)
+            o.text(a, "const ")
+            if c.name != NOSYM { o.text(a, r.text(c.name)) } else { o.text(a, "_") }
+            o.text(a, ": ")
+            put_type(a, o, t, r, c.ty, FUEL)
+            o.text(a, "\n")
+            Dumper.expr(a, o, h, t, r, c.value, 1, DEPTH)
+        }
+    }
+
+    fn clauses(
+        a: &mut SysAlloc,
+        o: &mut Out,
+        h: &Hir,
+        t: &TypeTable,
+        r: &Resolver,
+        run: Span2,
+        word: str
+    ) {
+        for j in 0..run.n {
+            Dumper.line(a, o, 1, word)
+            Dumper.expr(a, o, h, t, r, get_id(&h.kids, add(run.lo, j)), 2, DEPTH)
+        }
+    }
+
+    fn line(a: &mut SysAlloc, o: &mut Out, depth: usize, text: str) {
+        indent(a, o, depth)
+        o.text(a, text)
+        o.text(a, "\n")
+    }
+
+    fn expr(
+        a: &mut SysAlloc,
+        o: &mut Out,
+        h: &Hir,
+        t: &TypeTable,
+        r: &Resolver,
+        e: usize,
+        depth: usize,
+        dp: usize
+    )
+        decreases dp
+    {
+        if dp == 0 { return }
+        let x = h.expr(e)
+        indent(a, o, depth)
+        o.text(a, kind_word(x.kind))
+        Dumper.label(a, o, h, t, r, x)
+        o.text(a, " : ")
+        put_type(a, o, t, r, x.ty, FUEL)
+        if x.mode != M_EXEC {
+            o.text(a, " [")
+            o.text(a, mode_word(x.mode))
+            o.text(a, "]")
+        }
+        o.text(a, "\n")
+        for i in 0..x.stmts.n { Dumper.stmt(a, o, h, t, r, get_id(&h.stmt_ids, add(x.stmts.lo, i)), add(depth, 1), dp - 1) }
+        if x.range != NONE {
+            Dumper.line(a, o, add(depth, 1), "in")
+            Dumper.expr(a, o, h, t, r, x.range, add(depth, 2), dp - 1)
+        }
+        if x.trigger != NONE {
+            Dumper.line(a, o, add(depth, 1), "trigger")
+            Dumper.expr(a, o, h, t, r, x.trigger, add(depth, 2), dp - 1)
+        }
+        for i in 0..x.kids.n { Dumper.expr(a, o, h, t, r, get_id(&h.kids, add(x.kids.lo, i)), add(depth, 1), dp - 1) }
+        for i in 0..x.arms.n {
+            let arm = h.arm(add(x.arms.lo, i))
+            indent(a, o, add(depth, 1))
+            o.text(a, "arm ")
+            Dumper.pattern(a, o, h, t, r, arm.pattern, dp - 1)
+            o.text(a, "\n")
+            if arm.guard != NONE {
+                Dumper.line(a, o, add(depth, 2), "if")
+                Dumper.expr(a, o, h, t, r, arm.guard, add(depth, 3), dp - 1)
+            }
+            Dumper.expr(a, o, h, t, r, arm.body, add(depth, 2), dp - 1)
+        }
+    }
+
+    fn label(a: &mut SysAlloc, o: &mut Out, h: &Hir, t: &TypeTable, r: &Resolver, e: HExpr) {
+        let k = e.kind
+        if k == E_INT {
+            o.text(a, " ")
+            put_number(a, o, e.value, e.negative)
+        } else if k == E_BOOL { o.text(a, if e.value != 0 { " true" } else { " false" }) } else if k == E_STR {
+            o.text(a, " ")
+            o.text(a, r.text(e.text))
+        } else if k == E_LOCAL || k == E_TEMP {
+            o.text(a, " ")
+            Dumper.local(a, o, h, r, e.local)
+        } else if k == E_BUILTIN {
+            o.text(a, " std.io.")
+            o.text(a, r.text(e.text))
+        } else if k == E_SPEC {
+            o.text(a, " ")
+            o.text(a, spec_op_word(e.value))
+        } else if k == E_ITEM {
+            o.text(a, " ")
+            if e.text != NOSYM { o.text(a, r.text(e.text)) } else {
+                o.text(a, "def")
+                o.number(a, e.def as u64)
+            }
+        } else if k == E_UNARY {
+            o.text(a, " ")
+            o.text(a, un_spelling(e.op))
+        } else if k == E_BINARY {
+            o.text(a, " ")
+            o.text(a, bin_word(e.op))
+        } else if k == E_STRUCT || k == E_VARIANT || k == E_FIELD {
+            o.text(a, " ")
+            if e.text != NOSYM { o.text(a, r.text(e.text)) } else {
+                o.text(a, "#")
+                o.number(a, e.value)
+            }
+        } else if k == E_QUANT {
+            o.text(a, if e.is_forall { " forall" } else { " exists" })
+            for i in 0..e.binders.n {
+                o.text(a, " ")
+                Dumper.typed_local(a, o, h, t, r, get_id(&h.binder_ids, add(e.binders.lo, i)))
+            }
+        }
+    }
+
+    fn pattern(
+        a: &mut SysAlloc,
+        o: &mut Out,
+        h: &Hir,
+        t: &TypeTable,
+        r: &Resolver,
+        p: usize,
+        dp: usize
+    )
+        decreases dp
+    {
+        if dp == 0 { return }
+        let x = h.pattern(p)
+        let k = x.kind
+        if k == P_WILDCARD { o.text(a, "_") } else if k == P_BINDING { Dumper.local(a, o, h, r, x.local) } else if k == P_LITERAL { if t.kind(x.ty) == T_BOOL { o.text(a, if x.value != 0 { "true" } else { "false" }) } else { put_number(a, o, x.value, x.negative) } } else if k == P_RANGE {
+            put_number(a, o, x.value, x.negative)
+            o.text(a, if x.inclusive { "..=" } else { ".." })
+            put_number(a, o, x.hi, x.hi_negative)
+        } else {
+            if k == P_VARIANT {
+                o.text(a, "variant#")
+                o.number(a, x.index as u64)
+            } else { o.text(a, "struct") }
+            o.text(a, "(")
+            for i in 0..x.kids.n {
+                if i > 0 { o.text(a, ", ") }
+                Dumper.pattern(a, o, h, t, r, get_id(&h.pattern_ids, add(x.kids.lo, i)), dp - 1)
+            }
+            o.text(a, ")")
+        }
+    }
+
+    fn stmt(
+        a: &mut SysAlloc,
+        o: &mut Out,
+        h: &Hir,
+        t: &TypeTable,
+        r: &Resolver,
+        s: usize,
+        depth: usize,
+        dp: usize
+    )
+        decreases dp
+    {
+        if dp == 0 { return }
+        let x = h.stmt(s)
+        let k = x.kind
+        if k == S_LET {
+            let l = h.local(x.local)
+            indent(a, o, depth)
+            o.text(
+                a,
+                if l.mode == M_GHOST { "ghost let " } else if l.is_mut { "var " } else { "let " }
+            )
+            Dumper.typed_local(a, o, h, t, r, x.local)
+            o.text(a, "\n")
+            Dumper.expr(a, o, h, t, r, x.value, add(depth, 1), dp - 1)
+        } else if k == S_ASSIGN {
+            let pl = h.expr(x.place)
+            if pl.kind == E_LOCAL {
+                indent(a, o, depth)
+                o.text(a, "assign ")
+                Dumper.local(a, o, h, r, pl.local)
+                o.text(a, "\n")
+            } else {
+                Dumper.line(a, o, depth, "assign")
+                Dumper.expr(a, o, h, t, r, x.place, add(depth, 1), dp - 1)
+            }
+            Dumper.expr(a, o, h, t, r, x.value, add(depth, 1), dp - 1)
+        } else if k == S_EXPR {
+            Dumper.line(a, o, depth, if x.mode == M_GHOST { "ghost expr" } else { "expr" })
+            Dumper.expr(a, o, h, t, r, x.value, add(depth, 1), dp - 1)
+        } else if k == S_RETURN {
+            Dumper.line(a, o, depth, "return")
+            if x.value != NONE { Dumper.expr(a, o, h, t, r, x.value, add(depth, 1), dp - 1) }
+        } else if k == S_ASSERT || k == S_ASSUME {
+            Dumper.line(a, o, depth, if k == S_ASSERT { "assert" } else { "assume" })
+            Dumper.expr(a, o, h, t, r, x.value, add(depth, 1), dp - 1)
+        } else if k == S_WHILE {
+            Dumper.line(a, o, depth, "while")
+            Dumper.expr(a, o, h, t, r, x.value, add(depth, 1), dp - 1)
+            for i in 0..x.invariants.n {
+                Dumper.line(a, o, add(depth, 1), "invariant")
+                Dumper.expr(
+                    a,
+                    o,
+                    h,
+                    t,
+                    r,
+                    get_id(&h.kids, add(x.invariants.lo, i)),
+                    add(depth, 2),
+                    dp - 1
+                )
+            }
+            if x.dec != NONE {
+                Dumper.line(a, o, add(depth, 1), "decreases")
+                Dumper.expr(a, o, h, t, r, x.dec, add(depth, 2), dp - 1)
+            }
+            Dumper.expr(a, o, h, t, r, x.body, add(depth, 1), dp - 1)
+            if x.step != NONE {
+                Dumper.line(a, o, add(depth, 1), "step")
+                Dumper.stmt(a, o, h, t, r, x.step, add(depth, 2), dp - 1)
+            }
+        } else if k == S_BREAK { Dumper.line(a, o, depth, "break") } else if k == S_CONTINUE { Dumper.line(a, o, depth, "continue") } else { Dumper.line(a, o, depth, "opaque statement") }
+    }
+}
+
+/// a's title before b's (byte order, as std::string's <).
+fn title_before(h: &Hir, x: usize, y: usize) -> bool {
+    if x >= h.predicates.len() || y >= h.predicates.len() { return false }
+    let p = *h.predicates.get(x)
+    let q = *h.predicates.get(y)
+    let b = h.titles.as_slice()
+    let pe = add(p.title.lo, p.title.n)
+    let qe = add(q.title.lo, q.title.n)
+    if pe > b.len || qe > b.len { return false }
+    var i: usize = 0
+    while i < p.title.n && i < q.title.n && add(p.title.lo, i) < b.len && add(q.title.lo, i) < b.len
+        decreases p.title.n - i
+    {
+        let c = b[add(p.title.lo, i)]
+        let d = b[add(q.title.lo, i)]
+        if c != d { return c < d }
+        i = i + 1
+    }
+    p.title.n < q.title.n
+}
+
+/// order sorted by title: insertion sort, stable (there are few predicates).
+fn sort_predicates(h: &Hir, order: &mut Vec<usize>) {
+    var i: usize = 1
+    let n = order.len()
+    while i < n && i < order.len()
+        decreases n - i
+    {
+        var j = i
+        while j > 0 && j < order.len() && title_before(h, *order.get(j), *order.get(j - 1))
+            decreases j
+        {
+            let x = *order.get(j)
+            let y = *order.get(j - 1)
+            order.set(j, y)
+            order.set(j - 1, x)
+            j = j - 1
+        }
+        i = i + 1
+    }
+}

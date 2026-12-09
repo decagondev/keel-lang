@@ -1,0 +1,11 @@
+# BUG-0076: `==` and `!=` on two strs compiled to C's `==` on two structs, which C rejects: the C
+# did not compile (C0001). Now the bytes are compared: same length, same bytes. `eq` of std.str's
+# `impl Eq for str` agrees.
+# RUN: cp %S/Inputs/str-eq.kl %t/ && %{keel} -C %t build -q str-eq.kl && %t/.keel/build/str-eq
+# EXPECT-OUT: abc == abc
+# EXPECT-OUT: abc != abd
+# EXPECT-OUT: ab != abc
+# EXPECT-OUT: empty == empty
+# EXPECT-OUT: slice == a
+# EXPECT-OUT: two bytes ==
+# EXPECT-OUT: Eq agrees

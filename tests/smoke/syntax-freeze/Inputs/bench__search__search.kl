@@ -1,0 +1,49 @@
+// bench/search (KEEL-061): std.slice.binary_search, 2^23 lookups of pseudo-random keys in 2^18
+// sorted u32s (sorted once by std.slice.sort). search.c does the same with a hand-written binary
+// search; both print the same checksum.
+use std.io
+use std.num
+use std.slice
+
+const N: usize = 262144
+
+const LOOKUPS: u32 = 8388608
+
+/// xorshift64 (Marsaglia): the generator both sides share.
+fn next(s: u64) -> u64 {
+    var x = s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    x
+}
+
+fn main() {
+    var a = [0u32; 262144]
+    var seed: u64 = 88172645463325252
+    var i: usize = 0
+    while i < N
+        invariant i <= N
+        decreases N - i
+    {
+        seed = next(seed)
+        a[i] = num.trunc(seed >> 46) // keys below 2^18: about half are there
+        i += 1
+    }
+    slice.sort(&mut a)
+    var check: u64 = 0
+    var k: u32 = 0
+    while k < LOOKUPS
+        decreases LOOKUPS - k
+    {
+        seed = next(seed)
+        let key: u32 = num.trunc(seed >> 46)
+        match slice.binary_search(&a, &key) {
+            Some(at) => { check = check +% (at as u64) +% 1 }
+            None => { check = check *% 3 }
+        }
+        k += 1
+    }
+    io.print_u64(check)
+    io.println("")
+}

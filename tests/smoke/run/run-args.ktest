@@ -1,0 +1,8 @@
+# keel run: the arguments after the file reach the program, its stdout is keel's, and its exit
+# status is keel's (print_args.c, through fake_cc.sh, exits 3). -O1 without --release.
+# RUN: FAKE_CC=argv CC="sh %S/fake_cc.sh" %{keel} run %S/../../../examples/add.kl one -- 'two words'; test $? -eq 3
+# RUN: grep -q -- '-O1' cc_args.txt
+# RUN: FAKE_CC=argv CC="sh %S/fake_cc.sh" %{keel} run %S/../../../examples/add.kl one 'two words'
+# EXPECT-EXIT: 3
+# EXPECT-OUT: one
+# EXPECT-OUT: two words

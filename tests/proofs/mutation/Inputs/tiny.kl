@@ -1,0 +1,11 @@
+// The mutation tool's own fixture (KEEL-044): `max`'s one mutant (`>` to `>=`) is equivalent and
+// survives; `inc`'s two (`1` to `0` and to `2`) are killed. Contract lines are never mutated.
+fn max(a: u32, b: u32) -> u32
+    ensures result >= a && result >= b
+    ensures result == a || result == b
+= if a > b { a } else { b }
+
+fn inc(x: u8) -> u8
+    requires x < 255
+    ensures result == x + 1
+= x + 1

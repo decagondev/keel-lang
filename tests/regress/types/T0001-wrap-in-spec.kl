@@ -1,0 +1,13 @@
+// T0001 (BUG-0057): in a contract, `+%` wraps at its operands' machine type, so both must be one
+// machine integer type: not `int`, which has no width, and not two different types.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 9:16
+// EXPECT-CODE: T0001 @ 10:21
+// EXPECT-CODE: T0001 @ 13:31
+fn f(a: u8, b: u32) -> u8
+    requires a +% b == 0
+    ensures (a + 1) *% a == 0
+= a
+
+spec fn g(n: int) -> bool = n +% 1 > 0

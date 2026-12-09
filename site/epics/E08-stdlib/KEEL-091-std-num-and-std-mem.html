@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-091: std.num and std.mem · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E08</h4><a href="../../epics/E08-stdlib/KEEL-090-std-core-std-option-std-result.html">KEEL-090: std.core, std.option, std.result</a><a class="current" href="../../epics/E08-stdlib/KEEL-091-std-num-and-std-mem.html">KEEL-091: std.num and std.mem</a><a href="../../epics/E08-stdlib/KEEL-092-std-slice-verified-algorithms.html">KEEL-092: std.slice verified algorithms</a><a href="../../epics/E08-stdlib/KEEL-093-std-str-utf-8-views-and-parsing.html">KEEL-093: std.str: UTF-8 views and parsing</a><a href="../../epics/E08-stdlib/KEEL-094-std-io-minimal-print-println.html">KEEL-094: std.io minimal: print/println</a><a href="../../epics/E08-stdlib/KEEL-095-std-map-verified-hashmap.html">KEEL-095: std.map: verified HashMap</a><a href="../../epics/E08-stdlib/KEEL-096-std-spec-seq-set-map-lemma-library.html">KEEL-096: std.spec: seq, set, map lemma library</a><a href="../../epics/E08-stdlib/KEEL-127-std-io-in-keel.html">KEEL-127: std.io in Keel, and standard input</a><a href="../../epics/E08-stdlib/KEEL-128-hash-and-ord-for-str.html">KEEL-128: Hash and Ord for str</a><a href="../../epics/E08-stdlib/KEEL-130-std-process.html">KEEL-130: std.process: commands and the environment</a><a href="../../epics/E08-stdlib/KEEL-132-map-with-owned-values.html">KEEL-132: HashMap with owned values</a><a href="../../epics/E08-stdlib/KEEL-134-laws-proven-by-lemmas.html">KEEL-134: Laws proven by lemmas, and Ord for str</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E08-stdlib</div><h1 id="keel-091-stdnum-and-stdmem">KEEL-091: std.num and std.mem</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E08 Standard Library</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W4 Ownership and Generics</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S4.4 Verified std algorithms</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-08.1: as a Keel programmer, I want every std function to carry a contract, so that I never read std source to know what it does</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="../E03-semantics/KEEL-027-generics-and-monomorphization.html">KEEL-027</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>checked/wrapping/saturating arithmetic, trunc, min/max, swap/replace/take.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Write or update these man pages and get them reviewed <strong>before</strong> writing code (ADR-0009):</p>
+<ul>
+<li><a href="../../manual/std.num.3.html">std.num(3)</a></li>
+<li><a href="../../manual/std.mem.3.html">std.mem(3)</a></li>
+</ul>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] Manual first</li>
+<li>[x] Generic over integer types</li>
+<li>[x] Prove contracts</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li>All proven, 0 trusted</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Regression tests for every diagnostic and behaviour added</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<p>Done 2026-11-22. All proven, 0 trusted.</p>
+<ul>
+<li><strong>std.num</strong> (std.num(3)): <code>checked_add</code>/<code>sub</code>/<code>mul</code>/<code>div</code>, <code>saturating_add</code>/<code>sub</code>/<code>mul</code>, <code>trunc</code>, <code>pow2</code>, <code>is_pow2</code>, <code>align_up</code>, and <code>leading_zeros</code>, <code>trailing_zeros</code> and <code>count_ones</code>. Each is generic over <code>T: Int</code>, written in Keel, and proven at every type it is used at. <code>must_pass/num.kl</code> and <code>num-signed.kl</code> use all of them at all ten integer types (1683 obligations), and <code>must_fail/num-mem.kl</code> holds 9 traps.</li>
+<li><strong>std.mem</strong> (std.mem(3)): <code>swap</code>, <code>replace</code> and <code>drop</code>, in Keel, made possible by the refill rule.</li>
+<li><strong>Scope differences from the summary,</strong> as decided with the project lead:</li>
+<li>Wrapping arithmetic stays the <code>+% -% *%</code> operators (keel-arith(7)), and min/max stay std.core's.</li>
+<li><code>take</code> waits for <code>Default</code>.</li>
+<li><code>size_of</code>/<code>align_of</code> wait for layout (W5).</li>
+<li><strong>New language rules:</strong></li>
+<li>The <code>Int</code> bound (keel-generics(7) BOUNDS).</li>
+<li>The refill rule (keel-ownership(7) MOVES).</li>
+<li><strong>Compiler changes it needed:</strong></li>
+<li>Laws are assumed only where an obligation reaches them (architecture 07 section 24).</li>
+<li>cgen folds comparisons of an unsigned value with 0 (09 section 15).</li>
+<li><strong>Bugs found and fixed:</strong> BUG-0042, BUG-0043 and BUG-0044.</li>
+<li><strong>Ledger:</strong> NUM-001, NUM-002, MOVE-002, VC-005 and CG-004.</li>
+<li><strong>Mutation testing:</strong> 23 mutants, all caught. Y3, Y4, O6 and O7 needed stronger tests first, now in <code>int.kl</code>, <code>moves-refill.kl</code> and <code>moves-refill-ok.kl</code>.</li>
+</ul><p class="srcline">Source: <code>epics/E08-stdlib/KEEL-091-std-num-and-std-mem.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

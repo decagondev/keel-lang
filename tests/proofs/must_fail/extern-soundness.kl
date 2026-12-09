@@ -1,0 +1,57 @@
+// must_fail: what an extern or an export does not promise must not prove (keel-trusted(7) EXTERN
+// C, KEEL-081). Each trap is wrong: an extern's `requires` thought not to be checked at a call; a
+// value from an extern thought to be more than its `ensures` says; two calls of an extern thought
+// to give the same value; a local written by C through a pointer whose address was passed as a
+// `usize` thought unchanged (an extern may write what the caller exposed); an export's false
+// `ensures`; and an export's `requires` thought not to be checked at a Keel call.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0001 @ 26:40
+// EXPECT-CODE: V0002 @ 29:13
+// EXPECT-CODE: V0002 @ 33:13
+// EXPECT-CODE: V0002 @ 37:13
+// EXPECT-CODE: V0002 @ 49:13
+// EXPECT-CODE: V0001 @ 57:29
+
+extern "C" fn c_clamp(x: i32, hi: i32) -> i32
+    requires hi >= 0
+    ensures 0 <= result && result <= hi
+
+extern "C" fn c_tick() -> u64
+
+extern "C" fn c_poke(address: usize)
+
+trusted fn address(x: &mut u8) -> usize = x as *mut u8 as usize
+
+fn unchecked_requires(x: i32) -> i32 = c_clamp(x, -1)
+
+fn beyond_ensures(x: i32) -> i32
+    ensures result < 7
+= c_clamp(x, 7)
+
+fn same_twice() -> bool
+    ensures result
+= c_tick() == c_tick()
+
+fn written_by_c() -> u8
+    ensures result == 1
+{
+    var x: u8 = 1
+    let a = address(&mut x)
+    x = 1
+    c_poke(a)
+    x
+}
+
+@export("k_wrong")
+fn wrong(x: u32) -> u32
+    requires x < 10
+    ensures result < 10
+= x + 1
+
+@export("k_half")
+fn half(x: u32) -> u32
+    requires x < 1000
+= x / 2
+
+fn breaks_export() -> u32 = half(5000)

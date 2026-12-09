@@ -1,0 +1,76 @@
+3:16 usize -> builtin type
+6:11 u32 -> builtin type
+6:16 CAP -> const (3:11)
+7:11 usize -> builtin type
+8:10 usize -> builtin type
+9:13 head -> field (7:5)
+9:20 CAP -> const (3:11)
+9:27 len -> field (8:5)
+9:34 CAP -> const (3:11)
+11:17 Ring -> struct (5:12)
+11:24 Ring -> struct (5:12)
+11:40 CAP -> const (3:11)
+13:6 Ring -> struct (5:12)
+14:31 bool -> builtin type
+14:38 self -> self (14:21)
+16:30 bool -> builtin type
+16:37 self -> self (16:20)
+16:49 CAP -> const (3:11)
+19:27 usize -> builtin type
+20:26 CAP -> const (3:11)
+21:8 self -> self (19:17)
+21:20 self -> self (19:17)
+21:32 CAP -> const (3:11)
+24:31 u32 -> builtin type
+24:39 bool -> builtin type
+25:32 self -> self (24:17)
+25:44 CAP -> const (3:11)
+26:28 self -> self (24:17)
+26:44 self -> self (24:17)
+27:29 self -> self (24:17)
+27:45 self -> self (24:17)
+29:12 self -> self (24:17)
+29:24 CAP -> const (3:11)
+30:9 self -> self (24:17)
+30:18 self -> self (24:17)
+30:33 x -> param (24:28)
+31:9 self -> self (24:17)
+36:30 Option -> enum
+36:37 u32 -> builtin type
+37:28 None -> variant
+37:42 self -> self (36:16)
+38:27 None -> variant
+38:46 Some -> variant
+38:55 self -> self (36:16)
+38:64 self -> self (36:16)
+39:27 None -> variant
+39:36 self -> self (36:16)
+39:52 self -> self (36:16)
+41:12 self -> self (36:16)
+41:35 None -> variant
+42:17 self -> self (36:16)
+42:26 self -> self (36:16)
+43:9 self -> self (36:16)
+43:22 self -> self (36:16)
+43:39 CAP -> const (3:11)
+44:9 self -> self (36:16)
+45:9 Some -> variant
+45:14 x -> local (42:13)
+50:26 Ring -> struct (5:12)
+50:33 r -> param (50:23)
+50:51 r -> param (50:23)
+53:23 Ring -> struct (5:12)
+53:30 r -> param (53:20)
+53:41 CAP -> const (3:11)
+56:25 Ring -> struct (5:12)
+56:33 r -> param (56:22)
+56:49 r -> param (56:22)
+56:62 CAP -> const (3:11)
+59:13 new -> fn (11:8)
+60:5 expect -> builtin fn
+60:12 r -> local (59:9)
+61:5 expect -> builtin fn
+61:12 r -> local (59:9)
+61:23 Some -> variant
+62:5 expect -> builtin fn
+62:12 r -> local (59:9)

@@ -1,0 +1,7 @@
+# KEEL-060's acceptance: `keel test` on examples/ring.kl proves the ring, runs its test block, and
+# reports the count.
+# RUN: cp %S/../../examples/ring.kl %t/ring.kl
+# RUN: cd %t && %{keel} test ring.kl; echo "rc=$?"
+# EXPECT-OUT: ok push then pop returns the same value
+# EXPECT-OUT: 1 test: 1 passed, 0 failed
+# EXPECT-OUT: rc=0

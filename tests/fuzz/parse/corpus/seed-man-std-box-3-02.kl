@@ -1,0 +1,2 @@
+pub fn Box.new<A: Alloc>(a: &mut A, v: T) -> Result<Box<T>, AllocError>
+    ensures match result { Ok(b) => b.view() == v, Err(_) => true }

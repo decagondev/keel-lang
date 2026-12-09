@@ -1,0 +1,23 @@
+pub fn StrBuf.new() -> StrBuf
+pub spec fn view(&self) -> seq<u8>
+pub fn len(&self) -> usize
+pub fn push_str<A: Alloc>(&mut self, a: &mut A, s: str) -> Result<(), AllocError>
+    ensures result.is_ok() ==> self.view() == old(self.view()) + seq.of(s)
+    ensures result.is_err() ==> self.view() == old(self.view())
+pub fn push_char<A: Alloc>(&mut self, a: &mut A, c: u32) -> Result<(), AllocError>
+    requires c < 0x110000 && !(0xD800 <= c && c <= 0xDFFF)
+pub fn as_str(&self) -> str
+pub fn push_u64<A: Alloc>(&mut self, a: &mut A, n: u64) -> Result<(), AllocError>
+    ensures match result {
+        Ok(_) => self.view() == old(self.view()) + decimal(n)
+        Err(_) => self.view() == old(self.view())
+    }
+pub fn push_i64<A: Alloc>(&mut self, a: &mut A, n: i64) -> Result<(), AllocError>
+    ensures match result {
+        Ok(_) => self.view() == old(self.view()) + signed_decimal(n)
+        Err(_) => self.view() == old(self.view())
+    }
+
+pub spec fn decimal(n: int) -> seq<u8>         // n >= 0 in decimal: "0", "7", "42", no leading 0
+pub spec fn decimal_digits(n: int) -> seq<u8>  // n's digits: none for 0; decimal(n) for n > 0
+pub spec fn signed_decimal(n: int) -> seq<u8>  // decimal(n), after a '-' when n < 0

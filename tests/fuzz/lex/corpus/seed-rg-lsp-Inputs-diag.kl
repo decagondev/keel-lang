@@ -1,0 +1,12 @@
+fn same(x: u32) -> u32 {
+    let x = x +% 1
+    x
+}
+
+fn half(x: u32) -> u32
+    ensures result * 2 == x
+= x / 2
+
+fn main() {
+    let h = half(4)
+}

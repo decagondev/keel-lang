@@ -1,0 +1,10 @@
+extern "C" fn write(fd: i32, buf: *u8, n: usize) -> isize
+    ensures result <= n as isize
+
+fn main() {
+    let msg: [u8; 3] = [104, 105, 10] // "hi\n"
+    var sent: isize = 0
+    trusted {
+        sent = write(1, &msg[0] as *u8, msg.len)
+    }
+}

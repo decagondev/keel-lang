@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contributing · Keel</title>
+<link rel="stylesheet" href="assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="active" href="index.html">Home</a><a class="" href="manual/keel-tour.7.html">Tour</a><a class="" href="manual/README.html">Manual</a><a class="" href="api/std/index.html">API</a><a class="" href="docs/README.html">Design</a><a class="" href="epics/README.html">Plan</a><a class="" href="devlog.html">Devlog</a><a class="" href="examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Start here</h4><a href="README.html">Keel</a><a class="current" href="CONTRIBUTING.html">Contributing</a><a href="docs/00-problem-statement.html">Problem Statement</a><a href="manual/keel-tour.7.html">keel-tour(7)</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="index.html">keel</a> / </div><h1 id="contributing">Contributing</h1>
+<h2 id="the-workflow">The workflow</h2>
+<ol>
+<li><strong>Pick a ticket.</strong> Choose the lowest open wave and slice in <a href="epics/README.html">epics/</a>. Check that its dependencies are done.</li>
+<li><strong>Write the manual first.</strong> Update the man pages listed in the ticket and get them reviewed (ADR-0009).</li>
+<li><strong>Write the laws.</strong> Add the ticket's laws as RapidCheck properties or Keel proofs, plus regression tests. They should fail at first.</li>
+<li><strong>Implement</strong> inside one library where possible. Follow the <a href="docs/06-engineering-standards.html">Engineering Standards</a>.</li>
+<li><strong>Make it green</strong>: <code>ctest --preset dev</code>, and from W1, <code>keel prove</code> on examples and std. To reproduce any CI job locally, run <code>tools/ci/lane.sh build &lt;preset&gt; &amp;&amp; tools/ci/lane.sh test &lt;preset&gt;</code>, plus <code>tools/ci/lane.sh format</code>.</li>
+<li><strong>Update the living docs</strong>: a DEVLOG entry (always), the Assurance Ledger, CHANGELOG, and BUGS if you fixed one.</li>
+<li><strong>Open a PR</strong> titled <code>KEEL-123: summary</code> and tick the Definition of Done checklist.</li>
+</ol>
+<h2 id="ground-rules">Ground rules</h2>
+<ul>
+<li>No unsound shortcuts. <code>unknown</code> is a failure. There is no skip-proofs flag (ADR-0008).</li>
+<li>Three lines beat ten (P3).</li>
+<li>TCB directories (<code>compiler/vc</code>, <code>compiler/logic</code>, <code>compiler/smt</code>, <code>compiler/cgen</code>, <code>rt</code>) need two reviewers.</li>
+<li>Every bug fix comes with a regression test, usually one <code>.kl</code>/<code>.ktest</code> file in <code>tests/regress/</code> (see ktest(1)), and an answer to "which law would have caught this?".</li>
+</ul><p class="srcline">Source: <code>CONTRIBUTING.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#the-workflow">The workflow</a></li><li class="l2"><a href="#ground-rules">Ground rules</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="";</script>
+<script src="assets/search-index.js"></script>
+<script src="assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

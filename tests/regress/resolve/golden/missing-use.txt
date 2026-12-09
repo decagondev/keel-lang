@@ -1,0 +1,8 @@
+error[N0001]: unknown name `io`
+ --> Inputs/missing-use.kl:2:5
+  |
+2 |     io.println("hi")
+  |     ^^
+  = help: add `use std.io` to import the module
+
+1 error

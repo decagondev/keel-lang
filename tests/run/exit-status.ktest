@@ -1,0 +1,5 @@
+# KEEL-058 (CG-002): run_matrix.sh fails when the program exits non-zero, even with nothing on
+# stderr: here C that returns 3, written by Inputs/bad_c.sh in place of keel's C.
+# RUN: sh %S/run_matrix.sh %{keel} %S/Inputs/exits_nonzero.kl %S/Inputs/bad_c.sh > /dev/null 2> report.txt; echo "rc=$?"; grep -q "the program exited 3" report.txt && echo caught
+# EXPECT-OUT: rc=1
+# EXPECT-OUT: caught

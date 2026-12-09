@@ -1,0 +1,204 @@
+// must_fail: what a write through a reference changes is not known as before (KEEL-042), nor is
+// what a call may change through a `&mut` inside an argument (BUG-0035) or a loop through
+// `&mut` it takes or passes (BUG-0036), nor what a reference borrows once it may borrow
+// something else. One trap per function (V0008 where it is an `assert`).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 27:13
+// EXPECT-CODE: V0002 @ 36:13
+// EXPECT-CODE: V0002 @ 47:13
+// EXPECT-CODE: V0002 @ 59:13
+// EXPECT-CODE: V0002 @ 75:13
+// EXPECT-CODE: V0002 @ 91:13
+// EXPECT-CODE: V0002 @ 99:13
+// EXPECT-CODE: V0002 @ 114:13
+// EXPECT-CODE: V0002 @ 130:13
+// EXPECT-CODE: V0002 @ 146:13
+// EXPECT-CODE: V0008 @ 166:9
+// EXPECT-CODE: V0002 @ 173:13
+// EXPECT-CODE: V0002 @ 185:13
+// EXPECT-CODE: V0002 @ 195:13
+struct P {
+    a: u32
+    b: u32
+}
+
+fn local_stale() -> u32
+    ensures result == 1
+{
+    var n: u32 = 1
+    let r = &mut n
+    *r = 5
+    n
+}
+
+fn other_element() -> u32
+    ensures result == 4
+{
+    var a: [u32; 3] = [1, 2, 3]
+    var i: usize = 1
+    let r = &mut a[i]
+    i = 0
+    *r = 4
+    a[0]
+}
+
+fn either_target(c: bool) -> u32
+    ensures result == 1
+{
+    var n: u32 = 1
+    var m: u32 = 1
+    let r = if c { &mut n } else { &mut m }
+    *r = 3
+    n
+}
+
+fn pick(x: &mut P) -> &mut u32 = &mut x.a
+
+fn through_a_call_result() -> u32
+    ensures result == 1
+{
+    var p = P { a: 1, b: 2 }
+    let r = pick(&mut p)
+    *r = 9
+    p.a
+}
+
+fn bump(x: &mut u32)
+    requires *x < 10
+    ensures *x == old(*x) + 1
+{
+    *x = *x + 1
+}
+
+fn lent_on_stale() -> u32
+    ensures result == 1
+{
+    var n: u32 = 1
+    let r = &mut n
+    bump(r)
+    n
+}
+
+fn maybe(o: Option<&mut u32>) -> bool {
+    match o {
+        Some(r) => true,
+        None => false,
+    }
+}
+
+fn mut_inside_an_argument() -> u32
+    ensures result == 1
+{
+    var v: u32 = 1
+    let b = maybe(Some(&mut v))
+    v
+}
+
+fn mut_call_in_a_loop() -> u32
+    ensures result == 0
+{
+    var n: u32 = 0
+    var i: u32 = 0
+    while i < 3
+        invariant i <= 3
+        decreases 3 - i
+    {
+        if n < 5 { bump(&mut n) }
+        i += 1
+    }
+    n
+}
+
+fn write_through_in_a_loop() -> u32
+    ensures result == 0
+{
+    var n: u32 = 0
+    let r = &mut n
+    var i: u32 = 0
+    while i < 3
+        invariant i <= 3
+        decreases 3 - i
+    {
+        *r = i
+        i += 1
+    }
+    n
+}
+
+fn lent_in_a_loop() -> u32
+    ensures result == 0
+{
+    var n: u32 = 0
+    let r = &mut n
+    var i: u32 = 0
+    while i < 3
+        invariant i <= 3
+        decreases 3 - i
+    {
+        if *r < 5 { bump(r) }
+        i += 1
+    }
+    n
+}
+
+fn targets_differ(c: bool) -> u32
+    ensures result == 1
+{
+    var n: u32 = 1
+    var m: u32 = 1
+    var r = &mut n
+    if c { r = &mut m }
+    *r = 3
+    n
+}
+
+fn rebound_in_a_loop() {
+    var n: u32 = 0
+    var m: u32 = 0
+    var r = &mut n
+    var i: u32 = 0
+    while i < 2
+        invariant i <= 2
+        decreases 2 - i
+    {
+        *r = i
+        assert n == i // the second time round r borrows m
+        r = &mut m
+        i += 1
+    }
+}
+
+fn rebound() -> u32
+    ensures result == 0
+{
+    var n: u32 = 0
+    var m: u32 = 0
+    var r = &mut n
+    *r = 1
+    r = &mut m
+    *r = 2
+    m
+}
+
+fn through_a_ref_to_a_ref() -> u32
+    ensures result == 0
+{
+    var v: u32 = 0
+    var r = &mut v
+    let s = &mut r
+    **s = 5
+    v
+}
+
+fn through_a_binding() -> u32
+    ensures result == 0
+{
+    var v: u32 = 0
+    let o = Some(&mut v)
+    match o {
+        Some(r) => { *r = 5 },
+        None => {},
+    }
+    v
+}

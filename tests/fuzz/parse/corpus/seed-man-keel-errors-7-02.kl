@@ -1,0 +1,6 @@
+fn key(line: str) -> str {
+    match str.find(line, b'=') {
+        Some(i) => line[0..i]       // proven: `=` is ASCII, so i is a boundary
+        None => line
+    }
+}

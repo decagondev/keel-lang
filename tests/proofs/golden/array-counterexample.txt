@@ -1,0 +1,19 @@
+error[V0006]: loop invariant may not be preserved
+  --> Inputs/array-counterexample.kl:10:19
+   |
+ 9 |     for i in 1..a.len
+   |     ----------------- this loop (continues to line 13)
+10 |         invariant forall j in 0..i: best >= a[j]
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may be false after an iteration
+   = counterexample: a = [0, 0, 1], best = 0, i = 3
+   = help: strengthen the invariant with the facts the body relies on
+
+error[V0004]: index out of bounds possible
+  --> Inputs/array-counterexample.kl:18:29
+   |
+18 | fn second(a: &[u8]) -> u8 = a[1]
+   |                             ^^^^ may be out of bounds
+   = counterexample: a = []
+   = help: add the bound to a `requires` or a loop invariant (`i < a.len`)
+
+2 errors

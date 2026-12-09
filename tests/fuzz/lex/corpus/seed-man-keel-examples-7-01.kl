@@ -1,0 +1,14 @@
+pub struct Ring {
+    buf:  [u32; CAP]
+    head: usize
+    len:  usize
+} invariant head < CAP && len <= CAP
+
+pub fn push(&mut self, x: u32) -> bool
+    ensures result == (old(self.len) < CAP)
+{
+    if self.len == CAP { return false }
+    self.buf[(self.head + self.len) % CAP] = x
+    self.len += 1
+    true
+}

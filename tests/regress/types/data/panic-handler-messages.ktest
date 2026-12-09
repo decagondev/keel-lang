@@ -1,0 +1,16 @@
+# What keel-layout(7) @panic_handler's refusals say (KEEL-084); panic-handler.kl pins codes and
+# places. The messages name the rule, and the help what to write.
+# RUN: %{keel} check %S/panic-handler.kl 2>&1 | grep -E '^error|help:' | sed 's/^ *//' | sort -u
+# EXPECT-OUT: = help: a program has one: keep the other, or merge them
+# EXPECT-OUT: = help: an exec function of a panic's message and source position, not generic (keel-layout(7) @panic_handler)
+# EXPECT-OUT: = help: keel-layout(7) @panic_handler
+# EXPECT-OUT: = help: write `@panic_handler` alone (keel-layout(7) @panic_handler)
+# EXPECT-OUT: error[T0001]: `@panic_handler` goes on a function
+# EXPECT-OUT: error[T0001]: `@panic_handler` goes on a function, not a method
+# EXPECT-OUT: error[T0001]: `@panic_handler` takes no arguments
+# EXPECT-OUT: error[T0001]: a `@panic_handler` is `fn generic(msg: str, at: str)`, returning `()`
+# EXPECT-OUT: error[T0001]: a `@panic_handler` is `fn ghostly(msg: str, at: str)`, returning `()`
+# EXPECT-OUT: error[T0001]: a `@panic_handler` is `fn one_param(msg: str, at: str)`, returning `()`
+# EXPECT-OUT: error[T0001]: a `@panic_handler` is `fn proved(msg: str, at: str)`, returning `()`
+# EXPECT-OUT: error[T0001]: a `@panic_handler` is `fn returns(msg: str, at: str)`, returning `()`
+# EXPECT-OUT: error[T0001]: a second `@panic_handler`

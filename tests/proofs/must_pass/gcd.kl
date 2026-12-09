@@ -1,0 +1,18 @@
+// must_pass: Euclid's algorithm, recursive and iterative (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn gcd(a: u64, b: u64) -> u64
+    decreases b
+= if b == 0 { a } else { gcd(b, a % b) }
+
+fn gcd_loop(a0: u64, b0: u64) -> u64 {
+    var a = a0
+    var b = b0
+    while b != 0
+        decreases b
+    {
+        let r = a % b
+        a = b
+        b = r
+    }
+    a
+}

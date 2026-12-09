@@ -1,0 +1,2 @@
+use a
+pub fn fc() -> u32 = 3

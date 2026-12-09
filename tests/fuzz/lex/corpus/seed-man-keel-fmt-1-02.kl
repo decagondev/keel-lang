@@ -1,0 +1,39 @@
+// Ring buffer helpers.
+
+/// Number of slots.
+const SLOTS: usize = 8
+
+struct Ring {
+    head: usize // the next slot to read
+    len: usize
+
+    // never more than SLOTS
+    cap: usize
+} invariant len <= cap && cap <= SLOTS && head < SLOTS
+
+fn advance(head: usize, steps: usize) -> usize
+    requires head < SLOTS
+    requires steps < SLOTS
+    ensures result == (head + steps) % SLOTS
+= (head + steps) % SLOTS
+
+fn in_window(
+    head: usize,
+    len: usize,
+    slot: usize,
+    first_reserved: usize,
+    last_reserved: usize
+) -> bool
+    requires head < SLOTS && len <= SLOTS && slot < SLOTS
+= slot != first_reserved &&
+    slot != last_reserved &&
+    (slot + SLOTS - head) % SLOTS < len &&
+    len <= SLOTS
+
+fn main() {
+    // start at slot 0
+    let r = Ring { head: 0, len: 0, cap: SLOTS }
+
+    let h = advance(r.head, 3) // three on
+    assert(h == 3)
+}

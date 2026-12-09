@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-138: Port lowering to HIR · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E10</h4><a href="../../epics/E10-self-hosting/KEEL-110-self-hosting-gap-audit.html">KEEL-110: Self-hosting gap audit</a><a href="../../epics/E10-self-hosting/KEEL-111-port-lexer-to-keel.html">KEEL-111: Port lexer to Keel</a><a href="../../epics/E10-self-hosting/KEEL-112-port-parser-to-keel.html">KEEL-112: Port parser to Keel</a><a href="../../epics/E10-self-hosting/KEEL-113-port-resolver.html">KEEL-113: Port the resolver</a><a href="../../epics/E10-self-hosting/KEEL-114-port-vc-gen-and-z3-ffi.html">KEEL-114: Port VC gen and Z3 FFI</a><a href="../../epics/E10-self-hosting/KEEL-115-port-c-backend-and-driver-reach-fixed-point.html">KEEL-115: Port C backend and driver; reach fixed point</a><a href="../../epics/E10-self-hosting/KEEL-116-bootstrap-seed-and-c-retirement.html">KEEL-116: Bootstrap seed and C++ retirement</a><a href="../../epics/E10-self-hosting/KEEL-117-prove-lexer-laws-in-keel.html">KEEL-117: Prove lexer laws in Keel</a><a href="../../epics/E10-self-hosting/KEEL-136-port-type-checker.html">KEEL-136: Port the type checker</a><a href="../../epics/E10-self-hosting/KEEL-137-port-ownership-checks.html">KEEL-137: Port the ownership checks</a><a class="current" href="../../epics/E10-self-hosting/KEEL-138-port-lowering-to-hir.html">KEEL-138: Port lowering to HIR</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E10-self-hosting</div><h1 id="keel-138-port-lowering-to-hir">KEEL-138: Port lowering to HIR</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E10 Self-Hosting</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W7 Self-Hosting</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S7.2 Self-host the front end</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-10.1: as a maintainer, I want the compiler written in Keel, so that we dogfood the language every day</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-136-port-type-checker.html">KEEL-136</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>The HIR in Keel and lowering a checked program to it: names to locals and items, <code>for</code> and compound assignment desugared, chains bound once, method calls made plain, generic instances, the ADT descriptions (compiler/types/src/lower.cpp and compiler/hir, about 4,700 lines of C++). Diffed against <code>keel check --dump-hir</code> on every program that checks clean. Split from KEEL-136 on 2026-12-02 (project lead).</p>
+<h2 id="decisions-2026-12-05-project-lead">Decisions (2026-12-05, project lead)</h2>
+<ul>
+<li>The reference is <code>keel check --dump-hir</code> as it is: <code>keelc hir</code> prints <code>hir::dump</code>'s format exactly.</li>
+<li>compiler/hir/src/validate.cpp (the HIR's own invariants) is not ported here: it goes with the back end (S7.3), which consumes it.</li>
+</ul>
+<h2 id="manual-first">Manual first</h2>
+<p>Internal component with no user-facing manual page. Update docs/architecture/13-bootstrap.md instead.</p>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] HIR in Keel, and its dump in <code>hir::dump</code>'s format</li>
+<li>[x] Lowering: items, expressions, statements, patterns, desugarings, instances</li>
+<li>[x] <code>keelc hir</code>, a diff stage against <code>--dump-hir</code>, with mutations and a bench gate</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li>Identical HIR dumps on the corpus and on mutated files that check clean</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Regression tests for every diagnostic and behaviour added</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<p>Done 2026-12-05.</p>
+<ul>
+<li><strong>keelc's lowering:</strong> <code>keelc/src/hir.kl</code> (the HIR and its dump) and <code>lower.kl</code> (lowering, function for function with lower.cpp), about 3,000 lines of Keel, every obligation proven and nothing trusted. <code>keelc hir --std DIR FILE</code> prints what <code>keel check --dump-hir</code> prints, and nothing for a program with errors. Lowering's own checks (static assertions, an export's <code>requires</code>, layouts in generic instances, instance depth) are ported with it.</li>
+<li><strong>The differential:</strong> <code>selfhost/hir-diff.ktest</code> finds 0 differences on 2,349 programs, 71 fixed inputs (lexdiff.py HIR_EDGES, with the earlier stages') and 2,000 seeded edits. <code>selfhost/lex-diff-control.ktest</code> shows the hir stage is not vacuous.</li>
+<li><strong>Speed:</strong> 0.75x the time of <code>keel check --dump-hir</code>; the bench lane gates it at 2x (SELF-011).</li>
+<li><strong>Bugs found in the C++ dump, fixed:</strong> BUG-0082, inline asm threw; BUG-0083, a test block or <code>const _ = assert(...)</code> stopped the dump.</li>
+<li><strong>Found in keelc, fixed:</strong> BUG-0084, its resolver reported a <code>use</code> repeated in a trait or impl as defined twice (since KEEL-113).</li>
+<li><strong>Mutations:</strong> 12 of 13 caught. L7 (the instance depth limit off by one) needed two new inputs, chains 31 and 32 deep. L5 (an <code>assume</code> not ghost) survives because statement modes are not in the dump; with a <code>trusted</code> block's flag, it is left for HIR validation in S7.3.</li>
+<li><strong>Next:</strong> KEEL-137, the ownership checks, which read this HIR.</li>
+</ul><p class="srcline">Source: <code>epics/E10-self-hosting/KEEL-138-port-lowering-to-hir.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#decisions-2026-12-05-project-lead">Decisions (2026-12-05, project lead)</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

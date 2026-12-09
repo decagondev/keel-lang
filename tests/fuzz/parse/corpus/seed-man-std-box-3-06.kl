@@ -1,0 +1,2 @@
+pub fn into_inner(self) -> T
+    ensures result == self.view()

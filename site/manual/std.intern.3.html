@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.intern(3) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a class="current" href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>STD.INTERN(3)</span><span>Keel Manual</span><span>STD.INTERN(3)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="stdintern3">std.intern(3)</h1>
+<h2 id="name">NAME</h2>
+<p>std.intern: text interned to small ids, and maps keyed by text, proven</p>
+<p><strong>Available:</strong> W7 (KEEL-128)</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-keel">use std.intern.{Interner, StrMap}
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>A <code>str</code> is a reference, so no struct may hold one (keel-ownership(7) rule 4): there is no <code>HashMap&lt;str, V&gt;</code>. Keying by text needs a container that owns the text. std.intern has two:</p>
+<ul>
+<li><strong><code>Interner</code></strong> gives each distinct text an id, <code>0</code>, <code>1</code>, <code>2</code> and so on in the order first seen, and keeps the text. The same text always gets the same id, and different texts different ids. So comparing two names is comparing two <code>u32</code>s: what a compiler's symbol table wants.</li>
+<li><strong><code>StrMap&lt;V&gt;</code></strong> is an <code>Interner</code> with a value for each text: <code>insert</code> and <code>get</code> by <code>str</code>, with <code>V</code> <code>Copy</code> (as std.map(3)'s values are, for now).</li>
+</ul>
+<p>All the text lives in one buffer, and an id is a position in it, so neither type moves or frees text while it lives. Neither removes: an interner only grows. An id is a <code>u32</code>.</p>
+<p>Text is hashed with FNV-1a over its bytes. <code>impl Hash for str</code> is that hash, and <code>impl Eq for str</code> is byte equality (std.core(3), std.map(3)). Both are for comparing views, never for storing them.</p>
+<h2 id="api">API</h2>
+<pre><code class="language-keel">pub struct Interner
+pub spec fn count(&amp;self) -&gt; int
+pub spec fn name(&amp;self, i: int) -&gt; seq&lt;u8&gt;
+</code></pre>
+<p>The interner's model: how many texts it holds, and text <code>i</code> as bytes, for <code>i</code> in <code>0..count()</code>. Every contract below is stated in it.</p>
+<pre><code class="language-keel">pub fn Interner.new&lt;A: Alloc&gt;(a: &amp;mut A) -&gt; Result&lt;Interner, AllocError&gt;
+    ensures match result { Ok(t) =&gt; t.count() == 0, Err(_) =&gt; true }
+
+pub fn len(&amp;self) -&gt; usize
+    ensures result == self.count()
+</code></pre>
+<p>An empty interner, and how many texts it holds.</p>
+<pre><code class="language-keel">pub fn get(&amp;self, s: str) -&gt; Option&lt;u32&gt;
+    ensures match result {
+        Some(id) =&gt; id &lt; self.count() &amp;&amp; self.name(id) == seq.of(s)
+        None =&gt; forall i in 0..self.count(): self.name(i) != seq.of(s)
+    }
+</code></pre>
+<p><code>s</code>'s id, or <code>None</code> if it has none. Never allocates.</p>
+<pre><code class="language-keel">pub fn intern&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, s: str) -&gt; Result&lt;u32, AllocError&gt;
+    ensures match result {
+        Ok(id) =&gt; id &lt; self.count() &amp;&amp; self.name(id) == seq.of(s) &amp;&amp;
+            ((self.count() == old(self.count()) &amp;&amp; (forall i in 0..self.count(): self.name(i) == old(self.name(i)))) ||
+             (id == old(self.count()) &amp;&amp; self.count() == old(self.count()) + 1 &amp;&amp;
+              (forall i in 0..old(self.count()): self.name(i) == old(self.name(i)))))
+        Err(_) =&gt; self.count() == old(self.count()) &amp;&amp; (forall i in 0..self.count(): self.name(i) == old(self.name(i)))
+    }
+</code></pre>
+<p><code>s</code>'s id. A text it already holds keeps its id and nothing changes; a new one gets the next id, <code>count()</code> before the call. <code>Err</code> only if memory ran out, or the interner already holds <code>u32.MAX - 1</code> texts. Then nothing has changed.</p>
+<pre><code class="language-keel">pub fn text(&amp;self, id: u32) -&gt; str
+    requires id &lt; self.count()
+    ensures seq.of(result) == self.name(id)
+</code></pre>
+<p>The text of <code>id</code>, borrowed from the interner (keel-ownership(7) rule 5): it lives as long as the borrow of the interner does.</p>
+<pre><code class="language-keel">pub lemma unique(t: &amp;Interner, i: int, j: int)
+    requires 0 &lt;= i &amp;&amp; i &lt; t.count() &amp;&amp; 0 &lt;= j &amp;&amp; j &lt; t.count() &amp;&amp; i != j
+    ensures t.name(i) != t.name(j)
+</code></pre>
+<p>No text twice: two ids are two texts. A proof calls it to conclude that two ids of one text are one id, as <code>if j != i { unique(t, i, j) }</code> does before <code>assert j == i</code>.</p>
+<pre><code class="language-keel">pub struct StrMap&lt;V&gt;
+impl&lt;V: Copy&gt; StrMap&lt;V&gt;
+pub spec fn count(&amp;self) -&gt; int
+pub spec fn key(&amp;self, i: int) -&gt; seq&lt;u8&gt;
+pub spec fn value(&amp;self, i: int) -&gt; V
+</code></pre>
+<p>The map's model: how many keys, key <code>i</code> as bytes, in the order first inserted, and its value. No key is there twice (the keys are an interner's texts).</p>
+<pre><code class="language-keel">pub fn StrMap.new&lt;A: Alloc&gt;(a: &amp;mut A) -&gt; Result&lt;StrMap&lt;V&gt;, AllocError&gt;
+    ensures match result { Ok(m) =&gt; m.count() == 0, Err(_) =&gt; true }
+
+pub fn len(&amp;self) -&gt; usize
+    ensures result == self.count()
+
+pub fn get(&amp;self, s: str) -&gt; Option&lt;V&gt;
+    ensures match result {
+        Some(v) =&gt; exists i in 0..self.count(): self.key(i) == seq.of(s) &amp;&amp; self.value(i) == v
+        None =&gt; forall i in 0..self.count(): self.key(i) != seq.of(s)
+    }
+
+pub fn insert&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, s: str, v: V) -&gt; Result&lt;u32, AllocError&gt;
+    ensures match result {
+        Ok(id) =&gt; id &lt; self.count() &amp;&amp; self.key(id) == seq.of(s) &amp;&amp; self.value(id) == v &amp;&amp;
+            (self.count() == old(self.count()) || (id == old(self.count()) &amp;&amp; self.count() == old(self.count()) + 1)) &amp;&amp;
+            (forall i in 0..old(self.count()): i != id ==&gt; self.value(i) == old(self.value(i)))
+        Err(_) =&gt; self.count() == old(self.count()) &amp;&amp;
+            (forall i in 0..self.count(): self.value(i) == old(self.value(i)))
+    }
+    ensures forall i in 0..old(self.count()): self.key(i) == old(self.key(i))
+</code></pre>
+<p>How many keys; the value of <code>s</code>; and <code>s</code> mapped to <code>v</code>, returning <code>s</code>'s id: a new key goes at the end, a key already there gets <code>v</code>, and every other key keeps its value. <code>Err</code> as for <code>intern</code>; then no value has changed.</p>
+<h2 id="what-is-proven">WHAT IS PROVEN</h2>
+<p>Each function's contract, and the interner's invariant, which every function keeps:</p>
+<ul>
+<li><strong>The model.</strong> Text <code>i</code> is bytes <code>lo</code> to <code>hi</code> of its span, in the one buffer, and each span begins and ends at a character boundary, so <code>text</code> can view it as a <code>str</code>.</li>
+<li><strong>Distinct texts.</strong> No two ids have the same text.</li>
+<li><strong>Hashes.</strong> Each span records its text's hash, FNV-1a over its bytes.</li>
+<li><strong>Chains.</strong> <code>heads</code> maps a hash to the newest id with that hash, and every id links to the one before it with the same hash, or to none. No id with that hash lies between the two. So <code>get</code> walks one chain downwards, and when it reaches the end it has seen every id whose text could be <code>s</code>: equal texts have equal hashes. That is why <code>None</code> means no id has it, not just "not found".</li>
+</ul>
+<p>Growing keeps all of it: bytes added at the buffer's end change no text, and a new span at the end, linked to its hash's old head and made the new head, keeps every chain whole.</p>
+<p><code>StrMap</code> keeps its values in step with its keys: one value per key.</p>
+<h2 id="examples">EXAMPLES</h2>
+<!-- test: run W7 -->
+
+<pre><code class="language-keel">use std.alloc.{AllocError, SysAlloc}
+use std.intern.{Interner}
+use std.io
+
+fn main() {
+    var a = SysAlloc.new()
+    let made: Result&lt;Interner, AllocError&gt; = Interner.new(&amp;mut a)
+    match made {
+        Ok(t) =&gt; {
+            var names = t
+            let x = names.intern(&amp;mut a, &quot;x&quot;)
+            let _ = names.intern(&amp;mut a, &quot;y&quot;)
+            let again = names.intern(&amp;mut a, &quot;x&quot;)
+            let same = x.is_ok() &amp;&amp; again.is_ok() &amp;&amp; x.unwrap_or(0) == again.unwrap_or(1)
+            if same { io.println(&quot;same id&quot;) }
+            io.print_u64(names.len() as u64)
+            io.println(&quot;&quot;)
+        }
+        Err(_) =&gt; {}
+    }
+}
+</code></pre>
+<p>prints <code>same id</code> and <code>2</code>: two texts, <code>"x"</code> interned twice under one id.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p>std.map(3), std.str(3), std.core(3), keel-ownership(7)</p><p class="srcline">Source: <code>manual/std.intern.3.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#api">API</a></li><li class="l2"><a href="#what-is-proven">WHAT IS PROVEN</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verification Conditions · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="active" href="../../docs/README.html">Design</a><a class="" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Design</h4><a href="../../docs/00-problem-statement.html">Problem Statement</a><a href="../../docs/01-principles.html">Design Principles</a><a href="../../docs/03-prd.html">Product Requirements Document</a><a href="../../docs/04-testing-strategy.html">Testing Strategy</a><a href="../../docs/05-living-documents.html">Living Documents</a><a href="../../docs/06-engineering-standards.html">Engineering Standards</a><a href="../../docs/README.html">Design Documents</a></div><div class="group"><h4>Architecture</h4><a href="../../docs/architecture/00-overview.html">Architecture Overview</a><a href="../../docs/architecture/01-support-and-diagnostics.html">Support and Diagnostics</a><a href="../../docs/architecture/02-lexer.html">Lexer</a><a href="../../docs/architecture/03-parser-and-ast.html">Parser and AST</a><a href="../../docs/architecture/04-resolver.html">Name Resolution</a><a href="../../docs/architecture/05-type-checker.html">Type Checker and HIR</a><a href="../../docs/architecture/06-ownership.html">Ownership</a><a class="current" href="../../docs/architecture/07-verification.html">Verification Conditions</a><a href="../../docs/architecture/08-proof-engine.html">Proof Engine and Solvers</a><a href="../../docs/architecture/09-codegen.html">Erasure and Code Generation</a><a href="../../docs/architecture/10-driver.html">Driver, CLI and Projects</a><a href="../../docs/architecture/11-runtime-and-std.html">Runtime and Standard Library</a><a href="../../docs/architecture/12-tooling.html">Tooling</a><a href="../../docs/architecture/13-bootstrap.html">Bootstrap and Self-Hosting</a><a href="../../docs/architecture/14-systems-layer.html">Systems Layer</a></div><div class="group"><h4>Decisions</h4><a href="../../docs/adr/README.html">Architecture Decision Records</a><a href="../../docs/adr/0000-template.html">ADR Template</a><a href="../../docs/adr/0001-cpp20-stage0.html">ADR-0001: C++20 for the stage-0 compiler</a><a href="../../docs/adr/0002-z3-behind-isolver.html">ADR-0002: Z3 first, behind an ISolver interface</a><a href="../../docs/adr/0003-emit-c11-first.html">ADR-0003: Emit C11 as the first backend</a><a href="../../docs/adr/0004-second-class-references.html">ADR-0004: Ownership with second-class references</a><a href="../../docs/adr/0005-proofs-as-primary-tests.html">ADR-0005: Proofs as the primary test; smoke and regression tests forever</a><a href="../../docs/adr/0006-int-encoding.html">ADR-0006: Integers encoded as SMT Int; bit-vectors opt-in</a><a href="../../docs/adr/0007-braces-and-newlines.html">ADR-0007: Braces for blocks, newlines end statements</a><a href="../../docs/adr/0008-unknown-is-failure.html">ADR-0008: Solver unknown is a failure; no unproven builds</a><a href="../../docs/adr/0009-manual-first.html">ADR-0009: Manual-first development</a><a href="../../docs/adr/0010-no-exceptions-no-rtti.html">ADR-0010: No exceptions or RTTI in the compiler core</a><a href="../../docs/adr/0011-math-arithmetic-in-specs.html">ADR-0011: Arithmetic in specs is mathematical</a><a href="../../docs/adr/0012-z3-version-policy.html">ADR-0012: Z3 version policy: minimum 4.13, CI pinned to 4.13.x</a><a href="../../docs/adr/0013-ci-design.html">ADR-0013: CI design: one lane script, one required check</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / docs/architecture</div><h1 id="verification-conditions">Verification Conditions</h1>
+<p><strong>Input:</strong> HIR plus ownership facts. <strong>Output:</strong> a list of <code>Obligation</code>s, each a closed logic formula that must be <strong>valid</strong> (true for all values), plus a source span and a kind.</p>
+<p>This is the core of the language. It is kept small and readable because it is part of the trusted base.</p>
+<h2 id="1-modular-verification">1. Modular verification</h2>
+<p>Each function is verified <strong>on its own</strong>, using only:</p>
+<ul>
+<li>its own <code>requires</code> (assumed at entry),</li>
+<li>the <strong>contracts</strong> of everything it calls (never their bodies),</li>
+<li>type invariants and refinements of the values it touches.</li>
+</ul>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    subgraph verify_f[&quot;verifying f&quot;]
+        pre[&quot;assume requires(f)&quot;] --&gt; body[&quot;f body&quot;]
+        body --&gt; post[&quot;assert ensures(f)&quot;]
+        body --&gt;|&quot;call g(x)&quot;| gc[&quot;assert requires(g); havoc &amp;mut args; assume ensures(g)&quot;]
+    end
+    g_contract[&quot;contract of g&quot;] -.-&gt; gc
+</pre></div>
+<p>This is what makes proofs <strong>scale</strong> (each query is small) and <strong>stable</strong> (editing <code>g</code>'s body never breaks <code>f</code>'s proof, only editing <code>g</code>'s contract can).</p>
+<h2 id="2-weakest-preconditions-on-structured-hir">2. Weakest preconditions on structured HIR</h2>
+<p>The generator computes <code>wp(stmt, Q)</code>, the condition that must hold before <code>stmt</code> so that <code>Q</code> holds after it.</p>
+<table>
+<thead>
+<tr>
+<th>Statement</th>
+<th>wp(stmt, Q)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>x = e</code></td>
+<td><code>defined(e) ∧ Q[x := e]</code></td>
+</tr>
+<tr>
+<td><code>s1; s2</code></td>
+<td><code>wp(s1, wp(s2, Q))</code></td>
+</tr>
+<tr>
+<td><code>if c {s1} else {s2}</code></td>
+<td><code>(c ⇒ wp(s1,Q)) ∧ (¬c ⇒ wp(s2,Q))</code></td>
+</tr>
+<tr>
+<td><code>assert p</code></td>
+<td><code>p ∧ Q</code>, where <code>p</code> becomes its own obligation</td>
+</tr>
+<tr>
+<td><code>assume p</code> (trusted)</td>
+<td><code>p ⇒ Q</code></td>
+</tr>
+<tr>
+<td><code>return e</code></td>
+<td><code>ensures[result := e]</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>defined(e)</code> collects the <strong>safety obligations</strong> of evaluating <code>e</code>: overflow, division by zero, index in bounds, cast in range, shift amount in range, and callee preconditions.</p>
+<p>To avoid exponential formula growth across sequential <code>if</code>s, the implementation <strong>passifies</strong> first. It converts to SSA-style assignment-free form (<code>x1 = x0 + 1</code>) and introduces a named definition per variable version, the standard Boogie/Why3 technique, so formula size stays linear.</p>
+<h2 id="3-loops">3. Loops</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart TD
+    A[&quot;before loop&quot;] --&gt; B[&quot;obligation: invariant holds on entry (V0005)&quot;]
+    B --&gt; C[&quot;havoc every variable assigned in the loop body&quot;]
+    C --&gt; D[&quot;assume invariant ∧ condition&quot;]
+    D --&gt; E[&quot;run body&quot;]
+    E --&gt; F[&quot;obligation: invariant holds again (V0006)&quot;]
+    E --&gt; G[&quot;obligation: decreases strictly smaller and &gt;= 0 (V0007)&quot;]
+    C --&gt; H[&quot;assume invariant ∧ ¬condition&quot;]
+    H --&gt; I[&quot;continue after loop&quot;]
+</pre></div>
+<ul>
+<li><strong>Havoc</strong> means forgetting everything about the variables the loop modifies, except what the invariant says. The set of modified variables is computed syntactically, and <code>&amp;mut</code> parameters count as modified.</li>
+<li><strong><code>for</code> loops</strong> get their range invariant and <code>decreases</code> automatically (from HIR desugaring), so most <code>for</code> loops need no annotations at all (P3).</li>
+<li><code>break</code> jumps to the after-loop state. <code>continue</code> must re-establish the invariant.</li>
+</ul>
+<h2 id="4-calls-and-mut">4. Calls and <code>&amp;mut</code></h2>
+<pre><code class="language-keel">fn inc(x: &amp;mut u32)
+    requires *x &lt; u32.MAX
+    ensures *x == old(*x) + 1
+</code></pre>
+<p>At a call <code>inc(&amp;mut a)</code>:</p>
+<ol>
+<li>Obligation: <code>a &lt; u32.MAX</code>, the callee precondition (<code>V0001</code>).</li>
+<li>Introduce a fresh <code>a'</code>. Assume <code>a' == a + 1</code>.</li>
+<li>Continue with <code>a := a'</code>.</li>
+</ol>
+<p>Nothing else changes. Ownership guarantees there is no other path to <code>a</code>.</p>
+<h2 id="5-termination">5. Termination</h2>
+<ul>
+<li>Loops need <code>decreases</code> (inferred for <code>for</code>).</li>
+<li>Recursive functions need <code>decreases</code> on the function. Each recursive call must strictly decrease it (<code>V0007</code>).</li>
+<li>Functions returning <code>never</code> (kernel main loops) are exempt, and may use <code>loop { }</code>.</li>
+<li>Spec functions and lemmas must terminate too. Otherwise a non-terminating spec function could "prove" <code>false</code>.</li>
+</ul>
+<h2 id="6-encoding-into-logic">6. Encoding into logic</h2>
+<table>
+<thead>
+<tr>
+<th>Keel</th>
+<th>Logic IR / SMT sort</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>u8..u64</code>, <code>i8..i64</code>, <code>usize</code></td>
+<td><code>Int</code> with range facts</td>
+<td>Range facts are added for every variable of that type. This is solver-friendly and avoids bit-vectors.</td>
+</tr>
+<tr>
+<td><code>int</code>, <code>nat</code></td>
+<td><code>Int</code> (with <code>&gt;= 0</code> for <code>nat</code>)</td>
+<td></td>
+</tr>
+<tr>
+<td><code>bool</code></td>
+<td><code>Bool</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>[T; N]</code>, <code>&amp;[T]</code>, <code>seq&lt;T&gt;</code></td>
+<td><code>(Seq T)</code>, encoded as <code>(Array Int T)</code> plus length</td>
+<td></td>
+</tr>
+<tr>
+<td><code>struct</code></td>
+<td><code>Int</code> handle, fields as uninterpreted functions</td>
+<td>As built: section 14 (not SMT datatypes)</td>
+</tr>
+<tr>
+<td><code>enum</code></td>
+<td><code>Int</code> handle, a variant number and payloads as functions</td>
+<td><code>match</code> is an <code>if</code> chain on the variant number: section 14</td>
+</tr>
+<tr>
+<td><code>spec fn</code></td>
+<td>uninterpreted function plus a definitional axiom</td>
+<td>The axiom is visible only to its module, or after <code>reveal f</code> (see §7)</td>
+</tr>
+<tr>
+<td><code>+% -% *%</code></td>
+<td><code>mod 2^n</code> arithmetic</td>
+<td></td>
+</tr>
+<tr>
+<td><code>&amp; \| ^ &lt;&lt; &gt;&gt;</code></td>
+<td>uninterpreted plus axioms by default, or exact bit-vectors inside <code>@bitvector</code> functions</td>
+<td>ADR-0006</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Why <code>Int</code> instead of bit-vectors?</strong> Most systems obligations are linear integer facts (<code>i &lt; len</code>, <code>a + b &lt;= MAX</code>), which SMT integer arithmetic handles in milliseconds. Bit-vectors make those same facts much slower. Bit-level code opts in explicitly with <code>@bitvector</code>.</p>
+<h2 id="7-quantifiers-and-opacity-for-stable-proofs">7. Quantifiers and opacity, for stable proofs</h2>
+<ul>
+<li><code>forall i in a..b: P(i)</code> is encoded with the bound as a guard. <strong>Triggers</strong> (the patterns that tell the solver when to use a quantifier) are chosen automatically from array reads and spec-function calls in <code>P</code>. <code>forall i in 0..n @trigger(a[i]): P</code> can override this.</li>
+<li><strong>Spec function bodies are opaque outside their module</strong> unless <code>reveal f</code> is used in a proof block. This keeps solver contexts small, which is the main source of instability in SMT-based verifiers.</li>
+<li>Recursive spec functions unfold to depth 1 by default (<code>fuel</code>). <code>reveal f with fuel 3</code> raises it.</li>
+</ul>
+<h2 id="8-obligation-kinds">8. Obligation kinds</h2>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Obligation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V0001</td>
+<td>callee precondition</td>
+</tr>
+<tr>
+<td>V0002</td>
+<td>postcondition</td>
+</tr>
+<tr>
+<td>V0003</td>
+<td>arithmetic overflow / underflow</td>
+</tr>
+<tr>
+<td>V0004</td>
+<td>index in bounds</td>
+</tr>
+<tr>
+<td>V0005</td>
+<td>loop invariant on entry</td>
+</tr>
+<tr>
+<td>V0006</td>
+<td>loop invariant preserved</td>
+</tr>
+<tr>
+<td>V0007</td>
+<td>termination (<code>decreases</code>)</td>
+</tr>
+<tr>
+<td>V0008</td>
+<td><code>assert</code></td>
+</tr>
+<tr>
+<td>V0009</td>
+<td>division / remainder by zero</td>
+</tr>
+<tr>
+<td>V0010</td>
+<td>cast in range</td>
+</tr>
+<tr>
+<td>V0011</td>
+<td>solver returned unknown / timeout (always an error)</td>
+</tr>
+<tr>
+<td>V0012</td>
+<td>type or struct invariant</td>
+</tr>
+<tr>
+<td>V0013</td>
+<td><code>law</code> claim</td>
+</tr>
+<tr>
+<td>V0014</td>
+<td><code>unreachable()</code> reachable</td>
+</tr>
+<tr>
+<td>V0015</td>
+<td>shift amount ≥ bit width</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-cpp">struct Obligation {
+    ObligationKind kind;
+    Span           span;          // where to point the user
+    DefId          in_fn;
+    logic::Formula goal;          // must be valid
+    logic::Context ctx;           // assumptions, declarations
+    std::vector&lt;SourceVar&gt; vars;  // for mapping counterexamples back
+};
+</code></pre>
+<h2 id="9-laws">9. Laws</h2>
+<p>A <code>law</code> is a top-level claim that is proved like a function with no body:</p>
+<pre><code class="language-keel">law push_pop(r: Ring, x: u32):
+    r.len &lt; CAP ==&gt; pop(push(r, x)).value == front_or(r, x)
+</code></pre>
+<p>It becomes a single obligation: <code>∀ params. claim</code>, with an optional <code>by { ... }</code> proof block of ghost statements and lemma calls as hints. Once proven, a law becomes an axiom available to every module that imports it.</p>
+<h2 id="10-laws-about-the-vc-generator-itself">10. Laws about the VC generator itself</h2>
+<p>These are long-term targets, proven in Keel after self-hosting (wave 7). Until then they are property-tested:</p>
+<ul>
+<li><strong>Soundness smoke tests</strong>: a corpus of known-buggy programs in <code>tests/proofs/must_fail/</code> must each produce the expected <code>V</code> code. A sound VC generator never accepts them.</li>
+<li><strong>Completeness smoke tests</strong>: <code>tests/proofs/must_pass/</code> must verify.</li>
+<li><strong>Mutation testing</strong>: mutate verified examples (flip <code>&lt;</code> to <code>&lt;=</code>, drop an invariant). Each mutant must fail. A mutant that still verifies means either the spec is weak or the VC generator is unsound.</li>
+</ul>
+<h2 id="11-as-built-keel-032-keel-033-keelvch-keelproofh">11. As built (KEEL-032, KEEL-033: <code>keel/vc.h</code>, <code>keel/proof.h</code>)</h2>
+<ul>
+<li><strong>Forward symbolic execution over passified values</strong>, equivalent to WP over the passified program of §2:</li>
+<li>every <code>let</code>, assignment, <code>if</code> join and call result is a fresh logic variable (<code>x@1</code>) defined by an equality</li>
+<li>a fresh definition constrains nothing else, so definitions and type ranges are <strong>facts</strong> shared by every obligation of the function</li>
+<li>a path carries the branch conditions taken and every fact assumed on the way (requires, callee ensures, goals already proven)</li>
+</ul>
+<p>An obligation is <code>facts ∧ path ⇒ goal</code>. Formulas stay linear in the code: an <code>if</code> costs one <code>ite</code> per local it changes, not a copy of the rest of the function.
+- <strong>Prove, then assume.</strong> <code>check()</code> makes an obligation, then assumes its goal on the path. This is sound because every obligation is proven, and it is what lets a later operation rely on an earlier one (<code>x + 1</code> after <code>x &lt; 10</code>).
+- <strong>Calls</strong> follow §1: the callee's <code>requires</code> are obligations (V0001, labelled with the clause). Its result is a fresh variable with its type's range, and its <code>ensures</code> hold afterwards. A <code>spec fn</code> call expands the body. Inside its own expansion a recursive call is an uninterpreted function of its arguments (fuel 1, §7). A function from another module (std, until KEEL-025) has no precondition and any result of its type.
+- <strong>Each <code>ensures</code> clause is its own obligation</strong> at each return (V0002), with the return as a related label. A failure says which clause, on which path.
+- <strong>Machine arithmetic (KEEL-033).</strong> In exec code:
+  - <code>+ - *</code> and unary <code>-</code> must fit their type (V0003)
+  - <code>/</code> and <code>%</code> must not divide by zero or, for signed types, compute <code>MIN / -1</code> (V0009)
+  - <code>as</code> must keep the value (V0010)
+  - a shift amount must be in <code>0..bits</code> (V0015)</p>
+<p><code>+% -% *%</code> are <code>mod 2^n</code> (signed types read back from two's complement) with no obligation. Division is Keel's truncating division, built from SMT-LIB's Euclidean <code>div</code> on magnitudes. Bitwise operators and shift results are any value of their type (exact with <code>@bitvector</code>, W2). In spec and ghost code arithmetic is mathematical and nothing is checked (keel-arith(7)).
+- <strong>Nothing is skipped.</strong> A value the prover cannot represent (a <code>str</code>, an array, a reference, a construct a later wave lowers) is <em>unknown</em>, and a goal that needs an unknown is an <code>Unsupported</code> obligation, V0011, naming the construct and its wave. So is an assignment through a reference (KEEL-042, W4), and indexing a <code>str</code> (W6). (Loops were here until KEEL-036, and indexing, arrays and quantifiers until KEEL-037: sections 12 and 13.) An unrepresentable value never becomes "some value": that would turn "not supported yet" into a false counterexample.
+- <strong>Counterexamples.</strong> Each obligation records the source variables in scope at their current versions (<code>SourceVar</code>), so a model's values are reported under source names (KEEL-034).
+- <strong>The corpus</strong> is <code>tests/proofs/</code>, run by ktest. <code>must_pass/</code> proves everything; each <code>must_fail/</code> file fails with exactly its EXPECT-CODEs, one file per V code (VC-001).</p>
+<h2 id="12-as-built-loops-and-termination-keel-036">12. As built: loops and termination (KEEL-036)</h2>
+<p><strong>The loop rule</strong> (section 3), in the forward executor of section 11:</p>
+<ol>
+<li><strong>Entry.</strong> Each invariant is an obligation in the state before the loop (V0005), then known.</li>
+<li><strong>Havoc.</strong> Every local the loop may change gets a fresh version, with only its type's range as a fact. The set is syntactic: a local assigned anywhere in the body or the step, in any branch or nested loop, or as the root of an indexed or dereferenced place. What the path knew about the old versions stays true <em>of the old versions</em>, so facts about locals the loop does not touch carry through untouched (keel-control(7)).</li>
+<li><strong>Head.</strong> The invariants are assumed. The condition is evaluated once in this state, so its own obligations (a call's <code>requires</code>, an operation's safety) are proven for every iteration.</li>
+<li><strong>One iteration.</strong> The body runs with the condition assumed. Its end and each <code>continue</code> are the same point: the step runs (a <code>for</code>'s increment, whose <code>break</code> ends <code>a..=b</code> at <code>b</code>), then every invariant is proven again (V0006). If the step <code>break</code>s, that is an exit, not an end of iteration. Then <code>0 &lt;= D_head ∧ D_now &lt; D_head</code> is proven (V0007), where <code>D_head</code> is the measure in the head state.</li>
+<li><strong>Exits.</strong> The head with the condition false, and each <code>break</code>'s state. One exit is the state after the loop. Several are joined like an <code>if</code> with more branches: every local in scope that differs gets a fresh version, and the path gains <code>∨ₖ (pathₖ ∧ ⋀ v = vₖ)</code>. Exits are not assumed exclusive, since an unrepresentable condition adds nothing to the path, so no exit's value is chosen by an <code>ite</code> over conditions that might overlap.</li>
+</ol>
+<p><strong>The <code>for</code> invariant</strong> generated by lowering is <code>i == start || (start &lt;= i &amp;&amp; i &lt;= end)</code> (05-type-checker.md section 6). With the condition false it gives <code>i == end</code>, or <code>i == start</code> for an empty range, which is what keel-control(7) promises. Its measure is <code>end - i</code> as an <code>int</code>.</p>
+<p><strong>Termination of calls.</strong></p>
+<ul>
+<li><code>generate()</code> computes the call graph from every function's body and clauses, and from it each function's <em>cycle</em>: the functions it reaches that reach it back.</li>
+<li>A call to a function in the caller's cycle is a V0007 obligation: the callee's measures, at the arguments, are lexicographically below the caller's measures at its entry, each compared component <code>&gt;= 0</code>. Several <code>decreases</code> clauses are the components, in order.</li>
+<li>A missing measure on either side is a V0007 whose goal is <code>false</code>, with no counterexample listed, since any state would be one.</li>
+<li>Only calls written in the function's own body count. The calls inside a spec fn's expansion are not the caller's, so no obligation is made there. Each step of a decreasing measure decreases, so such obligations would hold, but they would only add work.</li>
+<li>Spec fns are now run too: a definition makes no claim, but a recursive one must terminate (otherwise it could prove <code>false</code>), and the functions it calls must have their <code>requires</code> met.</li>
+</ul>
+<p><strong>Exempt:</strong> a function returning <code>never</code>. <code>@may_diverge</code> waits for attributes (W5, KEEL-083), and <code>loop { }</code> waits too (Q-14 in OPEN_QUESTIONS).</p>
+<p><strong>Not yet:</strong> <code>&amp;mut</code> parameters as modified variables (KEEL-042, W4), and indexed assignment (KEEL-037). The second is already in the modified set, so its havoc is right when KEEL-037 makes the assignment itself provable.</p>
+<p><strong>Counterexamples</strong> for V0006 and V0007 list the variables at their end-of-iteration versions. A loop index that the step moved is listed only when the goal mentions its stepped version.</p>
+<h2 id="13-as-built-arrays-slices-and-quantifiers-keel-037">13. As built: arrays, slices and quantifiers (KEEL-037)</h2>
+<p><strong>Sequences without a sequence sort.</strong> The logic IR has <code>Bool</code> and <code>Int</code> only, and section 6's <code>(Seq T)</code> would need a new sort through the printer, the normalizer, the evaluator and both solver paths. Instead an array or slice value is an <code>Int</code> <strong>handle</strong> <code>h</code>, read through two uninterpreted functions:</p>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>%len(h)</code></td>
+<td>its length</td>
+</tr>
+<tr>
+<td><code>%at(h, i)</code></td>
+<td>element <code>i</code> (<code>%atb</code> when the elements are <code>bool</code>; a nested array's elements are handles)</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>%</code> keeps them out of user names, since spec fns print as applications too. Each fresh handle of a type comes with that type's facts, as a machine integer comes with its range:</p>
+<ul>
+<li><code>%len(h) == n</code> for <code>[T; n]</code>, or <code>0 &lt;= %len(h) &lt; 2^64</code> for a slice</li>
+<li><code>forall j. range_T(%at(h, j))</code>, with trigger <code>%at(h, j)</code></li>
+</ul>
+<p>The element facts are not guarded by the length. An element out of bounds is a value nothing reads, so constraining it is consistent with every program.</p>
+<p><strong>New values are new handles,</strong> defined from the old ones. That makes arrays values (<code>b = a</code> shares the handle, and a write to <code>b</code> makes <code>b</code> a new one):</p>
+<table>
+<thead>
+<tr>
+<th>Construct</th>
+<th>The new handle <code>u</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[a, b, c]</code></td>
+<td><code>%at(u, k) == value_k</code></td>
+</tr>
+<tr>
+<td><code>[x; n]</code></td>
+<td><code>forall j. 0 &lt;= j &lt; n ==&gt; %at(u, j) == x</code></td>
+</tr>
+<tr>
+<td><code>a[lo..hi]</code></td>
+<td><code>%len(u) == hi - lo</code>, <code>forall k. %at(u, k) == %at(a, lo + k)</code></td>
+</tr>
+<tr>
+<td><code>a[i] = v</code></td>
+<td><code>%len(u) == %len(a)</code>, <code>%at(u, i) == v</code>, <code>forall j. j != i ==&gt; %at(u, j) == %at(a, j)</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>a[i][j] = v</code> updates the inner array, then writes that back into the outer one, out to the local. The place is evaluated once, before the value, and its indexings are remembered, so <code>a[f()] += 1</code> calls <code>f</code> once and reads the element it writes.</p>
+<p><strong>Bounds</strong> (V0004, compiled code only):</p>
+<ul>
+<li><code>0 &lt;= i &lt; %len(a)</code> for <code>a[i]</code></li>
+<li><code>lo &lt;= hi &lt;= %len(a)</code> for <code>a[lo..hi]</code> (<code>hi + 1</code> for <code>..=</code>)</li>
+</ul>
+<p><code>.len</code> of an array is its constant. In specs an index makes no obligation.</p>
+<p><strong>References are read through.</strong> <code>&amp;a</code>, <code>&amp;mut a</code> and <code>*p</code> are the value itself, so a <code>&amp;[T; n]</code> passed as a <code>&amp;[T]</code> is the same handle, with its length fact. A <code>&amp;mut</code> argument is the one place a callee changes the caller's state:</p>
+<ol>
+<li>After the call, the callee's parameter is a fresh value. The callee's <code>ensures</code> are read with <code>*p</code> as that value and <code>old(*p)</code> as the value before.</li>
+<li>The caller's local becomes the fresh value when it was passed whole (<code>&amp;mut x</code>). Otherwise, as in <code>&amp;mut a[i]</code>, the whole local is forgotten.</li>
+</ol>
+<p>This is sound now. The callee side (proving a write through <code>&amp;mut</code>) is KEEL-042's: until then such an assignment is V0011.</p>
+<p><strong>Quantifiers.</strong></p>
+<ul>
+<li><code>forall i in lo..hi: P</code> becomes <code>forall i. lo &lt;= i &lt; hi ==&gt; P</code> (<code>&lt;=</code> for <code>..=</code>). <code>exists</code> becomes <code>exists i. lo &lt;= i &lt; hi &amp;&amp; P</code>. A typed binder's guard is its type's range.</li>
+<li><strong>Pure mode inside the body.</strong> Every expression in the body is a term of the bound variables. <code>define()</code> returns its value instead of naming it, and no fresh variable is made. Otherwise an <code>if</code> or a <code>let</code> inside would become one global variable, tied to a separate free copy of <code>i</code>. That shortcut is not unsound: the solver picks the free copy adversarially, so it is stronger in goals and weaker in assumptions. But true per-<code>i</code> facts would fail to prove. A literal or slicing inside a quantifier is unknown, so a goal needing it is V0011.</li>
+<li><strong><code>old(e)</code> inside a quantifier</strong> keeps the bound variables: they are not "at entry".</li>
+</ul>
+<p><strong>Triggers.</strong> A quantifier's trigger list is one multi-pattern: every term must match at once.</p>
+<ul>
+<li><code>@trigger(e)</code> is used as written.</li>
+<li>Otherwise the trigger is the smallest function application that mentions every bound variable. <code>b[i]</code> beats <code>a[b[i]]</code>, so the fact fires whenever <code>b[k]</code> appears.</li>
+<li>When no single application covers every bound variable, it is the fewest that together cover them. With none at all, the solver chooses.</li>
+<li>A term inside an inner quantifier qualifies when it does not mention that quantifier's own variables.</li>
+</ul>
+<p><strong>Counterexamples.</strong> For an array or slice in a counterexample, <code>check()</code> adds query constants equal to <code>%len(h)</code> and its first 8 elements. These are definitions of fresh names, so they constrain nothing, and the model reports them: <code>a = [0, 0, 1]</code>, <code>[1, 2, ...]</code> past the 8th element, or <code>&lt;n elements&gt;</code> for nested arrays.</p>
+<h2 id="14-as-built-structs-enums-match-invariants-and-refinements-keel-040">14. As built: structs, enums, <code>match</code>, invariants and refinements (KEEL-040)</h2>
+<p><strong>Handles, not SMT datatypes.</strong> Section 6 planned one SMT datatype per struct and enum. That would need datatype declarations in the logic IR, its printer, normalizer and evaluator, and both solver paths, for little gain: a constructor's injectivity is the one thing a datatype gives that the prover uses. As with arrays (section 13), a struct or enum value is an <code>Int</code> handle read through uninterpreted functions, named after the type's instance so that <code>Option&lt;u32&gt;</code> and <code>Option&lt;bool&gt;</code> cannot share a function of a different sort:</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>%Range.lo(h)</code></td>
+<td>field <code>lo</code> of struct value <code>h</code></td>
+</tr>
+<tr>
+<td><code>%Option&lt;u32&gt;.tag(h)</code></td>
+<td>the variant number of enum value <code>h</code>, <code>0 &lt;= tag &lt; n</code></td>
+</tr>
+<tr>
+<td><code>%Option&lt;u32&gt;.Some.0(h)</code></td>
+<td>payload 0 of variant <code>Some</code> (meaningful when <code>h</code> is a <code>Some</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>A handle's identity means nothing.</strong> Two handles with equal fields are equal values, and two equal handles are never assumed. So <code>a == b</code> on structs is field by field, and on enums it is "same variant number, and same payloads of that variant" (<code>equal()</code>). That replaces datatype injectivity. Comparing the handles themselves would be unsound in both directions: two literals with the same fields would differ, and nothing else would.</p>
+<table>
+<thead>
+<tr>
+<th>Construct</th>
+<th>The new handle <code>u</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>S { f: v, ... }</code></td>
+<td><code>%S.f(u) = v</code> for each field</td>
+</tr>
+<tr>
+<td><code>Some(x)</code>, <code>None</code></td>
+<td><code>%Option&lt;T&gt;.tag(u) = k</code>, <code>%Option&lt;T&gt;.Some.0(u) = x</code></td>
+</tr>
+<tr>
+<td><code>p.f = v</code></td>
+<td><code>%S.f(u) = v</code>, every other field <code>%S.g(u) = %S.g(p)</code>, and <code>p</code> becomes <code>u</code></td>
+</tr>
+</tbody>
+</table>
+<p>A fresh handle gets its type's facts like any fresh variable: every field's range, the variant number's range, and every payload's range (<code>adt_range()</code>).</p>
+<p><strong><code>match</code> is an <code>if</code> chain.</strong> Arm i runs when its pattern matches, its guard holds, and no earlier arm ran. <code>matches()</code> turns a pattern into a test and binds its variables: a variant pattern tests the variant number and recurses into payloads, a struct pattern recurses into fields, a literal or range pattern compares, a binding binds. The arms that go on are joined as <code>if_expr</code> joins its branches. After the last arm nothing is left: the checker proved the match exhaustive (T0005), so that path is infeasible. A pattern's variables are bound variables while its arm is proven, so <code>old(self.used[f])</code> inside <code>Some(f) =&gt; ...</code> keeps <code>f</code> (<code>walk_bindings()</code>).</p>
+<p><strong>Writes through <code>&amp;mut</code> parameters.</strong> The VC treats a reference's term as the value it points at (section 13), so <code>self.lo = 5</code> in a <code>&amp;mut self</code> method rebinds the parameter. At each return the parameter's final value is what the caller gets after the call (section 4). Writes through any other reference stay V0011 (KEEL-042, W4): a local <code>let r = &amp;mut x</code> would need an alias analysis.</p>
+<p><strong>Invariants and refinements</strong> (V0012, <code>Kind::TypeInvariant</code>). Lowering gives each struct invariant and each <code>where</code> clause a <code>hir::Predicate</code>: a body over a <code>self</code> local. <code>predicate(p, v)</code> translates it with <code>self</code> bound to <code>v</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Proven where a value flows in (<code>require_value()</code>)</th>
+<th>Assumed where it comes from (<code>assume_value()</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a struct literal, in compiled code</td>
+<td>a parameter at entry</td>
+</tr>
+<tr>
+<td>a field assignment, unless the base is <code>self</code> in a <code>&amp;mut self</code> method</td>
+<td>a call's result</td>
+</tr>
+<tr>
+<td>each return: the result, and what a <code>&amp;mut</code> parameter points at</td>
+<td>a <code>&amp;mut</code> argument after the call</td>
+</tr>
+<tr>
+<td>a call's argument (a refinement; a struct's invariant when it is a broken <code>self</code>)</td>
+<td>a field read</td>
+</tr>
+<tr>
+<td><code>let p: Port = e</code>, <code>p = e</code> for a refined <code>p</code>, a refined field set</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Assumptions go on the path, not in the global facts: a value being built has not proven anything yet. Inside a quantifier (<code>pure_ &gt; 0</code>) nothing is assumed or proven, since a value there is a term of the bound variables, not one fact. Inside a <code>&amp;mut self</code> method, assigning <code>self</code>'s fields does not prove the invariant, and passing <code>self</code> to another function does. That is the window in which a method may break and restore it (<code>shift</code> in <code>tests/proofs/must_pass/methods.kl</code>).</p>
+<p><strong>Counterexamples.</strong> For a struct or enum, <code>check()</code> adds query constants for its fields, or for its variant number and every payload, and the proof engine renders <code>P { x: 0, y: 1 }</code>, <code>C(3, true)</code> or <code>None</code>. A part that is itself a struct, an enum or an array is shown as <code>..</code>.</p>
+<p><strong>Not yet:</strong> generic structs (only <code>Option</code> and <code>Result</code> are generic in W3); a struct built inside a quantifier (V0011); a field of a type the prover cannot represent, such as <code>str</code> (V0011 where it is needed).</p>
+<h2 id="15-as-built-spec-fns-fuel-laws-and-transparency-keel-041">15. As built: spec fns, fuel, laws and transparency (KEEL-041)</h2>
+<p><strong>One function per spec fn (Q-15).</strong> Section 7's "unfold to depth 1" was first built as inline expansion: a call <em>was</em> its body, with the body's own recursive calls opaque. Two call sites then never met. <code>occ(a, k, i)</code> in an invariant expanded to a body over <code>occ(i - 1)</code>, and <code>occ(a, k, i + 1)</code> in the next iteration's goal to a body over <code>occ(i)</code>, so the invariant could not be kept. Now every call is the application <code>occ(a, k, i)</code> of one uninterpreted function, and unfolding adds a fact at those arguments:</p>
+<pre><code>requires_g(args) ==&gt; g(args) == body_g[args]
+</code></pre>
+<p><code>expand()</code> evaluates the body with the arguments bound and adds the equation to the facts. Inside the body, g's calls are applications again, unfolded while <code>depth_[g] &lt; fuel</code>. The equation is guarded by g's <code>requires</code>: g's termination (V0007) is proven only under them, so an unguarded equation at other arguments could be an inconsistent definition (<code>f(n) == f(n) + 1</code>). The call site still proves the <code>requires</code> (V0001). Inside a quantifier (<code>pure_ &gt; 0</code>) an equation over bound variables cannot be one fact, so the call is its body there, as before.</p>
+<p><strong>Fuel.</strong> <code>reveal f with fuel n</code> in a function, lemma or law sets <code>fuel_[f] = n</code> for the whole of it (<code>Function::reveals</code>, collected by lowering). The default is 1. A <code>reveal</code> only adds definitional facts, so where it stands does not affect soundness.</p>
+<p><strong>Transparent pure functions</strong> (keel-functions(7)). A fn with an <code>=</code> body and no <code>&amp;mut</code> parameter is <code>Function::transparent</code>. In a spec (a call whose mode is not exec, or any call inside a transparent body being unfolded) its call unfolds like a spec fn's. Its body is exec code whose safety its own proof covers, so while unfolding it, <code>quiet_ &gt; 0</code>: <code>check()</code> assumes its goal instead of proving it, and <code>unsupported()</code> reports nothing (an unknown value still makes the spec's goal unknown, reported where it stands). A method's function is named with its type (<code>Ring.is_empty</code>), since two types may have methods of one name.</p>
+<p><strong>Laws</strong> are lowered to a ghost <code>hir::Function</code> with <code>is_law</code>. Its body is the <code>by</code> block (or null), its one <code>ensures</code> the rule, and its parameters spec locals. <code>run()</code> treats it like any function: parameters with their types' facts and invariants, the body run, then the rule proven as <code>Kind::Law</code> (V0013) instead of V0002. Making a proven law a fact for importers needs modules (KEEL-025).</p>
+<p><strong>Values built in a quantifier.</strong> No fresh handle can be one value for every bound variable (section 14). So a variant or struct literal there is a constructor function (<code>%Light.mk.Red</code>, <code>%Option&lt;u32&gt;.mk.Some(x)</code>). Its fact is stated once per constructor: <code>forall xs. tag(mk(xs)) == k &amp;&amp; payload_j(mk(xs)) == x_j</code>, triggered on <code>mk(xs)</code>, and a plain fact for a constant.</p>
+<p><strong>Quantifiers over structs and enums.</strong> An <code>Int</code> handle binder does not range over the type's values: nothing forces a handle with <code>Pull</code>'s variant number to exist, so <code>exists (e: Event): ...</code> could be "false" in a model with no such handle. So <code>shapes()</code> splits a struct or enum binder into the type's shapes. An enum binder becomes one case per variant, a struct binder one case with a bound variable per field, recursively, each with its invariant. The quantifier is the conjunction (<code>forall</code>) or disjunction (<code>exists</code>) over all combinations, capped at 64. Every value of the type is one of its shapes, since a value is nothing but its parts (section 14). <code>exists (a: Event, b: Event)</code> is 16 cases with no quantifier left at all.</p>
+<p><strong>Triggers.</strong> An unfolded transparent body puts <code>if</code>s inside applications. SMT-LIB patterns may not contain them, so <code>matchable()</code> keeps only terms of applications and arithmetic as trigger candidates.</p>
+<p><strong>Across modules (KEEL-025).</strong>
+- Every <code>hir::Function</code> knows its module.
+- <code>expand()</code> treats another module's spec fn as opaque unless the function being proven reveals it (<code>hidden</code>).
+- A transparent fn is transparent only to its own module.
+- <code>imported_laws()</code> adds, for each <code>pub</code> law of a module the proven function's module <code>use</code>s, the fact <code>forall params. rule</code>. The parameters are handle binders with their types' facts and invariants: the law was proven for every value, and a fact over handles applies to whatever terms the proof has. Laws use the <code>split = false</code> shapes.
+- For the same reason a <code>forall</code> binder of struct or enum type is one handle again (with its invariant in the guard). Only <code>exists</code> splits a binder into its type's shapes, since its witness must exist.
+- Names in the logic are qualified by module (<code>shapes.geom.dist</code>, <code>%shapes.geom.Pt.x</code>), the root's not.</p>
+<h2 id="16-as-built-seq-set-and-map-keel-096">16. As built: seq, set and map (KEEL-096)</h2>
+<p><strong>Sequences reuse arrays.</strong> A <code>seq&lt;T&gt;</code> is an <code>Int</code> handle read through <code>%len</code> and <code>%at</code>, like an array (section 13). <code>seq_type()</code> admits it, so indexing, slicing and <code>.len</code> are the array code. <code>seq.of(a)</code> is <code>a</code>'s own handle: its length and elements, nothing copied. A seq's only range fact is <code>len &gt;= 0</code>.</p>
+<p><strong>Built sequences are terms.</strong> In a spec, <code>a[i..j]</code>, <code>s.push(v)</code>, <code>s + t</code>, <code>s.update(i, v)</code> and <code>seq.empty()</code> are function terms of their operands (<code>%slice.iii(a, i, j)</code>), each with its defining facts stated once (<code>built()</code>). Two writings of <code>a[i..j]</code> are one term, so a spec fn of it, <code>sorted(a[i..j])</code> in a lemma's <code>ensures</code> and in its caller, is one value. Fresh handles made two values that only extensional reasoning, which the solver does not do, could relate. Inside a quantifier the term is still built, and since KEEL-128 its facts are stated there too, for every value of the enclosing binders the term mentions, triggered by the term (<code>define_in_quantifier</code>, as for a spec fn's call, BUG-0048). Arrays in compiled code keep their fresh handles.</p>
+<p><strong>Sets and maps</strong> are handles with uninterpreted functions named by sort:</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>%in.&lt;s&gt;(h, x)</code></td>
+<td><code>x</code> is in set <code>h</code></td>
+</tr>
+<tr>
+<td><code>%card(h)</code></td>
+<td>its size, <code>&gt;= 0</code></td>
+</tr>
+<tr>
+<td><code>%dom.&lt;s&gt;(m, k)</code></td>
+<td><code>k</code> is a key of map <code>m</code></td>
+</tr>
+<tr>
+<td><code>%val.&lt;s&gt;&lt;s&gt;(m, k)</code></td>
+<td>its value</td>
+</tr>
+</tbody>
+</table>
+<p>An insert or remove is a fresh handle whose membership is a quantified fact over the old one's. Its size is the old size, plus or minus one unless the element was there already. <code>m.keys()</code> is a set whose members are <code>m</code>'s keys.</p>
+<p><strong>Equality is extensional</strong> (<code>collection_equal()</code>):
+- seqs: the same length and elements;
+- sets: the same members and size;
+- maps: the same keys and values.</p>
+<p><strong>Equal values are one value (KEEL-128).</strong> Equality stays extensional, but a compared pair of seqs or maps is also bridged to one handle, <code>same elements ==&gt; a == b</code>, as struct pairs are (<code>same_handle</code>, BUG-0046): only the pairs a proof compares, under the enclosing binders. Then a spec fn of one is a spec fn of the other, which std.intern's hashes need (<code>fnv(text) == fnv(seq.of(s))</code> from <code>text == seq.of(s)</code>). Merging two handles is sound only if no fact distinguishes extensionally equal values, so every fact about elements is now guarded by the range: a slice's elements, <code>update</code>'s frame (spec and compiled), and a map's values (only at its keys, for insert and remove). <code>proofs/must_fail/equal-values-soundness.kl</code> holds four ways a stray fact would prove <code>false</code>. A map's values also get their type's range (<code>range()</code>), as a seq's elements do.</p>
+<p><strong><code>if</code> joins keep branch facts</strong> (found by std.spec's induction): what a branch learned (an assert, a lemma's <code>ensures</code>, a callee's) holds after the join as <code>c ==&gt; learned</code>. Before, it was dropped, which is sound but loses an induction step's hypothesis. A <code>match</code> join still drops what an arm learned.</p>
+<p><strong>std modules</strong> are Keel source embedded in the compiler (<code>std/*.kl</code>, <code>driver/std_sources.cpp</code>). A <code>use std.x</code> whose source exists loads it as a module of the program, and it is proven like any other.</p>
+<h2 id="17-as-built-generic-instances-keel-090">17. As built: generic instances (KEEL-090)</h2>
+<p>Lowering monomorphizes: a call of a generic method becomes a call of its instance for the call's type arguments (<code>instances_</code>). Each instance is a function with a DefId past the resolver's, a <code>Function::instance</code> label (<code>&lt;u32&gt;</code>), and every type substituted while its body and contracts are lowered (<code>subst()</code> in <code>type_of</code> and <code>raw_def_type</code>). The generic itself is never lowered. So the VC and the backend see only concrete functions: an instance's body is proven in the program that uses it, and its callers use its contract. Names carry the label: <code>unwrap_or&lt;u32&gt;</code> in the logic, <code>..._unwrap_or___u32_</code> in C.</p>
+<p><strong>Short-circuit operands keep what they learned:</strong> <code>a &amp;&amp; f(x)</code>'s right side (a callee's <code>ensures</code>, a proven <code>requires</code>) holds afterwards under <code>a</code> (under <code>!a</code> for <code>||</code>), as an <code>if</code> branch's does (section 16). <code>Some(x).is_some() &amp;&amp; b.is_none()</code> needed it.</p>
+<h2 id="18-as-built-mut-of-a-field-keel-057">18. As built: <code>&amp;mut</code> of a field (KEEL-057)</h2>
+<p>A <code>&amp;mut s.f</code> argument (a path of fields from a local or a <code>&amp;mut</code> parameter) writes the callee's new value back to that field, as <code>s.f = v</code> would: the other fields are kept, and <code>s</code>'s invariant is proven again (V0012) at the argument. The write happens after the callee's <code>ensures</code> are assumed, since the invariant usually needs them (<code>hi.x</code> kept, so <code>lo.x &lt;= hi.x</code> still holds). Anything else (<code>&amp;mut a[i]</code>, a path through another reference) still makes the root local new. <code>run/data.kl</code>'s <code>bump(&amp;mut s.to)</code> needed it.</p>
+<h2 id="19-as-built-test-blocks-keel-060">19. As built: test blocks (KEEL-060)</h2>
+<p>A <code>test "name" { }</code> block lowers to an exec function with no name or parameters, returning <code>()</code>, its string in <code>Function::test_name</code>. Its body is proven like any function's: its own name in obligations and <code>--smt-out</code> files is <code>test</code>. <code>expect(c)</code> is a builtin with no obligation: after it the path assumes <code>c</code>, which is sound because a false <code>expect</code> stops its test at run time (keel-test(1) Proving). <code>tests/proofs/must_pass/tests.kl</code> and <code>must_fail/tests-soundness.kl</code> pin both halves: an <code>expect</code> before an operation helps it, one after does not.</p>
+<h2 id="20-as-built-references-in-proofs-keel-042">20. As built: references in proofs (KEEL-042)</h2>
+<p>A reference's value is what it points at, as for a <code>&amp;mut</code> parameter since KEEL-040. What the borrow checker (KEEL-072) guarantees makes the rest exact: while <code>r</code> lends a place, nothing else touches it.</p>
+<ul>
+<li><strong>Targets.</strong> <code>let r = &amp;mut p</code> (or <code>r = &amp;p</code>, or <code>&amp;mut (*self).f</code> through a <code>&amp;mut</code> parameter) records <code>p</code> in the proof state (<code>State::targets</code>) when the prover can name it again: a local, its fields, and indexes that are locals or literals, each index's value frozen at the borrow.</li>
+<li>A write through <code>r</code> updates <code>r</code>'s value, then writes it back to <code>p</code> (<code>write_target</code>), rebuilding the containing values from their current state with the frozen indexes. A struct's invariant is proven as for a direct assignment.</li>
+<li>A target survives a join only when every incoming path agrees, and a loop head drops the targets of references the loop rebinds.</li>
+<li><strong>Points-into.</strong> <code>points_</code>, found once per function (flow-insensitive, to a fixpoint over lets, whole assignments and <code>match</code> bindings), is for each local the locals its <code>&amp;mut</code>s may point into. Only values whose type has a <code>&amp;mut</code> count: <code>a[0]</code> and <code>&amp;n</code> reach nothing.</li>
+<li>A write through a reference with no target makes those locals unknown.</li>
+<li>A payload's <code>&amp;mut</code> from a parameter points into nothing local: a write through it changes only its own value.</li>
+<li><strong>Calls</strong> (BUG-0035):</li>
+<li>A direct <code>&amp;mut</code> argument is exact, as before. A reference variable passed as one writes its new value back to what it borrows.</li>
+<li>Any other argument whose parameter type has a <code>&amp;mut</code> in it makes every local it may point into unknown.</li>
+<li><strong>Loops</strong> (BUG-0036): the changed set is the assigned locals, plus every place the body takes or passes <code>&amp;mut</code> of (<code>lent</code>), closed over what changed references borrow (<code>reaches</code>).</li>
+</ul>
+<p>A new way of changing memory must be added to both the call rule and the loop rule. They share <code>roots</code> so that one place decides what may change.</p>
+<p><code>tests/proofs/must_pass/references.kl</code> (including swap) and <code>must_fail/references-soundness.kl</code> pin both halves.</p>
+<h2 id="21-as-built-generic-code-of-your-own-and-keel-027">21. As built: generic code of your own and <code>?</code> (KEEL-027)</h2>
+<p>Nothing new is proved generically. Every generic function the program uses is an instance by the time the VC runs (section 17), and since KEEL-027 that includes free functions and instances of generic structs and enums.
+- <strong>Generic ADTs.</strong> A struct field of a generic type has its instance's type through <code>field_type</code>, as an enum payload has through <code>payload_type</code>. That covers sorts, ranges, equality, struct literals, refinements and counterexamples. Each instance is its own family of functions (<code>%Pair&lt;u8, bool&gt;.first</code>).
+- <strong><code>?</code>.</strong> It is a <code>match</code> with an arm that returns (architecture 05 section 7d). So the early return must establish the <code>ensures</code>, and what follows knows the payload was the success variant.
+- <strong>Pinned by:</strong> <code>must_pass/generics.kl</code> (swap and max at several types, a generic struct and enum with methods, <code>?</code> on Option and Result), and <code>must_fail/generics-soundness.kl</code> (8 traps: a false generic contract fails for its instance, a caller knows only the contract, <code>?</code>'s early return, and what is known after it).
+- <strong>Facts on every path (BUG-0039, found here).</strong> <code>facts_</code> holds on every path, so a fact there may only constrain the variable it defines.
+  - The range of a variable defined as a value (<code>let x = c - 48</code>) constrains its value, and so <code>c</code>. It is therefore not a fact: the value's range is what its own path's obligations proved.
+  - Struct and variant handles likewise get no range. Their parts' ranges are their values'.
+  - A variable with no value (a parameter, a result, a havoc) keeps its range, which constrains only itself.
+  - Pinned by <code>must_fail/facts-on-paths.kl</code>.</p>
+<h2 id="22-as-built-trait-laws-keel-028">22. As built: trait laws (KEEL-028)</h2>
+<ul>
+<li><strong>Per impl.</strong> A trait's law is proven for each impl the program has (architecture 05 section 7e), as the postcondition of its law function at <code>Self</code> := the impl's type. A failure is T0020 (<code>Kind::TraitLaw</code>) at the impl's type, related to the law: "law <code>consistent</code> of <code>Ord</code> may not hold for <code>Skew</code>".</li>
+<li><strong>As facts.</strong> Every proven law instance is a fact in every proof (<code>trait_laws</code>), so generic code at that type relies on it: <code>before&lt;u32&gt;</code> uses antisymmetry. In these facts a call of a transparent pure fn is its uninterpreted value (<code>as_values_</code>), not its inlined body, so the fact is about the same terms as the call sites'.</li>
+<li><strong>Named pure calls.</strong> A call of a transparent pure fn in compiled code has its result defined, with its type's range, and equal to that value (<code>uf_name(g)</code> applied to the arguments), so two calls with the same arguments agree and every law about the fn applies.</li>
+<li><strong>Lazily for std.</strong> std's impls for the integers and <code>bool</code> (<code>std/core.kl</code>) are proven only in programs that use them, as std's generic code is (section 17); <code>regress/prove/unused-generics</code> proves <code>max&lt;u8&gt;</code> with the six laws of <code>Eq</code> and <code>Ord</code> for u8.</li>
+<li><strong>Pinned by:</strong> <code>must_pass/traits.kl</code> (34 obligations: user impls and their laws, generic code over them, each operator as <code>eq</code> or <code>cmp</code>, a recursive impl method, the std laws for u32), <code>must_fail/traits-soundness.kl</code> (8 traps: a contract an impl breaks, false laws, a caller knowing only the trait's contract, <code>==</code> in contracts being identity), and <code>run/traits.kl</code>.</li>
+</ul>
+<h2 id="23-as-built-vec-and-box-as-their-models-keel-074">23. As built: Vec and Box as their models (KEEL-074)</h2>
+<ul>
+<li><strong>Models.</strong> <code>ty()</code> reads a type through <code>Module::models</code>: a Vec<T> is a seq<T>, and a Box<T> is a T, everywhere the VC asks what a type is. That covers its sort, its handle's facts, <code>==</code>, ranges and counterexamples (<code>v = [1, 2]</code>). So two vectors with the same elements are equal, as their contracts promise, and nothing about a Vec depends on how it is stored.</li>
+<li><strong><code>view</code></strong> is a trusted spec function: its value is its receiver (<code>expand</code>).</li>
+<li><strong>Trusted functions</strong> have no body to prove. Each call assumes the callee's contract, as any call does. Their contracts are the trusted base of std.vec and std.box, counted with their C (<code>regress/cgen/trusted-budget.ktest</code>).</li>
+<li><strong>Pinned by:</strong> <code>must_pass/vec.kl</code> (33 obligations: pushes that may fail, a loop summing through <code>get</code> with an invariant over the seq, <code>pop</code>, <code>set</code>, <code>as_slice</code>, two vectors built alike equal, two boxes of one value equal, a Box round trip, generic <code>A: Alloc</code>), and <code>must_fail/vec-soundness.kl</code> (8 traps: an index past the end for <code>get</code> and <code>set</code>, a push taken as done, a pop thought to keep the length, unequal vectors or boxes thought equal, a Box's old value after <code>set</code>, a Box that could not be made).</li>
+</ul>
+<h2 id="24-as-built-laws-assumed-where-they-are-reached-keel-091">24. As built: laws assumed where they are reached (KEEL-091)</h2>
+<p>Imported and trait laws are no longer pushed onto every obligation's facts. <code>bundle()</code> keeps each law's fact, with the side facts made while stating it (an enum's tags), apart, together with the uninterpreted functions it applies. <code>relevant()</code> gives an obligation every ordinary fact, then each bundle whose functions are reached from those facts, the path, the goal or a bundle already taken, iterated to a fixpoint, then the path.</p>
+<p>This is sound: an obligation proven from fewer assumptions is proven. It is complete for what laws are for, because a law constrains only its own functions, so a goal that never reaches <code>cmp</code> gets nothing from <code>cmp</code>'s laws. The cost it removes was real: the <code>Int</code> bound brings std.core's Ord and Eq laws for each integer type in use. Their quantifiers turned Z3 away from its nonlinear arithmetic, and a product lemma that proved in 60 ms alone timed out in std (<code>regress/prove/law-relevance.kl</code>).</p>
+<h2 id="25-as-built-what-sorting-needed-keel-092">25. As built: what sorting needed (KEEL-092)</h2>
+<p>Proving std.slice's sorts generic over <code>T: Ord</code> found these gaps. Each is fixed in <code>vc.cpp</code> and has its own test (living/BUGS_AND_MITIGATIONS):</p>
+<ul>
+<li><strong>std.core is visible everywhere.</strong> Its laws are facts in every module, as if imported (<code>imported_laws</code>). Its <code>=</code>-bodied functions expand at every call, exec code included (<code>expanded</code>, and <code>expand</code>'s <code>hidden</code>). So <code>x.cmp(&amp;y)</code> at <code>u32</code> is <code>if x &lt; y { Less } ...</code>, and a sort at an integer type reasons in arithmetic.</li>
+<li><strong>Imported laws are stated as values,</strong> like trait laws (BUG-0045).</li>
+<li><strong>Inside a quantifier</strong>, a spec call's definition is stated, quantified over the enclosing binders it mentions (<code>enclosing_</code>) and triggered by the call. A pure call of another module is its value (BUG-0048). <code>reveal f</code> reaches a generic's instances through <code>Function::generic</code>.</li>
+<li><strong>Struct equality bridges to one value per compared pair</strong> (<code>same_handle</code>): <code>fields equal ==&gt; a == b</code>. One fact for every handle would starve the model finder (BUG-0046).</li>
+<li><strong>A match keeps what its arms learned</strong> under each arm's condition, and that one of the arms that went on ran (BUG-0047).</li>
+<li><strong>An <code>@trigger</code> the logic cannot match</strong> (a <code>/</code> is an <code>if</code> there) falls back to the automatic one, instead of a query the solver rejects.</li>
+</ul>
+<p><strong>What was tried and dropped.</strong> Two things: a fact for every struct handle (<code>h == mk(fields of h)</code>), which starved the model finder; and triggering laws like transitivity only by all of their terms at once, which was needed only while BUG-0049 gave every quantifier weight 0.</p>
+<p><strong>Snapshots.</strong> <code>ghost let s = *a</code> takes a slice's values, while <code>ghost let s = a</code> borrows the slice and changes with it. The sorts' proofs keep <code>start</code> and <code>mid</code> that way, and std.slice(3) says so.</p>
+<h2 id="26-as-built-trusted-code-keel-080">26. As built: trusted code (KEEL-080)</h2>
+<ul>
+<li><strong>A trusted fn with a body</strong> (<code>Function::unverified</code>) gets no FunctionVc: its body is never proven, and its callers assume its contract exactly as they would a proven function's.</li>
+<li><strong>A trusted block</strong> goes to <code>trusted_block()</code>:</li>
+<li>Its statements are walked with <code>trusted_</code> set, so <code>check</code>, <code>unsupported</code> and <code>no_measure</code> record nothing: no obligation and no fact.</li>
+<li>Its <code>assume</code>s are collected instead of evaluated.</li>
+<li>Afterwards the path is restored to what it was before the block, so nothing learned inside it is kept. Each local whose term changed gets a fresh variable of its type, and each <code>assume</code> is evaluated in that state and added to the path.</li>
+<li>A block that always returns ends its path, unproven: a return from trusted code is trusted too.</li>
+<li><strong>What a pointer may write</strong> (keel-trusted(7)). <code>writers()</code> is the set of functions that may run trusted code with a body, closed over calls: a trusted fn with a body, a function with a trusted block, and their callers. Each FunctionVc collects its exposed locals (<code>exposed()</code>): every root of a <code>&amp;mut</code> place it takes, and its <code>&amp;mut</code> parameters. <code>expose()</code> gives each a fresh value after a trusted block, before its <code>assume</code>s, and at a call of a writer, before <code>mut_arguments</code> and the <code>ensures</code>, so what the callee promises of its own <code>&amp;mut</code> arguments still holds. A verified writer's body may still be expanded: its trusted calls and blocks expose the caller's locals as they run. A trusted fn is never expanded, since lowering never makes it transparent. std's bodyless trusted fns are not writers (BUG-0051).</li>
+<li><strong>Pointers</strong> are opaque integers in the logic (<code>sort_of</code>): equal or not, nothing more.</li>
+</ul>
+<h2 id="27-as-built-inline-assembly-keel-082">27. As built: inline assembly (KEEL-082)</h2>
+<p><code>asm_expr()</code> evaluates an asm's ins and writes each out or inout place a fresh value. Since an asm is trusted-only, the enclosing trusted block's rule makes everything else it wrote unknown, including the exposed locals (section 26), and a trusted fn's body is not proven at all.</p>
+<h2 id="28-as-built-the-freestanding-runtime-checked-with-cbmc-keel-084">28. As built: the freestanding runtime, checked with CBMC (KEEL-084)</h2>
+<p>Keel's proofs stop at the generated C; the runtime it is linked with is C as well. The freestanding runtime, <code>rt/keel_rt_free.c</code>, is bounded-model-checked with CBMC (RT-001, RT-002, level Bounded):
+- <code>tests/cbmc/mem.c</code> states <code>memcpy</code>, <code>memmove</code> (every overlap), <code>memset</code> and <code>memcmp</code> as assertions over every length up to 6 and every content;
+- <code>tests/cbmc/panic.c</code> checks that every panic entry calls the hook once with its strings and never returns, and that a panic inside the handler halts.
+Bounds, pointer, overflow and unwinding assertions are all on. <code>cbmc/rt-must_fail.ktest</code> plants a bug per harness that must be found. The bound is the gap. These loops treat every index alike, which is why lengths up to 6 are taken to cover them; that is an argument, not part of what CBMC checks.</p>
+<h2 id="29-as-built-bit-vector-proofs-keel-088">29. As built: bit-vector proofs (KEEL-088)</h2>
+<p>A <code>@bitvector</code> function (<code>hir::Function::bitvector</code>) is proven with <code>bv_</code> set in <code>FunctionVc</code>. Its machine integers are bit-vectors of their type's width: <code>sort_of</code> gives <code>Sort::Bv</code>, <code>fresh</code> makes <code>bv_var</code>s, and <code>range</code> adds no facts, since a bit-vector is in its type's range by construction.</p>
+<p><code>bv_expr</code> takes literals, unary and binary operators and casts; the rest of the generator, its statements, loops, calls and joins, is shared.
+- <strong>An <code>int</code></strong> is a bit-vector of the width its interval needs (<code>ival</code>, <code>rep_of</code>). The interval is computed over the HIR from the types and literals it is built of, through <code>+ - * / %</code>, the bit operators, <code>if</code>, casts, <code>int</code> locals (recorded at their <code>let</code>) and expanded spec calls. Unsigned when it cannot be negative, two's complement otherwise.
+- <strong>Each operator works in <code>common</code></strong>, a width holding its operands and its exact result, so a contract's mathematical arithmetic stays exact. An exec operator's result is the low bits (<code>fit</code>), and V0003, V0009, V0010 and V0015 are checked in the wide width (<code>within</code>).
+- <strong>Comparisons, division and right shifts</strong> are signed exactly when an operand or the result can be negative.
+- <strong>Calls</strong> convert each argument to its parameter's representation (<code>bv_bind</code>) and read the callee's contract in bit-vectors. A spec call is its body, since no uninterpreted function takes bit-vectors; a recursive or hidden one runs out and is V0011.
+- <strong>Loop and recursion measures</strong> compare as their type is held (<code>bv_below</code>, <code>bv_lex_below</code>).
+- <strong>V0011, never skipped:</strong> a quantifier, an array, a struct, a sequence, or an unbounded or too-wide <code>int</code> (<code>bv_unsupported</code>).</p>
+<p>Callers are unchanged: they read a <code>@bitvector</code> function's contract in the usual encoding, where a bit operator is still only a value of its type.</p>
+<p><strong>Tests:</strong>
+- <code>proofs/must_pass/bitvector.kl</code>: popcount at 32 and 64 bits, alignment, flags, a branch-free <code>abs</code>, a bit-clearing loop, a ghost <code>int</code>, and callers.
+- <code>proofs/must_fail/bitvector.kl</code>: every obligation, and each V0011.
+- <code>proofs/bitvector-default.ktest</code>: the same file fails without <code>@bitvector</code>.
+- <code>proofs/bitvector-counterexample.ktest</code>: signed values.
+- Law SMT-005.</p>
+<h2 id="30-as-built-const-parameters-keel-125">30. As built: const parameters (KEEL-125)</h2>
+<p>A const parameter needs nothing of the VC, because the VC sees only instances: in each, <code>N</code> is a <code>usize</code> literal and every array length is a number (architecture 05 section 7n). Three things changed so that the instance's terms reach it:</p>
+<ul>
+<li><strong>Field and payload types</strong> come from <code>TypeTable::substituted</code>, at any depth, so <code>[u8; N]</code> in <code>Buf&lt;64&gt;</code> is <code>[u8; 64]</code> with its length. <code>field_type</code> and <code>payload_type</code> used to replace only a top-level parameter.</li>
+<li><strong>A generic struct's invariant</strong> is its instance's (<code>Adt::instance_invariants</code>, BUG-0054). The generic one named the generic type's field accessors (<code>%W&lt;T&gt;.len</code>), so it could never prove and assumed nothing about the instance's fields.</li>
+<li><strong>What holds at one length may fail at another.</strong> Each instance's obligations are its own, so <code>invariant len &lt;= N</code> built with <code>len: 5</code> fails in <code>B&lt;3&gt;</code> and proves in <code>B&lt;8&gt;</code> (<code>proofs/must_fail/const-generics.kl</code>).</li>
+</ul>
+<h2 id="31-as-built-strings-keel-093">31. As built: strings (KEEL-093)</h2>
+<p>A <code>str</code> is verified as its bytes, with one fact more, UTF-8 validity (std.str(3) WHAT THE PROVER KNOWS).</p>
+<ul>
+<li><strong>The model.</strong> A <code>str</code> is a sequence handle like a slice's: <code>%len</code> and <code>%at</code> over <code>u8</code> elements. The HIR's <code>str</code> type has no element parameter, so <code>elem_of</code> gives <code>u8</code> for it (<code>seq_type</code> now accepts <code>str</code>).</li>
+<li><strong>Literals.</strong> A string literal is a fresh handle with its length and every byte as facts.</li>
+<li><strong>Validity.</strong> Every <code>str</code> handle gets two facts:</li>
+<li>one that needs no quantifier: it is empty, or its first byte is not a continuation byte, so 0 is always a boundary;</li>
+<li>when std.str is in the program, <code>utf8(h)</code>, the application of std.str's own spec fn.</li>
+</ul>
+<p>Outside std.str, <code>utf8</code> is opaque, as another module's spec fn is, so the fact costs nothing until a proof unfolds it. Inside std.str it is transparent: <code>assert utf8(seq.of(s))</code> unfolds it, and std.str's lemmas reason from the definition. There is one definition of UTF-8, the Keel one, and the verifier only states that it holds.
+- <strong><code>is_boundary</code> means what V0016 proves.</strong> For every <code>str</code> handle there is one more fact: <code>forall k: is_boundary(h, k) == boundary(h, k)</code>, triggered only by an application of <code>is_boundary</code>, where <code>boundary</code> is the verifier's own test (<code>k</code> is the end, or a byte that is not a continuation byte). So a user's invariant <code>is_boundary(s, i)</code> justifies <code>s[0..i]</code>, with no <code>reveal</code>.
+- <strong>Slicing.</strong> In code, <code>s[i..j]</code> makes V0004 for its bounds and V0016 (<code>Kind::Boundary</code>) for both ends being boundaries. The slice is a fresh handle with its own validity facts. Its length and bytes are facts only where the ends are in bounds and at boundaries. So a spec's slice inside a character is some <code>str</code> nobody knows, as an index out of bounds is some value, and contradicts nothing.
+- <strong>Why a slice may be assumed valid.</strong> std.str's <code>sliced</code> lemma proves that a slice of valid UTF-8 between two boundaries is valid UTF-8 (<code>tests/proofs/must_pass/str.kl</code> uses it).
+- <strong>std.str itself</strong> is proven Keel, apart from two trusted views whose C the backend writes (<code>str_builtin</code>): <code>bytes</code> and <code>unchecked</code>. <code>unchecked</code> requires <code>utf8</code> of its bytes, which every caller proves: <code>from_utf8</code> by its check, <code>StrBuf</code> by its struct invariant.
+  - Validity is recursive (<code>valid_from</code>: a whole character, then valid from after it), so the checker in <code>from_utf8</code> follows the definition one character per iteration.
+  - <code>at_lead</code>, proven by induction, gives the local fact that most proofs need: a byte that is not a continuation byte begins a whole character, and the next boundary follows it.
+- <strong>Counterexamples</strong> show a <code>str</code> as a literal: <code>"\x80="</code>.
+- <strong>Elsewhere in the compiler:</strong>
+  - <strong>Types.</strong> <code>s[i..j]</code> on a <code>str</code> is a <code>str</code>. <code>seq.of(s)</code> is its bytes. <code>use std.str</code> imports a module called <code>str</code>, so in a type position <code>str</code> stays the type.
+  - <strong>Ownership.</strong> A <code>str</code> is a reference, so a slice of one borrows what it points at, and a reborrow through a local that borrows only from the first reference parameter may be returned (O0006).
+  - <strong>C backend.</strong> <code>--paranoid</code> checks the boundaries at run time (<code>string slice inside a character</code>).</p><p class="srcline">Source: <code>docs/architecture/07-verification.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#1-modular-verification">1. Modular verification</a></li><li class="l2"><a href="#2-weakest-preconditions-on-structured-hir">2. Weakest preconditions on structured HIR</a></li><li class="l2"><a href="#3-loops">3. Loops</a></li><li class="l2"><a href="#4-calls-and-mut">4. Calls and &amp;mut</a></li><li class="l2"><a href="#5-termination">5. Termination</a></li><li class="l2"><a href="#6-encoding-into-logic">6. Encoding into logic</a></li><li class="l2"><a href="#7-quantifiers-and-opacity-for-stable-proofs">7. Quantifiers and opacity, for stable proofs</a></li><li class="l2"><a href="#8-obligation-kinds">8. Obligation kinds</a></li><li class="l2"><a href="#9-laws">9. Laws</a></li><li class="l2"><a href="#10-laws-about-the-vc-generator-itself">10. Laws about the VC generator itself</a></li><li class="l2"><a href="#11-as-built-keel-032-keel-033-keelvch-keelproofh">11. As built (KEEL-032, KEEL-033: keel/vc.h, keel/proof.h)</a></li><li class="l2"><a href="#12-as-built-loops-and-termination-keel-036">12. As built: loops and termination (KEEL-036)</a></li><li class="l2"><a href="#13-as-built-arrays-slices-and-quantifiers-keel-037">13. As built: arrays, slices and quantifiers (KEEL-037)</a></li><li class="l2"><a href="#14-as-built-structs-enums-match-invariants-and-refinements-keel-040">14. As built: structs, enums, match, invariants and refinements (KEEL-040)</a></li><li class="l2"><a href="#15-as-built-spec-fns-fuel-laws-and-transparency-keel-041">15. As built: spec fns, fuel, laws and transparency (KEEL-041)</a></li><li class="l2"><a href="#16-as-built-seq-set-and-map-keel-096">16. As built: seq, set and map (KEEL-096)</a></li><li class="l2"><a href="#17-as-built-generic-instances-keel-090">17. As built: generic instances (KEEL-090)</a></li><li class="l2"><a href="#18-as-built-mut-of-a-field-keel-057">18. As built: &amp;mut of a field (KEEL-057)</a></li><li class="l2"><a href="#19-as-built-test-blocks-keel-060">19. As built: test blocks (KEEL-060)</a></li><li class="l2"><a href="#20-as-built-references-in-proofs-keel-042">20. As built: references in proofs (KEEL-042)</a></li><li class="l2"><a href="#21-as-built-generic-code-of-your-own-and-keel-027">21. As built: generic code of your own and ? (KEEL-027)</a></li><li class="l2"><a href="#22-as-built-trait-laws-keel-028">22. As built: trait laws (KEEL-028)</a></li><li class="l2"><a href="#23-as-built-vec-and-box-as-their-models-keel-074">23. As built: Vec and Box as their models (KEEL-074)</a></li><li class="l2"><a href="#24-as-built-laws-assumed-where-they-are-reached-keel-091">24. As built: laws assumed where they are reached (KEEL-091)</a></li><li class="l2"><a href="#25-as-built-what-sorting-needed-keel-092">25. As built: what sorting needed (KEEL-092)</a></li><li class="l2"><a href="#26-as-built-trusted-code-keel-080">26. As built: trusted code (KEEL-080)</a></li><li class="l2"><a href="#27-as-built-inline-assembly-keel-082">27. As built: inline assembly (KEEL-082)</a></li><li class="l2"><a href="#28-as-built-the-freestanding-runtime-checked-with-cbmc-keel-084">28. As built: the freestanding runtime, checked with CBMC (KEEL-084)</a></li><li class="l2"><a href="#29-as-built-bit-vector-proofs-keel-088">29. As built: bit-vector proofs (KEEL-088)</a></li><li class="l2"><a href="#30-as-built-const-parameters-keel-125">30. As built: const parameters (KEEL-125)</a></li><li class="l2"><a href="#31-as-built-strings-keel-093">31. As built: strings (KEEL-093)</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

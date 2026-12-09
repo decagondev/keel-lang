@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-diagnostics(5) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a class="current" href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-DIAGNOSTICS(5)</span><span>Keel Manual</span><span>KEEL-DIAGNOSTICS(5)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-diagnostics5">keel-diagnostics(5)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-diagnostics: how keel reports errors, warnings and notes</p>
+<p><strong>Available:</strong> W0 (JSON and human), W6 (SARIF, KEEL-104)</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-sh">keel &lt;command&gt;                     # human format, coloured on a terminal
+keel &lt;command&gt; --diag=json         # JSON lines, schema 1
+keel &lt;command&gt; --diag=sarif        # one SARIF 2.1.0 log, for code-scanning tools
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>Every problem keel finds is a <strong>diagnostic</strong>. It has a stable code (see keel-errors(7)), a severity, a message, usually a source location, and optional labels, notes, a help line and a counterexample.</p>
+<p>Before output, diagnostics are:</p>
+<ol>
+<li><strong>Sorted.</strong> Diagnostics without a location come first, then by file (in the order files were loaded), start offset, end offset, code, and then message and the remaining fields. The output order therefore never depends on the order in which compiler stages, or parallel proof workers, found them.</li>
+<li><strong>Deduplicated.</strong> Exact duplicates (every field equal) are printed once.</li>
+</ol>
+<h2 id="json-lines-diagjson">JSON LINES (<code>--diag=json</code>)</h2>
+<p>The output is UTF-8 text with <strong>one JSON object per line</strong> and no other output on stdout. There are three kinds of line, always in this order:</p>
+<pre><code class="language-json">{&quot;schema&quot;:1,&quot;keel&quot;:&quot;0.1.0&quot;}
+{&quot;code&quot;:&quot;V0003&quot;,&quot;severity&quot;:&quot;error&quot;,&quot;message&quot;:&quot;arithmetic overflow possible&quot;,&quot;file&quot;:&quot;src/main.kl&quot;,&quot;line&quot;:2,&quot;col&quot;:5,&quot;end_line&quot;:2,&quot;end_col&quot;:10,&quot;labels&quot;:[{&quot;file&quot;:&quot;src/main.kl&quot;,&quot;line&quot;:2,&quot;col&quot;:5,&quot;end_line&quot;:2,&quot;end_col&quot;:10,&quot;text&quot;:&quot;u32 addition may exceed u32.MAX&quot;}],&quot;notes&quot;:[],&quot;help&quot;:&quot;add a precondition, e.g. `requires a + b &lt;= u32.MAX`&quot;,&quot;counterexample&quot;:{&quot;a&quot;:&quot;4294967295&quot;,&quot;b&quot;:&quot;1&quot;}}
+{&quot;summary&quot;:{&quot;errors&quot;:1,&quot;warnings&quot;:0,&quot;notes&quot;:0}}
+</code></pre>
+<ol>
+<li><strong>Header:</strong> exactly one, first. <code>schema</code> is the integer version of this format, and <code>keel</code> is the toolchain version.</li>
+<li><strong>Diagnostic:</strong> zero or more.</li>
+<li><strong>Summary:</strong> exactly one, last. It holds the counts by severity after deduplication.</li>
+</ol>
+<h3 id="diagnostic-fields">Diagnostic fields</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Presence</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>code</code></td>
+<td>string, <code>[LPNTOVCDFW][0-9]{4}</code></td>
+<td>always</td>
+<td>Stable code. See keel-errors(7)</td>
+</tr>
+<tr>
+<td><code>severity</code></td>
+<td><code>"error"</code> | <code>"warning"</code> | <code>"note"</code></td>
+<td>always</td>
+<td></td>
+</tr>
+<tr>
+<td><code>message</code></td>
+<td>string</td>
+<td>always</td>
+<td>One line, no trailing period</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td>string</td>
+<td>with a location</td>
+<td>Path as given to keel</td>
+</tr>
+<tr>
+<td><code>line</code>, <code>col</code></td>
+<td>integer ≥ 1</td>
+<td>with a location</td>
+<td>Start position</td>
+</tr>
+<tr>
+<td><code>end_line</code>, <code>end_col</code></td>
+<td>integer ≥ 1</td>
+<td>with a location</td>
+<td>End position (exclusive). Equal to the start for an empty span</td>
+</tr>
+<tr>
+<td><code>labels</code></td>
+<td>array of label</td>
+<td>always (may be empty)</td>
+<td>Secondary locations, each with <code>file</code>, <code>line</code>, <code>col</code>, <code>end_line</code>, <code>end_col</code>, <code>text</code></td>
+</tr>
+<tr>
+<td><code>notes</code></td>
+<td>array of string</td>
+<td>always (may be empty)</td>
+<td>Extra context</td>
+</tr>
+<tr>
+<td><code>help</code></td>
+<td>string</td>
+<td>optional</td>
+<td>One concrete next step</td>
+</tr>
+<tr>
+<td><code>counterexample</code></td>
+<td>object, string to string</td>
+<td>optional</td>
+<td>Source variable name to value, as Keel literals, in source order</td>
+</tr>
+</tbody>
+</table>
+<p>Positions are 1-based. <strong>Columns count UTF-8 characters, not bytes.</strong> A tab counts as one column.</p>
+<p>The location fields (<code>file</code> to <code>end_col</code>) are either all present or all absent. They are absent for diagnostics that concern the whole invocation, such as D0003 (no keel.toml).</p>
+<h3 id="encoding-guarantees">Encoding guarantees</h3>
+<ul>
+<li>Every line is valid JSON and valid UTF-8, even if a message or a source snippet contained invalid UTF-8. Invalid bytes are replaced with U+FFFD.</li>
+<li>Control characters are escaped (<code>\n</code>, <code>\t</code>, <code>\u001b</code>, …). A diagnostic never spans more than one line of output.</li>
+<li>Field order is fixed as shown above. Consumers must not depend on it. Producers keep it for diff-friendly logs.</li>
+</ul>
+<h3 id="versioning">Versioning</h3>
+<p>The schema version changes <strong>only</strong> for breaking changes. New optional fields may appear at any time, so consumers must ignore unknown fields. A machine-checkable description is in <a href="keel-diagnostics.schema.json">keel-diagnostics.schema.json</a> (JSON Schema 2020-12). keel's own tests validate every line of their output against it.</p>
+<h2 id="sarif-diagsarif">SARIF (<code>--diag=sarif</code>)</h2>
+<p>The output is one <a href="https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html">SARIF 2.1.0</a> log: a single JSON document followed by a newline, and nothing else on stdout. Code-scanning tools read it, such as GitHub's <code>upload-sarif</code> action. It holds the same diagnostics as <code>--diag=json</code>, sorted and deduplicated the same way.</p>
+<h3 id="which-commands">Which commands</h3>
+<p><code>keel check</code>, <code>keel prove</code>, <code>keel build</code>, <code>keel fmt</code> and <code>keel doc</code> take <code>--diag=sarif</code>. <code>keel fmt</code> writes one log for all the files it formats.</p>
+<p>Every other command refuses it (exit 2): <code>run</code> and <code>test</code>, whose programs print on stdout too, and <code>new</code>, <code>explain</code>, <code>audit</code> and <code>lsp</code>, which print reports, not diagnostics. So do the options that print text on stdout: the <code>--dump-*</code> options, <code>keel prove --explain</code>, <code>keel fmt --check</code> and <code>keel doc --open</code>.</p>
+<h3 id="the-log">The log</h3>
+<pre><code class="language-json">{&quot;$schema&quot;:&quot;https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json&quot;,
+ &quot;version&quot;:&quot;2.1.0&quot;,
+ &quot;runs&quot;:[{
+  &quot;tool&quot;:{&quot;driver&quot;:{&quot;name&quot;:&quot;keel&quot;,&quot;version&quot;:&quot;0.1.0&quot;,&quot;semanticVersion&quot;:&quot;0.1.0&quot;,
+   &quot;informationUri&quot;:&quot;https://keel-lang.vortixwave.com/&quot;,
+   &quot;rules&quot;:[{&quot;id&quot;:&quot;V0003&quot;,&quot;shortDescription&quot;:{&quot;text&quot;:&quot;arithmetic overflow possible&quot;},
+     &quot;helpUri&quot;:&quot;https://keel-lang.vortixwave.com/manual/keel-errors.7.html#v0003-arithmetic-overflow-possible&quot;,
+     &quot;defaultConfiguration&quot;:{&quot;level&quot;:&quot;error&quot;}}]}},
+  &quot;originalUriBaseIds&quot;:{&quot;SRCROOT&quot;:{&quot;uri&quot;:&quot;file:///home/me/ring/&quot;}},
+  &quot;columnKind&quot;:&quot;unicodeCodePoints&quot;,
+  &quot;results&quot;:[{&quot;ruleId&quot;:&quot;V0003&quot;,&quot;ruleIndex&quot;:0,&quot;level&quot;:&quot;error&quot;,
+   &quot;message&quot;:{&quot;text&quot;:&quot;arithmetic overflow possible\ncounterexample: a = 4294967295, b = 1\nhelp: add a precondition, e.g. `requires a + b &lt;= u32.MAX`&quot;},
+   &quot;locations&quot;:[{&quot;physicalLocation&quot;:{&quot;artifactLocation&quot;:{&quot;uri&quot;:&quot;src/main.kl&quot;,&quot;uriBaseId&quot;:&quot;SRCROOT&quot;},
+     &quot;region&quot;:{&quot;startLine&quot;:2,&quot;startColumn&quot;:5,&quot;endLine&quot;:2,&quot;endColumn&quot;:10}}}],
+   &quot;relatedLocations&quot;:[{&quot;id&quot;:1,&quot;physicalLocation&quot;:{&quot;artifactLocation&quot;:{&quot;uri&quot;:&quot;src/main.kl&quot;,&quot;uriBaseId&quot;:&quot;SRCROOT&quot;},
+     &quot;region&quot;:{&quot;startLine&quot;:2,&quot;startColumn&quot;:5,&quot;endLine&quot;:2,&quot;endColumn&quot;:10}},
+     &quot;message&quot;:{&quot;text&quot;:&quot;u32 addition may exceed u32.MAX&quot;}}],
+   &quot;properties&quot;:{&quot;notes&quot;:[],&quot;help&quot;:&quot;add a precondition, e.g. `requires a + b &lt;= u32.MAX`&quot;,
+     &quot;counterexample&quot;:{&quot;a&quot;:&quot;4294967295&quot;,&quot;b&quot;:&quot;1&quot;}}}]}]}
+</code></pre>
+<p>(Laid out over lines here; keel writes it on one line.)</p>
+<ul>
+<li><strong>One run,</strong> whose tool is keel at its version.</li>
+<li><strong>Rules:</strong> one per code that has a result, in the order the codes first appear. Each has:</li>
+<li>its code as <code>id</code>;</li>
+<li>its keel-errors(7) title as <code>shortDescription</code>;</li>
+<li><code>helpUri</code>: its entry in keel-errors(7) on the docs site;</li>
+<li>its severity as the default level.</li>
+</ul>
+<p><code>keel explain CODE</code> prints the same entry.
+- <strong>Results:</strong> one per diagnostic, in output order.
+  - <code>ruleId</code> is its code, <code>ruleIndex</code> that rule's place.
+  - <code>level</code> is <code>error</code>, <code>warning</code> or <code>note</code>, as its severity.
+  - <strong>The message</strong> is its message, then each note (<code>note: …</code>), its counterexample and its help, one per line, as the human format orders them.
+  - <strong>One location,</strong> the primary span. A diagnostic with no location, such as D0003, has none.
+  - <strong>Labels</strong> are <code>relatedLocations</code>, numbered from 1, each with its text.
+  - <strong><code>properties</code></strong> keeps the parts for tools: <code>notes</code>, <code>help</code> when there is one, and <code>counterexample</code>, a variable-to-value object in source order.
+- <strong>Regions</strong> count lines from 1 and columns in Unicode characters, as <code>--diag=json</code> does (<code>columnKind</code> says so). <code>endColumn</code> is exclusive.</p>
+<h3 id="paths">Paths</h3>
+<p>A file under the project root is named relative to it, with <code>uriBaseId</code> <code>SRCROOT</code>; <code>originalUriBaseIds</code> gives the root's absolute <code>file://</code> URI, ending in <code>/</code>. <strong>The project root</strong> is the package's directory (the one holding keel.toml) when the command works on a package, and otherwise the current directory, or <code>-C</code>'s.</p>
+<ul>
+<li>A file outside the root is named by its absolute <code>file://</code> URI, with no <code>uriBaseId</code>.</li>
+<li>A file of the standard library, built into keel, is named <code>std/…</code> with <code>uriBaseId</code> <code>KEELSTD</code>, which has a description and no URI.</li>
+<li>Paths are URI references: <code>/</code> between segments, and each byte outside <code>A-Za-z0-9-._~</code> written <code>%XX</code>.</li>
+</ul>
+<h3 id="versioning_1">Versioning</h3>
+<p>The log follows the SARIF 2.1.0 schema; keel's tests validate their output against the OASIS schema. Within that, keel may add <code>properties</code> and rule fields at any time, as it may add JSON fields.</p>
+<h2 id="human-format-default">HUMAN FORMAT (default)</h2>
+<pre><code class="language-text">error[V0003]: arithmetic overflow possible
+ --&gt; src/main.kl:2:5
+  |
+2 |     a + b
+  |     ^^^^^ u32 addition may exceed u32.MAX
+  = counterexample: a = 4294967295, b = 1
+  = help: add a precondition, e.g. `requires a + b &lt;= u32.MAX`
+
+1 error
+</code></pre>
+<ul>
+<li><strong>Header:</strong> <code>severity[CODE]: message</code>.</li>
+<li><strong>Location:</strong> <code>--&gt;</code> line with <code>file:line:col</code>, then the source line with the span underlined by <code>^</code> (primary) or <code>-</code> (secondary label), followed by the label text. Labels in another file get their own <code>--&gt;</code> block. A span covering several lines is underlined to the end of its first line, and its text is suffixed with <code>(continues to line N)</code>. Snippet lines that are not adjacent are separated by <code>...</code>, and the <code>--&gt;</code> line always points at the primary location.</li>
+<li><strong>Trailer lines:</strong> <code>= note: …</code>, <code>= counterexample: …</code>, <code>= help: …</code>, in that order.</li>
+<li><strong>Summary:</strong> <code>N errors, M warnings, K notes</code> is printed at the end when there is anything to report. Zero counts are left out.</li>
+<li><strong>Safety:</strong> control characters from source text and messages are shown as U+FFFD (<code>�</code>), so a source file cannot send escape sequences to your terminal. Invalid UTF-8 is shown the same way.</li>
+<li><strong>Display:</strong> tabs are shown as four spaces, and underlines line up with them.</li>
+<li><strong>Colour:</strong> used only when stdout is a terminal and <code>NO_COLOR</code> is unset. <code>--color=always|never</code> overrides this.</li>
+</ul>
+<p>The human format is for people and may change between releases. <strong>Tools must use <code>--diag=json</code>,</strong> or <code>--diag=sarif</code> for code-scanning tools.</p>
+<h2 id="examples">EXAMPLES</h2>
+<pre><code class="language-sh">keel prove --diag=json | jq -r 'select(.code) | &quot;\(.file):\(.line): \(.code) \(.message)&quot;'
+keel prove --diag=json | tail -1 | jq .summary.errors
+keel check --diag=sarif &gt; keel.sarif     # then upload keel.sarif to code scanning
+</code></pre>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-errors.7.html">keel-errors(7)</a>, <a href="keel-agents.7.html">keel-agents(7)</a>, <a href="keel.1.html">keel(1)</a></p><p class="srcline">Source: <code>manual/keel-diagnostics.5.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#json-lines-diagjson">JSON LINES (--diag=json)</a></li><li class="l3"><a href="#diagnostic-fields">Diagnostic fields</a></li><li class="l3"><a href="#encoding-guarantees">Encoding guarantees</a></li><li class="l3"><a href="#versioning">Versioning</a></li><li class="l2"><a href="#sarif-diagsarif">SARIF (--diag=sarif)</a></li><li class="l3"><a href="#which-commands">Which commands</a></li><li class="l3"><a href="#the-log">The log</a></li><li class="l3"><a href="#paths">Paths</a></li><li class="l3"><a href="#versioning_1">Versioning</a></li><li class="l2"><a href="#human-format-default">HUMAN FORMAT (default)</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,26 @@
+// O0007 (KEEL-071): a value that is not Copy cannot be moved out through a reference: `*p`, or a
+// payload bound by value from what a reference points at.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0007 @ 11:10
+// EXPECT-CODE: O0007 @ 16:14
+// EXPECT-CODE: O0007 @ 24:13
+fn keep(o: Option<&mut u32>) {}
+
+fn out_of_a_reference(o: &Option<&mut u32>) {
+    keep(*o)
+}
+
+fn payload_through_a_reference(o: &mut Option<&mut u32>) {
+    match *o {
+        Some(p) => {
+            *p = 1
+        },
+        None => {},
+    }
+}
+
+fn let_through_a_reference(o: &mut Option<&mut u32>) {
+    let x = *o
+    keep(x)
+}

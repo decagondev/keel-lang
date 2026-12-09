@@ -1,0 +1,23 @@
+// must_pass: inline assembly in proofs (keel-trusted(7) INLINE ASSEMBLY, KEEL-082). After an asm
+// in a trusted block, what its `assume`s say holds of its outputs, and a local that is no
+// operand of it, and whose `&mut` is never taken, keeps its value.
+// RUN: %{keel} prove %s
+
+fn read_counter(k: u64) -> u64
+    requires k < 1000
+    ensures k <= result && result < k + 100
+{
+    var t: u64 = 0
+    let kept = k
+    trusted {
+        asm(
+            "rdtsc; shlq $32, %rdx; orq %rdx, %rax; movq %rax, {0}",
+            out(reg) t,
+            clobber("rax"),
+            clobber("rdx")
+        )
+        t = t % 100
+        assume t < 100
+    }
+    t + kept
+}

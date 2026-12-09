@@ -1,0 +1,9 @@
+# keel build: no fn main() is C0002 (exit 1); an unproven program is not built at all (no C).
+# RUN: printf 'fn f(x: u8) -> u8 = x\n' > %t/lib.kl
+# RUN: printf 'fn main() {\n    let x: u8 = 255\n    let y = x + 1\n}\n' > %t/bad.kl
+# RUN: %{keel} build %t/lib.kl; test $? -eq 1
+# RUN: %{keel} build --emit c %t/lib.kl && test -f .keel/build/c/lib.c
+# RUN: %{keel} build %t/bad.kl; test $? -eq 1 && test ! -f .keel/build/c/bad.c
+# RUN: %{keel} build --diag=json %t/lib.kl
+# EXPECT-EXIT: 1
+# EXPECT-CODE: C0002

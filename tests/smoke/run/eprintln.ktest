@@ -1,0 +1,3 @@
+# std.io(3): io.eprintln writes to stderr and io.println to stdout. Only stderr is kept here.
+# RUN: %{keel} run %S/Inputs/eprintln.kl 2>&1 1>/dev/null
+# EXPECT-OUT: to stderr

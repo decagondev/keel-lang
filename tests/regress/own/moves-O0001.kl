@@ -1,0 +1,92 @@
+// O0001 (KEEL-071, keel-ownership(7) MOVES): each way a value that is not Copy moves, and each way
+// it is then used. `&mut u32` and `Option<&mut u32>` are not Copy. One trap per function.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0001 @ 24:10
+// EXPECT-CODE: O0001 @ 30:5
+// EXPECT-CODE: O0001 @ 38:10
+// EXPECT-CODE: O0001 @ 46:17
+// EXPECT-CODE: O0001 @ 54:10
+// EXPECT-CODE: O0001 @ 59:18
+// EXPECT-CODE: O0001 @ 69:10
+// EXPECT-CODE: O0001 @ 74:13
+// EXPECT-CODE: O0001 @ 80:10
+// EXPECT-CODE: O0001 @ 90:5
+fn take(r: &mut u32) {
+    *r = 1
+}
+
+fn keep(o: Option<&mut u32>) {}
+
+fn bound_then_used(r: &mut u32) {
+    let s = r
+    take(s)
+    take(r)
+}
+
+fn bound_then_returned(r: &mut u32) -> &mut u32 {
+    let s = r
+    take(s)
+    r
+}
+
+fn moved_on_one_path(r: &mut u32, c: bool) {
+    if c {
+        let s = r
+        take(s)
+    }
+    take(r)
+}
+
+fn moved_by_a_loop(r: &mut u32, n: u32) {
+    var i: u32 = 0
+    while i < n
+        decreases n - i
+    {
+        let s = r
+        take(s)
+        i += 1
+    }
+}
+
+fn passed_twice(o: Option<&mut u32>) {
+    keep(o)
+    keep(o)
+}
+
+fn wrapped_twice(r: &mut u32) {
+    let a = Some(r)
+    let b = Some(r)
+    keep(a)
+    keep(b)
+}
+
+fn payload_moved_out(o: Option<&mut u32>) {
+    match o {
+        Some(p) => take(p),
+        None => {},
+    }
+    keep(o)
+}
+
+fn borrowed_after_move(r: &mut u32) {
+    let s = r
+    let q = &r
+    take(s)
+}
+
+fn moved_in_a_junction(o: Option<&mut u32>, c: bool) {
+    let b = c && is_some(o)
+    keep(o)
+}
+
+fn is_some(o: Option<&mut u32>) -> bool = match o {
+    Some(_) => true,
+    None => false,
+}
+
+fn assigned_through_after_move(r: &mut u32) {
+    let s = r
+    *r = 2
+    take(s)
+}

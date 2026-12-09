@@ -1,0 +1,91 @@
+# Survivors of tools/mutate/keel_mutate.py (KEEL-044): mutants of verified programs that still prove,
+# each with why. Format: `<mutant id> | equivalent: <why>` (behaves as the original: not scored) or
+# `<mutant id> | weak: <why>` (the spec does not pin the code there: scored as a survivor). A survivor
+# not listed fails the run, and so does a listed one that no longer survives.
+abs.kl:12:8 cmp >= -> > | equivalent: on a == b both branches give 0
+abs.kl:7:10 const 0 -> 1 | equivalent: x < 1 differs from x < 0 only at x == 0, where -x == x
+abs.kl:7:8 cmp < -> <= | equivalent: differs only at x == 0, where -x == x
+arrays.kl:17:17 cmp > -> >= | equivalent: on a tie best is replaced by an equal value
+arrays.kl:29:9 drop-inv | equivalent: invariants do not run; the rest still prove the loop (redundant invariant)
+arrays.kl:56:36 const 2 -> 3 | weak: any mid in lo..hi is a correct probe, but with duplicates of key a different index can be returned, which the spec allows on purpose (any index holding key)
+arrays.kl:58:19 cmp < -> <= | equivalent: a[mid] == key has already returned on the line above
+arrays.kl:77:14 const 1u8 -> 0u8 | equivalent: the initial value is overwritten everywhere by the loop
+arrays.kl:77:14 const 1u8 -> 2u8 | equivalent: the initial value is overwritten everywhere by the loop
+asm.kl:10:18 const 0 -> 1 | equivalent: the asm's out overwrites t before it is read (keel-trusted(7) INLINE ASSEMBLY)
+asm.kl:19:17 const 100 -> 101 | equivalent: what a trusted block computes is unknown after it; only its assume reaches the proof
+asm.kl:19:17 const 100 -> 99 | equivalent: what a trusted block computes is unknown after it; only its assume reaches the proof
+asm.kl:20:20 const 100 -> 99 | equivalent: assuming t < 99 is stronger, and still gives result < k + 100
+basics.kl:15:30 cmp > -> >= | equivalent: on x == hi both branches give hi
+basics.kl:15:8 cmp < -> <= | equivalent: on x == lo both branches give lo
+basics.kl:21:10 const 0 -> 1 | equivalent: differs only at x == 0, where -x == x
+basics.kl:21:8 cmp < -> <= | equivalent: differs only at x == 0, where -x == x
+builtins.kl:10:13 const 0 -> 1 | equivalent: reached only with x <= 0, where x <= 1 holds too
+clamp.kl:7:30 cmp > -> >= | equivalent: on x == hi both branches give hi
+clamp.kl:7:8 cmp < -> <= | equivalent: on x == lo both branches give lo
+const-generics.kl:49:20 const 0 -> 1 | weak: sum's ensures is an upper bound only, which skipping a[0] keeps; an exact sum needs a spec fn over the array, which the test of N does not need
+digits.kl:17:33 const 1 -> 2 | equivalent: a weaker invariant that still proves (the exact ndigits invariant carries the proof); invariants do not run
+digits.kl:20:36 const 10 -> 9 | equivalent: a weaker invariant that still proves (the exact ndigits invariant carries the proof); invariants do not run
+digits.kl:20:9 drop-inv | equivalent: a redundant invariant since the exact ndigits one (Q-15); invariants do not run
+enums.kl:65:5 const 1 -> 0 | equivalent: the pattern 0..10 behaves as 1..10, since the arm before it takes 0
+extern.kl:15:24 const 7 -> 6 | equivalent: a tighter clamp still gives result < 8; the extern's ensures is all bucket knows
+extern.kl:30:20 const 1000 -> 999 | equivalent: a smaller scale still gives result <= 1000
+extern.kl:34:12 const 4 -> 3 | equivalent: an exec call sees ratio's contract only, and any part <= whole gives result <= 1000
+extern.kl:34:12 const 4 -> 5 | equivalent: an exec call sees ratio's contract only, and any part <= whole gives result <= 1000
+extern.kl:34:9 const 3 -> 2 | equivalent: an exec call sees ratio's contract only, and any part <= whole gives result <= 1000
+extern.kl:34:9 const 3 -> 4 | equivalent: an exec call sees ratio's contract only, and any part <= whole gives result <= 1000
+fill.kl:18:14 const 0u16 -> 1u16 | equivalent: the initial value is overwritten everywhere by the loop
+fill.kl:6:14 const 0u16 -> 1u16 | equivalent: the initial value is overwritten everywhere by the loop
+generics.kl:16:8 cmp >= -> > | equivalent: when a == b both branches return the same value
+laws.kl:90:24 const 255 -> 256 | equivalent: a weaker invariant that still proves (the sum_to invariant and the length bound suffice); invariants do not run
+loops.kl:11:14 const 0 -> 1 | equivalent: starting at 1 skips adding 0
+loops.kl:73:14 const 0 -> 1 | equivalent: starting at 1 skips i == 0, which is even and counted by continue anyway
+max_of.kl:15:17 cmp > -> >= | equivalent: on a tie best is replaced by an equal value
+min_index.kl:12:31 const 0 -> 1 | equivalent: a weaker invariant that still proves; invariants do not run
+minmax.kl:11:8 cmp > -> >= | equivalent: on a == b both branches give the same value
+minmax.kl:6:8 cmp < -> <= | equivalent: on a == b both branches give the same value
+num.kl:120:33 const 11 -> 12 | equivalent: more fuel than two_to(10) needs (11 levels) unfolds the same value; fuel only bounds how deep the prover looks
+paths.kl:13:10 cmp >= -> > | equivalent: on a == b both branches give the same value
+paths.kl:21:10 cmp > -> >= | equivalent: on x == 10 both branches give 0
+paths.kl:21:12 const 10 -> 9 | equivalent: differs only at x == 10, where both branches give 0
+paths.kl:28:10 cmp > -> >= | equivalent: on y == hi both branches give hi
+paths.kl:36:17 const 0 -> 1 | equivalent: the initial value is overwritten on both branches
+paths.kl:7:10 const 0 -> 1 | equivalent: differs only at x == 0, where -x == x
+paths.kl:7:8 cmp < -> <= | equivalent: differs only at x == 0, where -x == x
+prefix.kl:7:16 const 0u32 -> 1u32 | equivalent: the initial value is overwritten everywhere by the loop
+references.kl:146:24 const 1 -> 0 | equivalent: a borrow with a call in its index has no target, so the write through it forgets a and no value of a reaches the result
+references.kl:146:24 const 1 -> 2 | equivalent: a borrow with a call in its index has no target, so the write through it forgets a and no value of a reaches the result
+references.kl:146:27 const 2 -> 1 | equivalent: a borrow with a call in its index has no target, so the write through it forgets a and no value of a reaches the result
+references.kl:146:27 const 2 -> 3 | equivalent: a borrow with a call in its index has no target, so the write through it forgets a and no value of a reaches the result
+references.kl:146:30 const 3 -> 2 | equivalent: a borrow with a call in its index has no target, so the write through it forgets a and no value of a reaches the result
+references.kl:146:30 const 3 -> 4 | equivalent: a borrow with a call in its index has no target, so the write through it forgets a and no value of a reaches the result
+references.kl:149:10 const 9 -> 10 | equivalent: a borrow with a call in its index has no target, so the write through it forgets a and no value of a reaches the result
+references.kl:149:10 const 9 -> 8 | equivalent: a borrow with a call in its index has no target, so the write through it forgets a and no value of a reaches the result
+references.kl:71:18 const 1 -> 0 | equivalent: the call forgets v (a `&mut` inside its argument), so its starting value reaches no obligation
+references.kl:71:18 const 1 -> 2 | equivalent: the call forgets v (a `&mut` inside its argument), so its starting value reaches no obligation
+reverse.kl:6:14 const 0u8 -> 1u8 | equivalent: the initial value is overwritten everywhere by the loop
+search.kl:10:9 drop-inv | equivalent: invariants do not run; the rest still prove the loop (redundant invariant)
+structs.kl:40:11 const 7 -> 6 | equivalent: the result does not read the field assigned; the test is that the others keep their values
+structs.kl:40:11 const 7 -> 8 | equivalent: the result does not read the field assigned; the test is that the others keep their values
+sum.kl:9:14 const 0 -> 1 | equivalent: starting at 1 skips adding 0
+tests.kl:16:24 const 3 -> 4 | equivalent: invariants do not run; i <= 4 is preserved too, and the loop condition bounds every index
+tests.kl:16:9 drop-inv | equivalent: invariants do not run; the loop condition and the forall invariant still prove the loop (redundant invariant)
+tests.kl:18:19 const 3 -> 2 | equivalent: measures do not run; 2 - i is still non-negative and shrinking while i < 3
+tests.kl:18:19 const 3 -> 4 | equivalent: measures do not run; 4 - i is still non-negative and shrinking
+traits.kl:32:5 cmp < -> <= | equivalent: the requires gives a < b < c, so a == c never happens and a <= c is a < c
+traits.kl:93:16 const 3 -> 2 | equivalent: Shape's law gives sides() >= 3 for every impl, so >= 2 is as true
+traits.kl:99:25 const 2 -> 1 | equivalent: total's ensures gives t >= 2, so t >= 1 is as true
+trusted.kl:27:17 const 0 -> 1 | equivalent: the trusted block writes b, so its starting value is never seen (keel-trusted(7))
+trusted.kl:30:20 const 128 -> 127 | equivalent: assuming b < 127 is stronger, and still gives result < 128
+trusted.kl:39:17 const 0 -> 1 | equivalent: y is written by the trusted block and never read; kept returns x
+trusted.kl:65:10 const 5 -> 4 | equivalent: a trusted fn's body is not proven by design; callers get its contract (TRUST-002)
+trusted.kl:65:10 const 5 -> 6 | equivalent: a trusted fn's body is not proven by design; callers get its contract (TRUST-002)
+trusted.kl:72:17 const 0 -> 1 | equivalent: set5 overwrites y before it is read
+trusted.kl:75:17 const 1 -> 0 | equivalent: q is a block-local that is never read
+trusted.kl:75:17 const 1 -> 2 | equivalent: q is a block-local that is never read
+trusted.kl:84:7 const 2 -> 1 | equivalent: a trusted fn's body is not proven by design; callers get its contract (TRUST-002)
+trusted.kl:84:7 const 2 -> 3 | equivalent: a trusted fn's body is not proven by design; callers get its contract (TRUST-002)
+vec.kl:16:27 const 1 -> 0 | equivalent: the first element is never read; only element 1 is returned
+vec.kl:16:27 const 1 -> 2 | equivalent: the first element is never read; only element 1 is returned
+vec.kl:46:24 const 1000 -> 1001 | equivalent: a weaker invariant that still proves (the length is at most 1000); invariants do not run
+vec.kl:62:17 const 0 -> 1 | equivalent: the None arm is unreachable: the requires gives pop a non-empty vector
+str.kl:71:14 const 1 -> 0 | weak: characters promises only result <= s.len (at most one character per byte), which counting none also keeps; what it tests is that the walk by char_len stays on boundaries

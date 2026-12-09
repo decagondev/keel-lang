@@ -1,0 +1,21 @@
+pub fn StrMap.new<A: Alloc>(a: &mut A) -> Result<StrMap<V>, AllocError>
+    ensures match result { Ok(m) => m.count() == 0, Err(_) => true }
+
+pub fn len(&self) -> usize
+    ensures result == self.count()
+
+pub fn get(&self, s: str) -> Option<V>
+    ensures match result {
+        Some(v) => exists i in 0..self.count(): self.key(i) == seq.of(s) && self.value(i) == v
+        None => forall i in 0..self.count(): self.key(i) != seq.of(s)
+    }
+
+pub fn insert<A: Alloc>(&mut self, a: &mut A, s: str, v: V) -> Result<u32, AllocError>
+    ensures match result {
+        Ok(id) => id < self.count() && self.key(id) == seq.of(s) && self.value(id) == v &&
+            (self.count() == old(self.count()) || (id == old(self.count()) && self.count() == old(self.count()) + 1)) &&
+            (forall i in 0..old(self.count()): i != id ==> self.value(i) == old(self.value(i)))
+        Err(_) => self.count() == old(self.count()) &&
+            (forall i in 0..self.count(): self.value(i) == old(self.value(i)))
+    }
+    ensures forall i in 0..old(self.count()): self.key(i) == old(self.key(i))

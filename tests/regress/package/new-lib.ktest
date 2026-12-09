@@ -1,0 +1,5 @@
+# keel-new(1) --lib: a library package whose one function proves (NEW-001).
+# RUN: %{keel} new --lib ring
+# RUN: test -f ring/src/lib.kl && ! test -e ring/src/main.kl
+# RUN: %{keel} prove ring
+# EXPECT-OUT: proved 2 obligations

@@ -1,0 +1,13 @@
+// A module with its own test, which may call its private functions.
+pub fn inc(x: u32) -> u32
+    requires x < 100
+    ensures result == x + 1
+= x + 1
+
+fn twice(x: u32) -> u32
+    requires x < 100
+= 2 * x
+
+test "module tests see private functions" {
+    expect(twice(3) == 6)
+}

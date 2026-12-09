@@ -1,0 +1,10 @@
+fn first_byte(p: *u8, n: usize) -> u8
+    requires n > 0
+{
+    var b: u8 = 0
+    trusted {
+        b = *p
+        assume b < 128
+    }
+    b
+}

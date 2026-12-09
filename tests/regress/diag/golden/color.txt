@@ -1,0 +1,51 @@
+[1;31merror[D0003][0m: [1mno keel.toml found[0m
+  [1m= help:[0m run `keel new` or pass a file
+
+[1;31merror[N0001][0m: [1munknown name `u32`[0m
+ [1;34m-->[0m src/ring.kl:2:8
+  [1;34m|[0m
+[1;34m2 |[0m     buf: [u32; 64]
+  [1;34m|[0m           [1;31m^^^[0m not found in this scope
+
+[1;36mnote[W0100][0m: [1mproof of `push` was flaky across seeds[0m
+ [1;34m-->[0m src/ring.kl:6:4
+  [1;34m|[0m
+[1;34m6 |[0m fn push(r: &mut Ring, x: u32) {
+  [1;34m|[0m    [1;36m^^^^[0m
+
+[1;31merror[T0001][0m: [1mfunction body has type `()`[0m
+ [1;34m-->[0m src/ring.kl:6:31
+  [1;34m|[0m
+[1;34m6 |[0m fn push(r: &mut Ring, x: u32) {
+  [1;34m|[0m                               [1;31m^[0m expected `bool` (continues to line 8)
+ [1;34m-->[0m src/café.kl:1:1
+  [1;34m|[0m
+[1;34m1 |[0m let café = "⟂"
+  [1;34m|[0m [1;34m---[0m declared elsewhere
+  [1m= note:[0m `push` is declared to return `bool`
+
+[1;31merror[V0003][0m: [1marithmetic overflow possible[0m
+ [1;34m-->[0m src/ring.kl:7:12
+  [1;34m|[0m
+[1;34m3 |[0m     head: u32
+  [1;34m|[0m     [1;34m----[0m `head` has no upper bound
+[1;34m...[0m
+[1;34m7 |[0m     r.buf[(r.head + r.len) % 64] = x
+  [1;34m|[0m            [1;31m^^^^^^^^^^^^^^[0m u32 addition may exceed u32.MAX
+  [1m= counterexample:[0m r.head = 4294967295, r.len = 1
+  [1m= help:[0m add `invariant head < 64` to struct Ring
+
+[1;33mwarning[W0001][0m: [1munused variable `café`[0m
+ [1;34m-->[0m src/café.kl:1:5
+  [1;34m|[0m
+[1;34m1 |[0m let café = "⟂"
+  [1;34m|[0m     [1;33m^^^^[0m never read
+  [1m= help:[0m remove it or rename it to `_café`
+
+[1;31merror[L0002][0m: [1munterminated string[0m
+ [1;34m-->[0m src/café.kl:2:14
+  [1;34m|[0m
+[1;34m2 |[0m let s = "open
+  [1;34m|[0m              [1;31m^[0m string starts at column 9 and is never closed
+
+[1;31m5 errors, 1 warning, 1 note[0m

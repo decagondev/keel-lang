@@ -1,0 +1,18 @@
+// An extern of an export's own symbol that leaves out its `requires`: a C caller as careless as
+// C allows. The call goes through the wrapper, which checks `whole > 0` and stops.
+use std.io
+
+@export("k_percent")
+fn percent(part: u32, whole: u32) -> u32
+    requires whole > 0
+    requires part <= whole
+    ensures result <= 100
+= ((part as u64) * 100 / (whole as u64)) as u32
+
+extern "C" fn k_percent(part: u32, whole: u32) -> u32
+
+fn main() {
+    io.println_u64(k_percent(1, 2) as u64)
+    io.println_u64(k_percent(5, 0) as u64)
+    io.println_u64(9)
+}

@@ -1,0 +1,25 @@
+mix: 3 programs, checksum 12328294408795883044
+sum: 2 programs, checksum 7878862450811836117
+exit 0
+mix: checksums differ: {'keel': '12328294408795883044', 'c': '11703994388601477067'}
+exit 1
+bench: mix has no mix.c, the same algorithm in C
+exit 1
+mix: keel T s, c T s (ratio R), other T s (ratio R)
+sum: keel T s, c T s (ratio R)
+bench: recorded in h.json (1 runs)
+exit 0
+mix: keel T s, c T s (ratio R)  ABOVE 1e-06, other T s (ratio R)  ABOVE 1e-06
+sum: keel T s, c T s (ratio R)  ABOVE 1e-06
+bench: not recorded: a run that fails the gate is not a point of the trend
+bench: failed: mix vs c, mix vs other, sum vs c
+1 run recorded
+bench: h.json is well formed
+bench: good.json is well formed
+bench: run 0 (2026-11-22): sum vs c: ratio is not keel_s / c_s
+bench: run 0 (2026-11-22): no benchmark bench/nosuch
+bench: run 1 (2026-11-21): earlier than the run before it
+bench: run 1 (2026-11-21): measure is time or instructions, not 'speed'
+bench: run 1 (2026-11-21): mix: needs keel_s and vs
+bench: run 2 (21 Nov): needs date, keel, cc and results
+exit 1

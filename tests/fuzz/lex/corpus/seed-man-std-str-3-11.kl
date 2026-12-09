@@ -1,0 +1,6 @@
+pub fn eq(a: str, b: str) -> bool
+    ensures result == (a.len == b.len && forall i in 0..a.len: a[i] == b[i])
+pub fn starts_with(s: str, p: str) -> bool
+    ensures result == (p.len <= s.len && forall i in 0..p.len: s[i] == p[i])
+pub fn ends_with(s: str, p: str) -> bool
+    ensures result == (p.len <= s.len && forall i in 0..p.len: s[s.len - p.len + i] == p[i])

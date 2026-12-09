@@ -1,0 +1,13 @@
+# KEEL-084 (keel-build(1) TARGETS): `keel new --target freestanding-*` builds, with no linker
+# script, one relocatable object per target, with gcc and clang for x86_64 and clang for riscv64.
+# The object defines kmain, the @panic_handler's hook, and memcpy, memmove, memset and memcmp, and
+# needs no symbol from outside (no libc).
+# RUN: for t in x86_64 riscv64; do %{keel} new -q k_$t --target freestanding-$t || exit 1; done; for cc in gcc clang; do (cd k_x86_64 && CC=$cc %{keel} build -q --release) && o=k_x86_64/.keel/build/k_x86_64.o && echo "x86_64 $cc: $(file -b $o | cut -d, -f1,2)" && nm -u $o | wc -l && nm $o | awk '$2 == "T" { print $3 }' | grep -xE 'kmain|keel_panic_hook|memcpy|memmove|memset|memcmp' | sort | paste -sd' '; done; (cd k_riscv64 && %{keel} build -q) && o=k_riscv64/.keel/build/k_riscv64.o && echo "riscv64: $(file -b $o | cut -d, -f1,2)" && nm -u $o | wc -l
+# EXPECT-OUT: x86_64 gcc: ELF 64-bit LSB relocatable, x86-64
+# EXPECT-OUT: 0
+# EXPECT-OUT: keel_panic_hook kmain memcmp memcpy memmove memset
+# EXPECT-OUT: x86_64 clang: ELF 64-bit LSB relocatable, x86-64
+# EXPECT-OUT: 0
+# EXPECT-OUT: keel_panic_hook kmain memcmp memcpy memmove memset
+# EXPECT-OUT: riscv64: ELF 64-bit LSB relocatable, UCB RISC-V
+# EXPECT-OUT: 0

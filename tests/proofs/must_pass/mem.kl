@@ -1,0 +1,50 @@
+// must_pass: std.mem proven and used (std.mem(3), KEEL-091). swap and replace are written in Keel
+// with the refill rule (keel-ownership(7) MOVES), nothing trusted, and proven at each type they
+// are used at: integers, a struct, and a Vec. Callers prove from their contracts alone: a swap
+// twice is no change, a rotation of three, replace gives back what was there, and a Vec taken out
+// of a struct leaves an empty one.
+// RUN: %{keel} prove --diag=json %s
+use std.mem
+use std.vec.{Vec}
+
+struct P {
+    x: u32
+    y: u32
+}
+
+struct Bag {
+    items: Vec<u8>
+}
+
+fn twice(a: &mut u32, b: &mut u32)
+    ensures *a == old(*a) && *b == old(*b)
+{
+    mem.swap(a, b)
+    mem.swap(a, b)
+}
+
+fn rotate(a: &mut u32, b: &mut u32, c: &mut u32)
+    ensures *a == old(*b) && *b == old(*c) && *c == old(*a)
+{
+    mem.swap(a, b)
+    mem.swap(b, c)
+}
+
+fn points(p: &mut P, q: &mut P)
+    ensures p.x == old(q.x) && q.y == old(p.y)
+{
+    mem.swap(p, q)
+}
+
+fn counter(n: &mut u64) -> u64
+    requires *n < 100
+    ensures result == old(*n) && *n == old(*n) + 1
+= mem.replace(n, *n + 1)
+
+fn take_items(b: &mut Bag) -> Vec<u8>
+    ensures result == old(b.items) && b.items.len() == 0
+= mem.replace(&mut b.items, Vec.new())
+
+fn done(v: Vec<u8>) {
+    mem.drop(v)
+}

@@ -1,0 +1,19 @@
+# Proofs across modules (keel-modules(7) PROOFS ACROSS MODULES): another module's spec fn body is
+# hidden unless revealed; two modules' same-named spec fns are two functions; a pure fn is
+# transparent only in its own module; only a `pub` law of an imported module is a fact (a false
+# one elsewhere proves nothing here), and it is about the function's values, so it holds where the
+# function is opaque (BUG-0045); std.core's `cmp` is visible in every module (KEEL-092); two
+# modules' `Box`es have their own field types (KEEL-025).
+# RUN: cd %S/Inputs/proofs && %{keel} prove --no-cache 2>&1 | grep -E '^(error|warning)|-->'
+# EXPECT-OUT: error[V0008]: assertion may not hold
+# EXPECT-OUT:  --> src/main.kl:8:5
+# EXPECT-OUT: error[V0008]: assertion may not hold
+# EXPECT-OUT:   --> src/main.kl:26:5
+# EXPECT-OUT: error[V0013]: law may not hold
+# EXPECT-OUT:   --> src/main.kl:29:19
+# EXPECT-OUT: error[V0013]: law may not hold
+# EXPECT-OUT:   --> src/main.kl:31:29
+# EXPECT-OUT: error[V0008]: assertion may not hold
+# EXPECT-OUT:   --> src/main.kl:34:5
+# EXPECT-OUT: error[V0013]: law may not hold
+# EXPECT-OUT:  --> src/unrelated.kl:1:24

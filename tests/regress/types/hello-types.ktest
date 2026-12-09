@@ -1,0 +1,4 @@
+# Golden: the type of every expression in examples/hello.kl, which type-checks with no
+# diagnostics (KEEL-021 acceptance). READ it after --update.
+# RUN: %{checkdump} --types %S/../../../examples/hello.kl
+# EXPECT-OUT-FILE: golden/hello-types.txt

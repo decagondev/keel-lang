@@ -1,0 +1,2653 @@
+// keelc's lowering (KEEL-138): compiler/types/src/lower.cpp in Keel. A checked program becomes
+// HIR: names become locals or items, `T.MAX` its value, `x op= e` is `x = x op e`, a comparison
+// chain is `&&` with shared operands bound once, `for` is a `while`, `e?` a match, a method call
+// a plain one, and each generic function is lowered once per list of type arguments it is used
+// at. What `keel check --dump-hir` prints of it is what `keelc hir` prints.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use std.str
+use out.{Out}
+use ast.{Node, Tag, NO_TOKEN}
+use token.{Kind, same}
+use resolve.{
+    Resolver,
+    Prog,
+    Syntax,
+    load_program,
+    resolved,
+    at,
+    kid,
+    kid_of,
+    tok,
+    getu,
+    setu,
+    has_errors,
+    K_FIELD,
+    K_CONST_PARAM,
+    K_VARIANT,
+    K_CONST,
+    K_STRUCT
+}
+use types.{
+    TypeTable,
+    T_ERROR,
+    T_OPAQUE,
+    T_UNIT,
+    T_NEVER,
+    T_BOOL,
+    T_STR,
+    T_INT,
+    T_MATH,
+    T_FN,
+    T_ARRAY,
+    T_SLICE,
+    T_REF,
+    T_PTR,
+    T_RANGE,
+    T_ADT,
+    T_REFINED,
+    T_PARAM,
+    T_SEQ,
+    T_SET,
+    T_MAP,
+    T_CONST,
+    int_bits,
+    int_signed
+}
+use check.{
+    Checker,
+    syntax,
+    is_item_tag,
+    io_fn,
+    Adt,
+    Field,
+    Variant,
+    TraitImpl,
+    At,
+    Bounds,
+    trait_at,
+    self_kind,
+    SELF_NONE,
+    SELF_VALUE,
+    SELF_REFMUT,
+    parse_int,
+    call_args,
+    bin_op_of,
+    byte_of,
+    string_bytes,
+    label_of,
+    B_REG,
+    MODE_NONE,
+    DEPTH,
+    FUEL
+}
+use hir.{
+    Hir,
+    HExpr,
+    HStmt,
+    HPattern,
+    HArm,
+    HLocal,
+    HFunction,
+    HConst,
+    HPredicate,
+    Span2,
+    no_run,
+    blank_expr,
+    blank_stmt,
+    blank_pattern,
+    Dumper,
+    put_type,
+    E_INT,
+    E_BOOL,
+    E_STR,
+    E_LOCAL,
+    E_ITEM,
+    E_UNARY,
+    E_BINARY,
+    E_CAST,
+    E_CALL,
+    E_IF,
+    E_BLOCK,
+    E_RESULT,
+    E_OLD,
+    E_INDEX,
+    E_ARRAY,
+    E_REPEAT,
+    E_LEN,
+    E_BUILTIN,
+    E_QUANT,
+    E_STRUCT,
+    E_FIELD,
+    E_VARIANT,
+    E_MATCH,
+    E_SPEC,
+    E_OPAQUE,
+    E_ASM,
+    S_LET,
+    S_ASSIGN,
+    S_EXPR,
+    S_RETURN,
+    S_ASSERT,
+    S_ASSUME,
+    S_WHILE,
+    S_BREAK,
+    S_CONTINUE,
+    S_OPAQUE,
+    P_WILDCARD,
+    P_BINDING,
+    P_LITERAL,
+    P_RANGE,
+    P_VARIANT,
+    P_STRUCT,
+    M_EXEC,
+    M_GHOST,
+    M_SPEC
+}
+
+const NONE: usize = 18446744073709551615
+
+const NOSYM: u32 = 4294967295
+
+const MAX_DEPTH: usize = 32 // kMaxInstanceDepth
+
+const MAX_SIZE: usize = 256 // kMaxInstanceSize
+
+// binary operators (keelc's codes, ast::BinOp's spelling order)
+const OP_OR: u8 = 2
+
+const OP_AND: u8 = 3
+
+const OP_EQ: u8 = 4
+
+const OP_NE: u8 = 5
+
+const OP_LT: u8 = 6
+
+const OP_LE: u8 = 7
+
+const OP_GT: u8 = 8
+
+const OP_GE: u8 = 9
+
+const OP_RANGE_INCL: u8 = 16
+
+const OP_ADD: u8 = 17
+
+const OP_SUB: u8 = 18
+
+const OP_MUL: u8 = 21
+
+const OP_DIV: u8 = 22
+
+const OP_REM: u8 = 23
+
+// unary operators
+const UN_NEG: u8 = 0
+
+const UN_NOT: u8 = 1
+
+const UN_DEREF: u8 = 2
+
+const UN_REF: u8 = 3
+
+const UN_REFMUT: u8 = 4
+
+fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usize.MAX }
+
+/// `x op= e`'s operator, by ast::AssignOp: kOps.
+fn assign_binop(
+    op: u8
+) -> u8 = if op <= 1 { 17 } else if op == 2 { 18 } else if op == 3 { 21 } else if op == 4 { 22 } else if op == 5 { 23 } else if op == 6 { 12 } else if op == 7 { 10 } else if op == 8 { 11 } else if op == 9 { 13 } else { 14 }
+
+/// A generic instance waiting to be lowered (lower.cpp's Pending).
+struct Pending {
+    f: At // the generic's FnItem
+    id: usize
+    args: Span2 // into arg_pool
+    depth: usize
+}
+
+/// An instance made: (generic, its type arguments) -> id.
+struct Instance {
+    generic: usize
+    args: Span2
+    id: usize
+}
+
+/// size_of or align_of: an Int, its value set once layouts are known.
+struct LayoutLit {
+    e: usize
+    ty: usize
+    align: bool
+    in_instance: bool // made in a generic's instance: no layout there is T0001
+}
+
+pub struct Lowerer {
+    pub c: Checker
+    pub h: Hir
+    locals_: Vec<usize> // per definition: its local
+    instances: Vec<Instance>
+    generic_of: Vec<usize> // per instance (id - number of definitions): its generic
+    arg_pool: Vec<usize>
+    pending: Vec<Pending>
+    subst_: Vec<usize> // the instance being lowered: its type arguments
+    generic_impl: bool
+    ret: usize
+    impls_done: Vec<bool> // by impl index
+    impl_queue: Vec<usize>
+    trait_fn: At // an impl's method being lowered: its trait's; m NONE if none
+    trait_self: usize
+    depth: usize
+    pub too_deep: bool
+    predicate_self: usize
+    layout_lits: Vec<LayoutLit>
+    pub errors: bool // lowering's own: a layout, a static assertion, an export's `requires`
+}
+
+fn no_at() -> At = At { m: NONE, node: NONE }
+
+impl Lowerer {
+    pub fn new(a: &mut SysAlloc, c: Checker) -> Lowerer {
+        var locals_: Vec<usize> = Vec.new()
+        for _i in 0..c.r.defs.len() { let _ = locals_.push(a, NONE) }
+        var done: Vec<bool> = Vec.new()
+        for _i in 0..c.impls.len() { let _ = done.push(a, false) }
+        Lowerer {
+            c: c,
+            h: Hir.new(),
+            locals_: locals_,
+            instances: Vec.new(),
+            generic_of: Vec.new(),
+            arg_pool: Vec.new(),
+            pending: Vec.new(),
+            subst_: Vec.new(),
+            generic_impl: false,
+            ret: 0,
+            impls_done: done,
+            impl_queue: Vec.new(),
+            trait_fn: no_at(),
+            trait_self: 0,
+            depth: 0,
+            too_deep: false,
+            predicate_self: NONE,
+            layout_lits: Vec.new(),
+            errors: false
+        }
+    }
+
+    // ---- Types and lookups
+
+    fn nd(&self) -> usize = self.c.r.defs.len()
+
+    /// t with the current instance's type arguments in place of its parameters.
+    fn subst(&mut self, a: &mut SysAlloc, t: usize) -> usize {
+        if self.subst_.len() == 0 { return t }
+        var args: Vec<usize> = Vec.new()
+        for i in 0..self.subst_.len() { let _ = args.push(a, *self.subst_.get(i)) }
+        self.c.t.substitute(a, t, &args)
+    }
+
+    fn set_subst(&mut self, a: &mut SysAlloc, run: Span2) {
+        var v: Vec<usize> = Vec.new()
+        for i in 0..run.n { let _ = v.push(a, getu(&self.arg_pool, add(run.lo, i))) }
+        self.subst_ = v
+    }
+
+    fn take_subst(&mut self, a: &mut SysAlloc) -> Vec<usize> {
+        var v: Vec<usize> = Vec.new()
+        for i in 0..self.subst_.len() { let _ = v.push(a, *self.subst_.get(i)) }
+        self.subst_ = Vec.new()
+        v
+    }
+
+    /// raw_def_type(): a definition's type (an instance's, its generic's), substituted.
+    fn raw_def_type(&mut self, a: &mut SysAlloc, id: usize) -> usize {
+        var d = id
+        let nd = self.nd()
+        if id >= nd && id != NONE { d = getu(&self.generic_of, id - nd) }
+        let t = getu(&self.c.def_type, d)
+        let t2 = if t == NONE { self.c.t.opaque } else { t }
+        self.subst(a, t2)
+    }
+
+    fn def_type(&mut self, a: &mut SysAlloc, id: usize) -> usize {
+        let t = self.raw_def_type(a, id)
+        self.c.t.strip(a, t)
+    }
+
+    fn type_of(&mut self, a: &mut SysAlloc, e: usize) -> usize {
+        let t = self.c.type_of(e)
+        let t2 = if t == NONE { self.c.t.opaque } else { t }
+        self.subst(a, t2)
+    }
+
+    fn mode_of(&self, e: usize) -> u8 {
+        let sl = self.c.slot(e)
+        let m = if sl < self.c.expr_mode.len() { *self.c.expr_mode.get(sl) } else { MODE_NONE }
+        if m == MODE_NONE { M_EXEC } else { m }
+    }
+
+    fn node(&mut self, a: &mut SysAlloc, kind: u8, e: usize) -> usize {
+        let t = self.type_of(a, e)
+        let m = self.mode_of(e)
+        self.h.add_expr(a, blank_expr(kind, t, m))
+    }
+
+    fn deref_all(&self, t0: usize) -> usize {
+        var t = t0
+        var budget = self.c.t.len()
+        while self.c.t.kind(t) == T_REF && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            t = self.c.t.part(t, 0)
+        }
+        t
+    }
+
+    /// local(): a new local for the definition declared by node decl (NONE: none).
+    fn local(&mut self, a: &mut SysAlloc, decl: usize, name: u32, mode: u8, is_mut: bool) -> usize {
+        let d = if decl == NONE { NONE } else { self.c.decl_of(decl) }
+        let t = if self.c.valid(d) { self.def_type(a, d) } else { self.c.t.opaque }
+        let id = self.h.add_local(a, HLocal { name: name, ty: t, mode: mode, is_mut: is_mut })
+        if self.c.valid(d) { setu(&mut self.locals_, d, id) }
+        id
+    }
+
+    fn temp(&mut self, a: &mut SysAlloc, t: usize, mode: u8) -> usize =
+        self.h.add_local(a, HLocal { name: NOSYM, ty: t, mode: mode, is_mut: false })
+
+    fn read(&mut self, a: &mut SysAlloc, l: usize, t: usize, mode: u8) -> usize {
+        var x = blank_expr(E_LOCAL, t, mode)
+        x.local = l
+        self.h.add_expr(a, x)
+    }
+
+    fn binary_of(
+        &mut self,
+        a: &mut SysAlloc,
+        op: u8,
+        t: usize,
+        mode: u8,
+        l: usize,
+        r: usize
+    ) -> usize {
+        var x = blank_expr(E_BINARY, t, mode)
+        x.op = op
+        let e = self.h.add_expr(a, x)
+        var v: Vec<usize> = Vec.new()
+        let _ = v.push(a, l)
+        let _ = v.push(a, r)
+        self.h.set_kids(a, e, &v)
+        e
+    }
+
+    fn unary_of(&mut self, a: &mut SysAlloc, op: u8, t: usize, mode: u8, k: usize) -> usize {
+        var x = blank_expr(E_UNARY, t, mode)
+        x.op = op
+        let e = self.h.add_expr(a, x)
+        self.one_kid(a, e, k)
+        e
+    }
+
+    fn one_kid(&mut self, a: &mut SysAlloc, e: usize, k: usize) {
+        var v: Vec<usize> = Vec.new()
+        let _ = v.push(a, k)
+        self.h.set_kids(a, e, &v)
+    }
+
+    fn set_text(&mut self, e: usize, sym: u32) {
+        var x = self.h.expr(e)
+        x.text = sym
+        self.h.set_expr(e, x)
+    }
+
+    // ---- The module
+
+    /// module(): every item of every module, in load order, then the instances they use.
+    pub fn run(&mut self, a: &mut SysAlloc, p: &Prog) {
+        for pass in 0..2u8 {
+            for u in 0..p.units.len() {
+                let s = p.units.get(u)
+                let m = getu(&self.c.module_of, u)
+                self.c.cur = m
+                self.c.r.cur = m
+                let root = at(s, s.root)
+                for j in 0..root.kids_n {
+                    let k = kid(s, &root, j)
+                    if at(s, k).tag != Tag.Attr &&
+                        !self.c.r.item_errors(
+                            s,
+                            k
+                        ) { if pass == 0 { self.predicates(a, p, s, k) } else { self.item(a, p, s, k) } }
+                }
+            }
+        }
+        self.drain(a, p)
+        self.instance_invariants(a, p)
+        self.drain(a, p)
+        self.layouts()
+    }
+
+    /// drain(): the instances and impls used, and theirs.
+    fn drain(&mut self, a: &mut SysAlloc, p: &Prog) {
+        var budget: usize = 10000000
+        while (self.pending.len() > 0 || self.impl_queue.len() > 0) && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            if self.impl_queue.len() > 0 {
+                let ti = match self.impl_queue.pop() {
+                    Some(x) => x
+                    None => NONE
+                }
+                self.impl_body(a, p, ti)
+            } else {
+                let pd = match self.pending.pop() {
+                    Some(x) => x
+                    None => Pending { f: no_at(), id: NONE, args: no_run(), depth: 0 }
+                }
+                let saved = self.take_subst(a)
+                self.set_subst(a, pd.args)
+                self.depth = pd.depth
+                match syntax(p, pd.f.m) {
+                    Some(s) => {
+                        let was = self.c.cur
+                        self.c.cur = pd.f.m
+                        self.c.r.cur = pd.f.m
+                        self.fn_(a, p, s, pd.f.node, pd.id)
+                        self.c.cur = was
+                        self.c.r.cur = was
+                    }
+                    None => {}
+                }
+                self.subst_ = saved
+                self.depth = 0
+            }
+        }
+    }
+
+    // ---- Generic instances (keel-generics(7))
+
+    /// instance(): the instance of generic for args (in the current instance's terms).
+    fn instance(&mut self, a: &mut SysAlloc, generic: usize, args0: &Vec<usize>) -> usize {
+        var args: Vec<usize> = Vec.new()
+        for i in 0..args0.len() {
+            let t = self.subst(a, *args0.get(i))
+            let _ = args.push(a, t)
+        }
+        for i in 0..self.instances.len() {
+            let x = *self.instances.get(i)
+            if x.generic == generic && x.args.n == args.len() {
+                var same_args = true
+                for j in 0..args.len() { if getu(&self.arg_pool, add(x.args.lo, j)) != *args.get(j) { same_args = false } }
+                if same_args { return x.id }
+            }
+        }
+        var size: usize = 0
+        for i in 0..args.len() { size = add(size, self.type_size(*args.get(i), FUEL)) }
+        if self.depth >= MAX_DEPTH || size > MAX_SIZE {
+            self.too_deep = true
+            return generic
+        }
+        let id = add(self.nd(), self.instances.len())
+        let lo = self.arg_pool.len()
+        for i in 0..args.len() { let _ = self.arg_pool.push(a, *args.get(i)) }
+        let run = Span2 { lo: lo, n: args.len() }
+        let _ = self.instances.push(a, Instance { generic: generic, args: run, id: id })
+        let _ = self.generic_of.push(a, generic)
+        let d = self.c.def(generic)
+        let _ = self.pending.push(
+            a,
+            Pending {
+                f: At { m: d.module, node: d.decl },
+                id: id,
+                args: run,
+                depth: add(self.depth, 1)
+            }
+        )
+        let gi = getu(&self.c.generic_of, generic)
+        if gi < self.c.generics.len() {
+            let g = *self.c.generics.get(gi)
+            for i in 0..g.bounds.n {
+                if i < args.len() {
+                    let b = self.c.bound_at(add(g.bounds.lo, i))
+                    for j in 0..b.n {
+                        let ti = self.c.impl_of(trait_at(b, j), *args.get(i))
+                        if ti != NONE && self.c.impl_at(ti).in_std { self.use_impl(a, ti) }
+                    }
+                }
+            }
+        }
+        id
+    }
+
+    /// type_size(): how many parts t has, counted as written, up to MAX_SIZE + 1.
+    fn type_size(&self, t: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return MAX_SIZE + 1 }
+        let x = self.c.t.get(t)
+        var n: usize = 1
+        for i in 0..x.n {
+            n = add(n, self.type_size(self.c.t.part(t, i), dp - 1))
+            if n > MAX_SIZE + 1 { n = MAX_SIZE + 1 }
+        }
+        if x.ret != NONE && x.ret < self.c.t.len() {
+            n = add(n, self.type_size(x.ret, dp - 1))
+            if n > MAX_SIZE + 1 { n = MAX_SIZE + 1 }
+        }
+        n
+    }
+
+    /// generic(): a fn with type parameters, or in a generic impl: lowered per instance.
+    fn generic(&self, s: &Syntax, f: &Node) -> bool =
+        self.generic_impl || Checker.has_generics(s, f)
+
+    fn has_param(&self, t: usize, dp: usize) -> bool
+        decreases dp
+    {
+        if dp == 0 { return false }
+        let x = self.c.t.get(t)
+        if x.kind == T_PARAM { return true }
+        for i in 0..x.n { if self.has_param(self.c.t.part(t, i), dp - 1) { return true } }
+        x.ret != NONE && x.ret < self.c.t.len() && self.has_param(x.ret, dp - 1)
+    }
+
+    // ---- Predicates: a struct's invariant, an alias's `where`
+
+    fn predicates(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize) {
+        let n = at(s, id)
+        if n.tag != Tag.Struct && n.tag != Tag.Alias { return }
+        let d = self.c.decl_of(id)
+        let pr = self.predicate(a, p, s, id)
+        if pr.body == NONE { return }
+        let lo = self.h.titles.len()
+        if n.tag == Tag.Struct {
+            if !self.c.is_adt(d) { return }
+            self.title(a, "struct ")
+            let nm = self.c.adt(d).name
+            var tmp: Vec<u8> = Vec.new()
+            let tb = str.bytes(self.c.text(nm))
+            for i in 0..tb.len { let _ = tmp.push(a, tb[i]) }
+            for i in 0..tmp.len() { let _ = self.h.titles.push(a, *tmp.get(i)) }
+            self.title(a, " invariant")
+        } else {
+            self.title(a, "where of ")
+            var o = Out.new()
+            put_type(a, &mut o, &self.c.t, &self.c.r, self.h.local(pr.self_).ty, FUEL)
+            for i in 0..o.bytes.len() { let _ = self.h.titles.push(a, *o.bytes.get(i)) }
+            self.title(a, " #")
+            var o2 = Out.new()
+            o2.number(a, d as u64)
+            for i in 0..o2.bytes.len() { let _ = self.h.titles.push(a, *o2.bytes.get(i)) }
+        }
+        let hi = self.h.titles.len()
+        let run = Span2 { lo: lo, n: if hi >= lo { hi - lo } else { 0 } }
+        let _ = self.h.predicates.push(a, HPredicate { title: run, self_: pr.self_, body: pr.body })
+    }
+
+    fn title(&mut self, a: &mut SysAlloc, w: str) {
+        let b = str.bytes(w)
+        for i in 0..b.len { let _ = self.h.titles.push(a, b[i]) }
+    }
+
+    /// predicate(): an invariant's or `where`'s self and body, in the instance's terms.
+    fn predicate(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize) -> HPredicate {
+        let none = HPredicate { title: no_run(), self_: NONE, body: NONE }
+        let d = self.c.decl_of(id)
+        if !self.c.valid(d) { return none }
+        let sd = getu(&self.c.self_of, d)
+        if !self.c.valid(sd) { return none }
+        let n = at(s, id)
+        let clause = kid_of(s, &n, if n.tag == Tag.Struct { Tag.Invariant } else { Tag.Where })
+        if clause == NONE { return none }
+        let cn = at(s, clause)
+        if cn.kids_n == 0 { return none }
+        let body = kid(s, &cn, 0)
+        let self_ = self.local(a, NONE, self.c.def(sd).name, M_SPEC, false)
+        let rt = self.raw_def_type(a, sd)
+        let st = self.c.t.strip(a, rt)
+        self.h.set_local_type(self_, st)
+        setu(&mut self.locals_, sd, self_)
+        self.predicate_self = self_
+        let b = self.expr(a, p, s, body, DEPTH)
+        self.predicate_self = NONE
+        HPredicate { title: no_run(), self_: self_, body: b }
+    }
+
+    /// instance_invariants(): a generic struct's invariant, once per instance the program has.
+    fn instance_invariants(&mut self, a: &mut SysAlloc, p: &Prog) {
+        for u in 0..p.units.len() {
+            let s = p.units.get(u)
+            let m = getu(&self.c.module_of, u)
+            self.c.cur = m
+            self.c.r.cur = m
+            let root = at(s, s.root)
+            for j in 0..root.kids_n {
+                let k = kid(s, &root, j)
+                let n = at(s, k)
+                if n.tag == Tag.Struct &&
+                    !self.c.r.item_errors(s, k) &&
+                    Checker.has_generics(s, &n) &&
+                    kid_of(s, &n, Tag.Invariant) != NONE {
+                    let d = self.c.decl_of(k)
+                    if self.c.is_adt(d) {
+                        let known = self.c.t.len()
+                        for i in 0..known {
+                            let x = self.c.t.get(i)
+                            if x.kind == T_ADT && x.def == d && !self.has_param(i, FUEL) {
+                                let saved = self.take_subst(a)
+                                self.subst_ = self.c.t.parts_of(a, i)
+                                let _ = self.predicate(a, p, s, k)
+                                self.subst_ = saved
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Items
+
+    fn item(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize) {
+        let n = at(s, id)
+        if n.tag == Tag.Fn { if !self.generic(s, &n) { self.fn_(a, p, s, id, NONE) } } else if n.tag == Tag.Const ||
+            n.tag == Tag.ConstAssert {
+            let d = self.c.decl_of(id)
+            var ty = self.def_type(a, d)
+            var value = NONE
+            if n.kids_n > 0 {
+                let v = kid(s, &n, n.kids_n - 1)
+                if at(s, v).tag != Tag.Type { value = self.expr(a, p, s, v, DEPTH) }
+            }
+            if n.tag == Tag.ConstAssert { ty = self.h.expr(value).ty }
+            let name = if n.tag == Tag.ConstAssert ||
+                n.name == NO_TOKEN { NOSYM } else { self.c.tsym(a, s, n.name) }
+            let _ = self.h.consts.push(
+                a,
+                HConst {
+                    def: d,
+                    name: name,
+                    ty: ty,
+                    value: value,
+                    is_assert: n.tag == Tag.ConstAssert
+                }
+            )
+        } else if n.tag == Tag.Impl && Lowerer.trait_impl(s, &n) {
+            for i in 0..self.c.impls.len() {
+                let ti = self.c.impl_at(i)
+                if ti.item.m == self.c.cur &&
+                    ti.item.node == id &&
+                    !ti.in_std { self.use_impl(a, i) }
+            }
+        } else if n.tag == Tag.Impl {
+            self.generic_impl = Checker.has_generics(s, &n)
+            for i in 0..n.kids_n {
+                let k = kid(s, &n, i)
+                if at(s, k).tag == Tag.Fn { self.member(a, p, s, k) }
+            }
+            self.generic_impl = false
+        } else if n.tag == Tag.Law { self.law_fn(a, p, s, id, NONE) } else if n.tag == Tag.Test { self.test_fn(a, p, s, id) }
+    }
+
+    /// An inherent impl's method: lowered now, or (generic) per instance.
+    fn member(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize) {
+        let n = at(s, id)
+        if !self.generic(s, &n) { self.fn_(a, p, s, id, NONE) }
+    }
+
+    /// Is impl node n `impl Trait for Type` (its trait's path a hidden Type)?
+    fn trait_impl(s: &Syntax, n: &Node) -> bool {
+        for j in 0..n.kids_n {
+            let x = at(s, kid(s, n, j))
+            if (x.tag == Tag.Type || x.tag == Tag.ErrorType) && x.hidden { return true }
+        }
+        false
+    }
+
+    /// fn_(): a function, or an instance of one (as_instance its id).
+    fn fn_(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, as_instance: usize) {
+        let f = at(s, id)
+        let def = if as_instance != NONE { as_instance } else { self.c.decl_of(id) }
+        let mode = if f.is_spec { M_SPEC } else if f.is_lemma { M_GHOST } else { M_EXEC }
+        let sig = self.raw_def_type(a, def)
+        let sx = self.c.t.get(sig)
+        let ret = if sx.kind == T_FN { self.c.t.strip(a, sx.ret) } else { self.c.t.opaque }
+        self.ret = ret
+        var params: Vec<usize> = Vec.new()
+        for i in 0..f.kids_n {
+            let k = kid(s, &f, i)
+            let x = at(s, k)
+            if x.tag == Tag.Param {
+                let pd = self.c.decl_of(k)
+                let pname = if self_kind(s, &x) != SELF_NONE &&
+                    self.c.valid(pd) { self.c.def(pd).name } else { self.c.tsym(a, s, x.name) }
+                let l = self.local(a, k, pname, mode, false)
+                let _ = params.push(a, l)
+            }
+        }
+        var reqs: Vec<usize> = Vec.new()
+        var enss: Vec<usize> = Vec.new()
+        var decs: Vec<usize> = Vec.new()
+        self.contracts(a, p, s, id, &params, &mut reqs, &mut enss, &mut decs)
+        let bw = kid_of(s, &f, Tag.Body)
+        var body = NONE
+        if bw != NONE {
+            let bn = at(s, bw)
+            if bn.kids_n > 0 { body = self.expr(a, p, s, kid(s, &bn, 0), DEPTH) }
+        }
+        let name = self.c.tsym(a, s, f.name)
+        let hf = HFunction {
+            def: def,
+            name: name,
+            test_name: NOSYM,
+            mode: mode,
+            params: self.h.binders_run(a, &params),
+            ret: ret,
+            reqs: self.h.kids_run(a, &reqs),
+            enss: self.h.kids_run(a, &enss),
+            decs: self.h.kids_run(a, &decs),
+            body: body
+        }
+        let _ = self.h.functions.push(a, hf)
+    }
+
+    /// contracts(): an impl's method of a trait has the trait's, its parameters the impl's,
+    /// `Self` the impl's type, and its own `decreases`.
+    fn contracts(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        id: usize,
+        params: &Vec<usize>,
+        reqs: &mut Vec<usize>,
+        enss: &mut Vec<usize>,
+        decs: &mut Vec<usize>
+    ) {
+        let tf = self.trait_fn
+        if tf.m == NONE {
+            self.clauses(a, p, s, id, false, reqs, enss, decs)
+            return
+        }
+        // the trait's, in the trait's module
+        let was = self.c.cur
+        self.c.cur = tf.m
+        self.c.r.cur = tf.m
+        match syntax(p, tf.m) {
+            Some(ts) => {
+                let tn = at(ts, tf.node)
+                var j: usize = 0
+                for i in 0..tn.kids_n {
+                    let k = kid(ts, &tn, i)
+                    if at(ts, k).tag == Tag.Param {
+                        if j < params.len() {
+                            let d = self.c.decl_of(k)
+                            if self.c.valid(d) { setu(&mut self.locals_, d, *params.get(j)) }
+                        }
+                        j = add(j, 1)
+                    }
+                }
+                let saved = self.take_subst(a)
+                var ss: Vec<usize> = Vec.new()
+                let _ = ss.push(a, self.trait_self)
+                self.subst_ = ss
+                self.clauses(a, p, ts, tf.node, false, reqs, enss, decs)
+                self.subst_ = saved
+            }
+            None => {}
+        }
+        self.c.cur = was
+        self.c.r.cur = was
+        self.clauses(a, p, s, id, true, reqs, enss, decs)
+    }
+
+    /// The contracts of fn id: all, or (`own_decreases`) its `decreases` alone.
+    fn clauses(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        id: usize,
+        own_decreases: bool,
+        reqs: &mut Vec<usize>,
+        enss: &mut Vec<usize>,
+        decs: &mut Vec<usize>
+    ) {
+        let f = at(s, id)
+        for i in 0..f.kids_n {
+            let k = kid(s, &f, i)
+            let x = at(s, k)
+            if (x.tag == Tag.Requires || x.tag == Tag.Ensures || x.tag == Tag.Decreases) &&
+                x.kids_n > 0 &&
+                (!own_decreases || x.tag == Tag.Decreases) {
+                let e = self.expr(a, p, s, kid(s, &x, 0), DEPTH)
+                if x.tag == Tag.Requires { let _ = reqs.push(a, e) } else if x.tag == Tag.Ensures { let _ = enss.push(a, e) } else { let _ = decs.push(a, e) }
+            }
+        }
+    }
+
+    /// test(): an exec function with no name or parameters, returning ().
+    fn test_fn(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize) {
+        let n = at(s, id)
+        let b = kid_of(s, &n, Tag.Block)
+        let body = if b != NONE { self.block(a, p, s, b, DEPTH) } else { NONE }
+        let tn = self.c.tsym(a, s, n.name)
+        let hf = HFunction {
+            def: self.c.decl_of(id),
+            name: NOSYM,
+            test_name: tn,
+            mode: M_EXEC,
+            params: no_run(),
+            ret: self.c.t.unit,
+            reqs: no_run(),
+            enss: no_run(),
+            decs: no_run(),
+            body: body
+        }
+        let _ = self.h.functions.push(a, hf)
+    }
+
+    /// law(): a ghost function whose parameters range over their types, its body its `by`
+    /// block, its one ensures its rule. With an impl (ti), a trait's law for that impl.
+    fn law_fn(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, def: usize) {
+        let n = at(s, id)
+        var params: Vec<usize> = Vec.new()
+        var rule = NONE
+        var proof = NONE
+        for i in 0..n.kids_n {
+            let k = kid(s, &n, i)
+            let x = at(s, k)
+            if x.tag == Tag.Param {
+                let nm = self.c.tsym(a, s, x.name)
+                let l = self.local(a, k, nm, M_SPEC, false)
+                let _ = params.push(a, l)
+            } else if x.tag == Tag.By { if x.kids_n > 0 { proof = kid(s, &x, 0) } } else if rule == NONE { rule = k }
+        }
+        var enss: Vec<usize> = Vec.new()
+        if rule != NONE {
+            let e = self.expr(a, p, s, rule, DEPTH)
+            let _ = enss.push(a, e)
+        }
+        let body = if proof != NONE { self.block(a, p, s, proof, DEPTH) } else { NONE }
+        let hf = HFunction {
+            def: if def != NONE { def } else { self.c.decl_of(id) },
+            name: self.c.tsym(a, s, n.name),
+            test_name: NOSYM,
+            mode: M_GHOST,
+            params: self.h.binders_run(a, &params),
+            ret: self.c.t.unit,
+            reqs: no_run(),
+            enss: self.h.kids_run(a, &enss),
+            decs: no_run(),
+            body: body
+        }
+        let _ = self.h.functions.push(a, hf)
+    }
+
+    // ---- Traits
+
+    fn use_impl(&mut self, a: &mut SysAlloc, ti: usize) {
+        if ti < self.impls_done.len() && ! *self.impls_done.get(ti) {
+            self.impls_done.set(ti, true)
+            let _ = self.impl_queue.push(a, ti)
+        }
+    }
+
+    /// impl_body(): an impl's methods, with its trait's contracts, then its trait's laws.
+    fn impl_body(&mut self, a: &mut SysAlloc, p: &Prog, i: usize) {
+        let ti = self.c.impl_at(i)
+        let tnode = getu(&self.c.trait_item, ti.trait_def)
+        if tnode == NONE || ti.item.m >= p.order.len() || !self.c.valid(ti.trait_def) { return }
+        let tm = self.c.def(ti.trait_def).module
+        if tm >= p.order.len() { return }
+        match syntax(p, ti.item.m) {
+            Some(s) => {
+                match syntax(p, tm) {
+                    Some(ts) => { self.impl_in(a, p, s, ts, ti, tnode, tm, i) }
+                    None => {}
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn impl_in(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        ts: &Syntax,
+        ti: TraitImpl,
+        tnode: usize,
+        tm: usize,
+        i: usize
+    ) {
+        let was = self.c.cur
+        self.c.cur = ti.item.m
+        self.c.r.cur = ti.item.m
+        let im = at(s, ti.item.node)
+        let tr = at(ts, tnode)
+        for j in 0..im.kids_n {
+            let k = kid(s, &im, j)
+            let f = at(s, k)
+            if f.tag == Tag.Fn {
+                let fname = self.c.tsym(a, s, f.name)
+                for q in 0..tr.kids_n {
+                    let tk = kid(ts, &tr, q)
+                    let tf = at(ts, tk)
+                    if tf.tag == Tag.Fn &&
+                        self.c.tsym(
+                            a,
+                            ts,
+                            tf.name
+                        ) == fname { self.trait_fn = At { m: tm, node: tk } }
+                }
+                self.trait_self = ti.ty
+                self.fn_(a, p, s, k, NONE)
+                self.trait_fn = no_at()
+            }
+        }
+        self.c.cur = tm
+        self.c.r.cur = tm
+        for q in 0..tr.kids_n {
+            let tk = kid(ts, &tr, q)
+            if at(ts, tk).tag == Tag.Law { self.trait_law(a, p, ts, tk, i) }
+        }
+        self.c.cur = was
+        self.c.r.cur = was
+    }
+
+    /// trait_law(): a trait's law for one impl: `Self` its type.
+    fn trait_law(&mut self, a: &mut SysAlloc, p: &Prog, ts: &Syntax, lw: usize, i: usize) {
+        let ti = self.c.impl_at(i)
+        let d = self.c.decl_of(lw)
+        var args: Vec<usize> = Vec.new()
+        let _ = args.push(a, ti.ty)
+        for q in 0..self.instances.len() {
+            let x = *self.instances.get(q)
+            if x.generic == d &&
+                x.args.n == 1 &&
+                getu(&self.arg_pool, x.args.lo) == ti.ty { return }
+        }
+        let id = add(self.nd(), self.instances.len())
+        let lo = self.arg_pool.len()
+        let _ = self.arg_pool.push(a, ti.ty)
+        let _ = self.instances.push(
+            a,
+            Instance { generic: d, args: Span2 { lo: lo, n: 1 }, id: id }
+        )
+        let _ = self.generic_of.push(a, d)
+        let saved = self.take_subst(a)
+        self.subst_ = args
+        self.law_fn(a, p, ts, lw, id)
+        self.subst_ = saved
+    }
+
+    /// impl_method(): the impl's method for trait's `method` on receiver; NONE.
+    fn impl_method(
+        &mut self,
+        a: &mut SysAlloc,
+        trait_def: usize,
+        method: usize,
+        receiver: usize
+    ) -> usize {
+        let r0 = self.subst(a, receiver)
+        let t = self.deref_all(r0)
+        let ti = self.c.impl_of(trait_def, t)
+        if ti == NONE { return NONE }
+        let x = self.c.impl_at(ti)
+        if x.in_std { self.use_impl(a, ti) }
+        let want = self.c.def(method).name
+        for q in 0..x.methods.n / 2 {
+            let k = add(q, q)
+            if getu(
+                &self.c.impl_methods,
+                add(x.methods.lo, k)
+            ) == want as usize { return getu(&self.c.impl_methods, add(x.methods.lo, add(k, 1))) }
+        }
+        NONE
+    }
+
+    // ---- Expressions
+
+    fn kids_of(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        n: &Node,
+        from: usize,
+        dp: usize
+    ) -> Vec<usize>
+        decreases dp
+    {
+        var v: Vec<usize> = Vec.new()
+        if dp == 0 { return v }
+        for i in from..n.kids_n {
+            let x = self.expr(a, p, s, kid(s, n, i), dp - 1)
+            let _ = v.push(a, x)
+        }
+        v
+    }
+
+    pub fn expr(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return self.node(a, E_OPAQUE, e) }
+        let n = at(s, e)
+        let t = n.tag
+        if t == Tag.Int { return self.int_literal(a, s, e, e, false) }
+        if t == Tag.Bool {
+            let h = self.node(a, E_BOOL, e)
+            var x = self.h.expr(h)
+            x.value = if tok(s, n.tok).kind == Kind.KwTrue { 1 } else { 0 }
+            self.h.set_expr(h, x)
+            return h
+        }
+        if t == Tag.Str {
+            let h = self.node(a, E_STR, e)
+            let sym = self.c.tsym(a, s, n.tok)
+            self.set_text(h, sym)
+            return h
+        }
+        if t == Tag.Byte {
+            let h = self.node(a, E_INT, e)
+            var x = self.h.expr(h)
+            x.value = byte_of(Checker.ttext(s, n.tok))
+            self.h.set_expr(h, x)
+            return h
+        }
+        if t == Tag.Name || t == Tag.SelfValue { return self.name(a, p, s, e, dp - 1) }
+        if t == Tag.ResultExpr { return self.node(a, E_RESULT, e) }
+        if t == Tag.Paren {
+            if n.kids_n == 0 { return self.node(a, E_OPAQUE, e) }
+            return self.expr(a, p, s, kid(s, &n, 0), dp - 1)
+        }
+        if t == Tag.Block { return self.block(a, p, s, e, dp - 1) }
+        if t == Tag.If || t == Tag.Index || t == Tag.Array || t == Tag.Old {
+            let kind = if t == Tag.If { E_IF } else if t == Tag.Index { E_INDEX } else if t == Tag.Array { E_ARRAY } else { E_OLD }
+            let h = self.node(a, kind, e)
+            let v = self.kids_of(a, p, s, &n, 0, dp - 1)
+            self.h.set_kids(a, h, &v)
+            return h
+        }
+        if t == Tag.Unary { return self.unary(a, p, s, e, dp - 1) }
+        if t == Tag.Cast || t == Tag.Repeat {
+            let h = self.node(a, if t == Tag.Cast { E_CAST } else { E_REPEAT }, e)
+            if n.kids_n > 0 {
+                let k = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
+                self.one_kid(a, h, k)
+            }
+            if t == Tag.Repeat {
+                var x = self.h.expr(h)
+                let tx = self.c.t.get(x.ty)
+                x.value = if tx.kind == T_ARRAY { tx.len } else { 0 }
+                self.h.set_expr(h, x)
+            }
+            return h
+        }
+        if t == Tag.Binary { return self.binary(a, p, s, e, dp - 1) }
+        if t == Tag.Chain { return self.chain(a, p, s, e, dp - 1) }
+        if t == Tag.Call { return self.call_expr(a, p, s, e, dp - 1) }
+        if t == Tag.FieldExpr { return self.field(a, p, s, e, dp - 1) }
+        if t == Tag.Asm { return self.asm_expr(a, p, s, e, dp - 1) }
+        if t == Tag.Quant { return self.quantifier(a, p, s, e, dp - 1) }
+        if t == Tag.StructLit { return self.struct_literal(a, p, s, e, dp - 1) }
+        if t == Tag.Match { return self.match_(a, p, s, e, dp - 1) }
+        if t == Tag.Try { return self.try_expr(a, p, s, e, dp - 1) }
+        self.node(a, E_OPAQUE, e)
+    }
+
+    fn int_literal(
+        &mut self,
+        a: &mut SysAlloc,
+        s: &Syntax,
+        e: usize,
+        lit: usize,
+        negative: bool
+    ) -> usize {
+        let h = self.node(a, E_INT, e)
+        let v = parse_int(Checker.ttext(s, at(s, lit).tok))
+        var x = self.h.expr(h)
+        x.value = v.value
+        x.negative = negative && v.value != 0
+        self.h.set_expr(h, x)
+        h
+    }
+
+    fn item_expr(&mut self, a: &mut SysAlloc, e: usize, def: usize) -> usize {
+        let h = self.node(a, E_ITEM, e)
+        var x = self.h.expr(h)
+        x.def = def
+        x.text = self.c.def(def).name
+        self.h.set_expr(h, x)
+        h
+    }
+
+    fn name(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let v = self.variant_of(e)
+        if v != NONE {
+            let none: Vec<usize> = Vec.new()
+            return self.variant(a, p, s, e, v, &none, dp - 1)
+        }
+        let u = self.c.use_of(e)
+        if self.c.valid(u) &&
+            self.predicate_self != NONE &&
+            self.c.kind_of(u) == K_FIELD { return self.bare_field(a, e, u) }
+        if self.c.valid(u) &&
+            self.c.kind_of(u) == K_CONST_PARAM { return self.const_param(a, e, u) }
+        if self.c.valid(u) {
+            let l = getu(&self.locals_, u)
+            if l != NONE {
+                let h = self.node(a, E_LOCAL, e)
+                var x = self.h.expr(h)
+                x.local = l
+                self.h.set_expr(h, x)
+                return h
+            }
+            return self.item_expr(a, e, u)
+        }
+        self.node(a, E_OPAQUE, e)
+    }
+
+    /// `N` of `const N: usize` in an instance: its number.
+    fn const_param(&mut self, a: &mut SysAlloc, e: usize, d: usize) -> usize {
+        let pt = getu(&self.c.type_params, d)
+        let n = if pt == NONE { NONE } else { self.subst(a, pt) }
+        if n == NONE || self.c.t.kind(n) != T_CONST { return self.node(a, E_OPAQUE, e) }
+        let h = self.node(a, E_INT, e)
+        var x = self.h.expr(h)
+        x.value = self.c.t.get(n).len
+        self.h.set_expr(h, x)
+        h
+    }
+
+    fn unary(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        if n.kids_n == 0 { return self.node(a, E_OPAQUE, e) }
+        let k = kid(s, &n, 0)
+        if n.op == UN_NEG && at(s, k).tag == Tag.Int { return self.int_literal(a, s, e, k, true) }
+        let h = self.node(a, E_UNARY, e)
+        var x = self.h.expr(h)
+        x.op = n.op
+        self.h.set_expr(h, x)
+        let kx = self.expr(a, p, s, k, dp - 1)
+        self.one_kid(a, h, kx)
+        h
+    }
+
+    /// `forall i in lo..hi: P`, `exists (x: T): P`: the binders are spec locals.
+    fn quantifier(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let h = self.node(a, E_QUANT, e)
+        var range = NONE
+        var trigger = NONE
+        var binders: Vec<usize> = Vec.new()
+        var body = NONE
+        for j in 0..n.kids_n {
+            let k = kid(s, &n, j)
+            let x = at(s, k)
+            if j == 0 && n.name != NO_TOKEN {
+                range = self.expr(a, p, s, k, dp - 1)
+                let nm = self.c.tsym(a, s, n.name)
+                let l = self.local(a, e, nm, M_SPEC, false)
+                let _ = binders.push(a, l)
+            } else if x.tag == Tag.Param {
+                let nm = self.c.tsym(a, s, x.name)
+                let l = self.local(a, k, nm, M_SPEC, false)
+                let _ = binders.push(a, l)
+            } else if x.tag == Tag.Trigger { if x.kids_n > 0 { trigger = self.expr(a, p, s, kid(s, &x, 0), dp - 1) } } else { body = self.expr(a, p, s, k, dp - 1) }
+        }
+        var hx = self.h.expr(h)
+        hx.is_forall = n.is_forall
+        hx.range = range
+        hx.trigger = trigger
+        hx.binders = self.h.binders_run(a, &binders)
+        self.h.set_expr(h, hx)
+        if body != NONE { self.one_kid(a, h, body) }
+        h
+    }
+
+    /// field(): `u32.MAX` its value, `a.len` a Len, std.io's functions, items of modules,
+    /// variants, `Ring.new`, and fields.
+    fn field(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let base = kid(s, &n, 0)
+        let member = Checker.ttext(s, n.name)
+        if self.c.is_std_io(p, s, base) {
+            for i in 0..7usize {
+                if same(member, io_fn(i)) {
+                    let h = self.node(a, E_BUILTIN, e)
+                    let sym = self.c.tsym(a, s, n.name)
+                    self.set_text(h, sym)
+                    return h
+                }
+            }
+        }
+        let u = self.c.use_of(e)
+        if self.c.valid(u) &&
+            self.c.kind_of(u) != K_VARIANT { return self.name(a, p, s, e, dp - 1) }
+        let v = self.variant_of(e)
+        if v != NONE {
+            let none: Vec<usize> = Vec.new()
+            return self.variant(a, p, s, e, v, &none, dp - 1)
+        }
+        let tg = getu(&self.c.target, self.c.slot(e))
+        if self.c.valid(tg) { return self.item_expr(a, e, tg) }
+        let bt = self.type_of(a, base)
+        let sd = self.struct_of(bt)
+        if sd != NONE {
+            let info = self.c.adt(sd)
+            let fname = self.c.tsym(a, s, n.name)
+            for i in 0..info.fields.n {
+                let f = self.c.field_at(add(info.fields.lo, i))
+                if f.name == fname {
+                    let h = self.node(a, E_FIELD, e)
+                    let bx = self.expr(a, p, s, base, dp - 1)
+                    self.one_kid(a, h, bx)
+                    var x = self.h.expr(h)
+                    x.value = i as u64
+                    x.def = f.def
+                    x.text = fname
+                    self.h.set_expr(h, x)
+                    return h
+                }
+            }
+        }
+        if same(member, "len") && self.is_sequence(bt) {
+            let h = self.node(a, E_LEN, e)
+            let bx = self.expr(a, p, s, base, dp - 1)
+            self.one_kid(a, h, bx)
+            return h
+        }
+        let t = self.type_of(a, e)
+        let tx = self.c.t.get(t)
+        if tx.kind != T_INT ||
+            !(same(member, "MIN") || same(member, "MAX")) ||
+            at(s, base).tag != Tag.Name { return self.node(a, E_OPAQUE, e) }
+        let bits = int_bits(tx.int_kind)
+        let signed = int_signed(tx.int_kind)
+        let value_bits: u32 = if signed && bits > 0 { bits - 1 } else { bits }
+        let h = self.node(a, E_INT, e)
+        var x = self.h.expr(h)
+        if same(
+            member,
+            "MAX"
+        ) { x.value = if value_bits >= 64 { u64.MAX } else { (1u64 << (value_bits as u64)) -% 1 } } else if signed {
+            x.value = if value_bits < 64 { 1u64 << (value_bits as u64) } else { 0 }
+            x.negative = true
+        }
+        self.h.set_expr(h, x)
+        h
+    }
+
+    fn is_sequence(&self, t0: usize) -> bool {
+        let k = self.c.t.kind(self.deref_all(t0))
+        k == T_ARRAY || k == T_SLICE || k == T_STR || k == T_SEQ || k == T_SET || k == T_MAP
+    }
+
+    /// The struct t is (through references): its definition, or NONE.
+    fn struct_of(&self, t0: usize) -> usize {
+        let x = self.c.t.get(self.deref_all(t0))
+        if x.kind != T_ADT || !self.c.is_adt(x.def) || self.c.adt(x.def).is_enum { return NONE }
+        x.def
+    }
+
+    /// A field named bare in its struct's invariant: a Field of the predicate's self.
+    fn bare_field(&mut self, a: &mut SysAlloc, e: usize, f: usize) -> usize {
+        let self_ = self.predicate_self
+        let st = self.h.local(self_).ty
+        let r = self.read(a, self_, st, M_SPEC)
+        let h = self.node(a, E_FIELD, e)
+        self.one_kid(a, h, r)
+        var x = self.h.expr(h)
+        x.def = f
+        x.text = self.c.def(f).name
+        let sd = self.struct_of(st)
+        if sd != NONE {
+            let info = self.c.adt(sd)
+            for i in 0..info.fields.n { if self.c.field_at(add(info.fields.lo, i)).def == f { x.value = i as u64 } }
+        }
+        self.h.set_expr(h, x)
+        h
+    }
+
+    /// The variant a name, field or callee names, as the checker decided; NONE.
+    fn variant_of(&self, e: usize) -> usize {
+        let d = getu(&self.c.target, self.c.slot(e))
+        if self.c.valid(d) && self.c.kind_of(d) == K_VARIANT { d } else { NONE }
+    }
+
+    fn variant_index(&self, v: usize) -> usize {
+        let parent = self.c.def(v).parent
+        if !self.c.is_adt(parent) { return 0 }
+        let info = self.c.adt(parent)
+        for i in 0..info.variants.n { if self.c.variant_at(add(info.variants.lo, i)).def == v { return i } }
+        0
+    }
+
+    fn variant(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        e: usize,
+        v: usize,
+        args: &Vec<usize>,
+        dp: usize
+    ) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let h = self.node(a, E_VARIANT, e)
+        var x = self.h.expr(h)
+        x.def = v
+        x.value = self.variant_index(v) as u64
+        x.text = self.c.def(v).name
+        self.h.set_expr(h, x)
+        var ks: Vec<usize> = Vec.new()
+        if dp > 0 {
+            for i in 0..args.len() {
+                let k = self.expr(a, p, s, *args.get(i), dp - 1)
+                let _ = ks.push(a, k)
+            }
+        }
+        self.h.set_kids(a, h, &ks)
+        h
+    }
+
+    fn spec_op(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        e: usize,
+        op: usize,
+        dp: usize
+    ) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let h = self.node(a, E_SPEC, e)
+        var x = self.h.expr(h)
+        x.value = op as u64
+        self.h.set_expr(h, x)
+        var ks: Vec<usize> = Vec.new()
+        let constructor = op == 3 || op == 4 || op == 9 || op == 14
+        if n.tag == Tag.Binary {
+            for i in 0..n.kids_n {
+                let k = self.expr(a, p, s, kid(s, &n, i), dp - 1)
+                let _ = ks.push(a, k)
+            }
+        } else {
+            if !constructor {
+                let callee = at(s, kid(s, &n, 0))
+                let k = self.expr(a, p, s, kid(s, &callee, 0), dp - 1)
+                let _ = ks.push(a, k)
+            }
+            let args = call_args(a, s, &n)
+            for i in 0..args.len() {
+                let k = self.expr(a, p, s, *args.get(i), dp - 1)
+                let _ = ks.push(a, k)
+            }
+        }
+        self.h.set_kids(a, h, &ks)
+        h
+    }
+
+    /// call_expr(): a layout query, a spec operation, a method, a pointer's `add`, a variant, or
+    /// a call of a function.
+    fn call_expr(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let sl = self.c.slot(e)
+        let lt = getu(&self.c.layout_type, sl)
+        if lt != NONE {
+            let h = self.node(a, E_INT, e)
+            let ty = self.subst(a, lt)
+            let al = sl < self.c.layout_align.len() && *self.c.layout_align.get(sl)
+            let _ = self.layout_lits.push(
+                a,
+                LayoutLit { e: h, ty: ty, align: al, in_instance: self.depth > 0 }
+            )
+            return h
+        }
+        let op = getu(&self.c.spec_op_of, sl)
+        if op != NONE { return self.spec_op(a, p, s, e, op, dp - 1) }
+        if getu(&self.c.method_def, sl) != NONE { return self.method_call(a, p, s, e, dp - 1) }
+        let callee = kid(s, &n, 0)
+        let args = call_args(a, s, &n)
+        if sl < self.c.ptr_add_of.len() && *self.c.ptr_add_of.get(sl) {
+            let h = self.node(a, E_BINARY, e)
+            var x = self.h.expr(h)
+            x.op = OP_ADD
+            self.h.set_expr(h, x)
+            let base = self.expr(a, p, s, kid(s, &at(s, callee), 0), dp - 1)
+            let arg = if args.len() > 0 { self.expr(a, p, s, *args.get(0), dp - 1) } else { self.node(a, E_OPAQUE, e) }
+            var ks: Vec<usize> = Vec.new()
+            let _ = ks.push(a, base)
+            let _ = ks.push(a, arg)
+            self.h.set_kids(a, h, &ks)
+            return h
+        }
+        let v = self.variant_of(callee)
+        if v != NONE { return self.variant(a, p, s, e, v, &args, dp - 1) }
+        let h = self.node(a, E_CALL, e)
+        let c0 = self.expr(a, p, s, callee, dp - 1)
+        let ce = self.callee_instance(a, e, callee, c0)
+        let ft = self.h.expr(ce).ty
+        let fx = self.c.t.get(ft)
+        let mode = self.h.expr(h).mode
+        var ks: Vec<usize> = Vec.new()
+        let _ = ks.push(a, ce)
+        for i in 0..args.len() {
+            var x = self.expr(a, p, s, *args.get(i), dp - 1)
+            let by_ref = fx.kind == T_FN && i < fx.n && self.c.t.kind(self.c.t.part(ft, i)) == T_REF
+            let xe = self.h.expr(x)
+            if by_ref && mode != M_EXEC && self.c.t.kind(xe.ty) != T_REF {
+                let rt = self.c.t.ref_(a, xe.ty, false)
+                x = self.unary_of(a, UN_REF, rt, xe.mode, x)
+            }
+            let _ = ks.push(a, x)
+        }
+        self.h.set_kids(a, h, &ks)
+        h
+    }
+
+    /// The type arguments a call recorded, as a vector.
+    fn call_instance(&self, a: &mut SysAlloc, e: usize) -> Vec<usize> {
+        let sl = self.c.slot(e)
+        let lo = getu(&self.c.instance_lo, sl)
+        let n = getu(&self.c.instance_n, sl)
+        var v: Vec<usize> = Vec.new()
+        if lo == NONE || n == NONE { return v }
+        for i in 0..n { let _ = v.push(a, getu(&self.c.instances, add(lo, i))) }
+        v
+    }
+
+    fn has_instance(&self, e: usize) -> bool {
+        let sl = self.c.slot(e)
+        getu(&self.c.instance_lo, sl) != NONE && getu(&self.c.instance_n, sl) != NONE
+    }
+
+    /// callee_instance(): a generic function's callee is its instance for the call's arguments.
+    fn callee_instance(
+        &mut self,
+        a: &mut SysAlloc,
+        call: usize,
+        callee_node: usize,
+        callee: usize
+    ) -> usize {
+        let ce = self.h.expr(callee)
+        if !self.has_instance(call) || ce.kind != E_ITEM { return callee }
+        let args = self.call_instance(a, call)
+        let h = self.node(a, E_ITEM, callee_node)
+        let id = self.instance(a, ce.def, &args)
+        let t = self.type_of(a, callee_node)
+        var x = self.h.expr(h)
+        x.def = id
+        x.text = ce.text
+        x.ty = t
+        self.h.set_expr(h, x)
+        h
+    }
+
+    /// method_call(): `r.m(a)` is `T.m(self, a)`, `self` borrowed as the method takes it.
+    fn method_call(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let sl = self.c.slot(e)
+        let method = getu(&self.c.method_def, sl)
+        let self_k = if sl < self.c.method_self.len() { *self.c.method_self.get(sl) } else { SELF_NONE }
+        let h = self.node(a, E_CALL, e)
+        let fnode = kid(s, &n, 0)
+        let fx = at(s, fnode)
+        let base = kid(s, &fx, 0)
+        let callee = self.node(a, E_ITEM, fnode)
+        var cx = self.h.expr(callee)
+        cx.def = method
+        cx.text = self.c.def(method).name
+        let rt = self.raw_def_type(a, method)
+        cx.ty = self.c.t.strip(a, rt)
+        for i in 0..self.c.impls.len() {
+            let ti = self.c.impl_at(i)
+            for q in 0..ti.methods.n / 2 { if ti.in_std && getu(&self.c.impl_methods, add(ti.methods.lo, add(add(q, q), 1))) == method { self.use_impl(a, i) } }
+        }
+        if self.has_instance(e) {
+            let args = self.call_instance(a, e)
+            cx.def = self.instance(a, method, &args)
+            cx.ty = self.type_of(a, fnode)
+        }
+        let tr = getu(&self.c.trait_of, method)
+        if tr != NONE {
+            let bt = self.type_of(a, base)
+            let d = self.impl_method(a, tr, method, bt)
+            if d != NONE {
+                cx.def = d
+                cx.text = self.c.def(d).name
+                let dt = self.raw_def_type(a, d)
+                cx.ty = self.c.t.strip(a, dt)
+            } else { cx.ty = self.for_receiver(a, cx.ty, bt) }
+        }
+        self.h.set_expr(callee, cx)
+        var receiver = self.expr(a, p, s, base, dp - 1)
+        var budget = self.c.t.len()
+        if self_k == SELF_VALUE {
+            while self.c.t.kind(self.h.expr(receiver).ty) == T_REF && budget > 0
+                decreases budget
+            {
+                budget = budget - 1
+                receiver = self.deref_once(a, receiver)
+            }
+        } else {
+            let is_mut = self_k == SELF_REFMUT
+            while budget > 0 &&
+                self.c.t.kind(self.h.expr(receiver).ty) == T_REF &&
+                self.c.t.kind(self.c.t.part(self.h.expr(receiver).ty, 0)) == T_REF
+                decreases budget
+            {
+                budget = budget - 1
+                receiver = self.deref_once(a, receiver)
+            }
+            let rx = self.h.expr(receiver)
+            if self.c.t.kind(rx.ty) != T_REF {
+                let t = self.c.t.ref_(a, rx.ty, is_mut)
+                receiver = self.unary_of(
+                    a,
+                    if is_mut { UN_REFMUT } else { UN_REF },
+                    t,
+                    rx.mode,
+                    receiver
+                )
+            }
+        }
+        var ks: Vec<usize> = Vec.new()
+        let _ = ks.push(a, callee)
+        let _ = ks.push(a, receiver)
+        let args = call_args(a, s, &n)
+        for i in 0..args.len() {
+            let k = self.expr(a, p, s, *args.get(i), dp - 1)
+            let _ = ks.push(a, k)
+        }
+        self.h.set_kids(a, h, &ks)
+        h
+    }
+
+    fn deref_once(&mut self, a: &mut SysAlloc, r: usize) -> usize {
+        let x = self.h.expr(r)
+        let t = self.c.t.part(x.ty, 0)
+        self.unary_of(a, UN_DEREF, t, x.mode, r)
+    }
+
+    /// A trait method's signature with `Self` the receiver's type, references taken off.
+    fn for_receiver(&mut self, a: &mut SysAlloc, sig: usize, receiver: usize) -> usize {
+        let r = self.deref_all(receiver)
+        var args: Vec<usize> = Vec.new()
+        let _ = args.push(a, r)
+        self.c.t.substitute(a, sig, &args)
+    }
+
+    fn struct_literal(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        e: usize,
+        dp: usize
+    ) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let t = self.type_of(a, e)
+        let sd = self.struct_of(t)
+        if sd == NONE { return self.node(a, E_OPAQUE, e) }
+        let info = self.c.adt(sd)
+        let h = self.node(a, E_STRUCT, e)
+        var x = self.h.expr(h)
+        x.def = info.def
+        x.text = info.name
+        self.h.set_expr(h, x)
+        var ks: Vec<usize> = Vec.new()
+        for i in 0..info.fields.n {
+            let f = self.c.field_at(add(info.fields.lo, i))
+            for j in 0..n.kids_n {
+                let k = kid(s, &n, j)
+                let fi = at(s, k)
+                if fi.tag == Tag.FieldInit &&
+                    fi.kids_n > 0 &&
+                    self.c.tsym(a, s, fi.name) == f.name {
+                    let v = self.expr(a, p, s, kid(s, &fi, 0), dp - 1)
+                    let _ = ks.push(a, v)
+                }
+            }
+        }
+        self.h.set_kids(a, h, &ks)
+        h
+    }
+
+    /// binary(): a spec operator on seq, set or map, a trait's, or the machine's.
+    fn binary(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let sl = self.c.slot(e)
+        let op = getu(&self.c.spec_op_of, sl)
+        if op != NONE { return self.spec_op(a, p, s, e, op, dp - 1) }
+        let tr = getu(&self.c.trait_op_of, sl)
+        if tr != NONE {
+            let c = self.trait_op(a, p, s, e, tr, dp - 1)
+            if c != NONE { return c }
+        }
+        let h = self.node(a, E_BINARY, e)
+        var x = self.h.expr(h)
+        x.op = n.op
+        self.h.set_expr(h, x)
+        let v = self.kids_of(a, p, s, &n, 0, dp - 1)
+        self.h.set_kids(a, h, &v)
+        h
+    }
+
+    /// trait_op(): `a == b` and `a < b` through Eq and Ord: a call of the instance's `eq` or
+    /// `cmp` when its type has an impl of its own; NONE (the machine's) for the integers, bool
+    /// and str.
+    fn trait_op(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        e: usize,
+        tr: usize,
+        dp: usize
+    ) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let lhs = kid(s, &n, 0)
+        let rhs = kid(s, &n, 1)
+        let lt0 = self.type_of(a, lhs)
+        let t = self.deref_all(lt0)
+        let k = self.c.t.kind(t)
+        let ti = self.c.impl_of(tr, t)
+        if k == T_INT || k == T_BOOL || k == T_STR || ti == NONE { return NONE }
+        let x = self.c.impl_at(ti)
+        if x.methods.n < 2 { return NONE }
+        let method = getu(&self.c.impl_methods, add(x.methods.lo, 1))
+        if x.in_std { self.use_impl(a, ti) }
+        let mode = self.mode_of(e)
+        let rt = self.raw_def_type(a, method)
+        let ct = self.c.t.strip(a, rt)
+        var callee = blank_expr(E_ITEM, ct, mode)
+        callee.def = method
+        callee.text = self.c.def(method).name
+        let ce = self.h.add_expr(a, callee)
+        let cx = self.c.t.get(ct)
+        let ret = if cx.kind == T_FN { cx.ret } else { self.c.t.opaque }
+        let call = self.h.add_expr(a, blank_expr(E_CALL, ret, mode))
+        let l = self.expr(a, p, s, lhs, dp - 1)
+        let lb = self.borrow(a, l, mode)
+        let r = self.expr(a, p, s, rhs, dp - 1)
+        let rb = self.borrow(a, r, mode)
+        var ks: Vec<usize> = Vec.new()
+        let _ = ks.push(a, ce)
+        let _ = ks.push(a, lb)
+        let _ = ks.push(a, rb)
+        self.h.set_kids(a, call, &ks)
+        let boolean = self.c.t.boolean
+        if tr == self.c.eq_trait {
+            if n.op == OP_EQ { return call }
+            return self.unary_of(a, UN_NOT, boolean, mode, call)
+        }
+        let rx = self.c.t.get(ret)
+        if rx.kind != T_ADT || !self.c.is_adt(rx.def) { return NONE }
+        let ord = self.c.adt(rx.def)
+        var want = "Less"
+        var equal = true
+        if n.op == OP_LE {
+            want = "Greater"
+            equal = false
+        } else if n.op == OP_GT { want = "Greater" } else if n.op == OP_GE { equal = false }
+        var v = blank_expr(E_VARIANT, ret, mode)
+        for i in 0..ord.variants.n {
+            let vv = self.c.variant_at(add(ord.variants.lo, i))
+            if self.c.sym_is(vv.name, want) {
+                v.def = vv.def
+                v.value = i as u64
+                v.text = vv.name
+            }
+        }
+        let ve = self.h.add_expr(a, v)
+        self.binary_of(a, if equal { OP_EQ } else { OP_NE }, boolean, mode, call, ve)
+    }
+
+    fn borrow(&mut self, a: &mut SysAlloc, x: usize, mode: u8) -> usize {
+        let t = self.h.expr(x).ty
+        let rt = self.c.t.ref_(a, t, false)
+        self.unary_of(a, UN_REF, rt, mode, x)
+    }
+
+    fn asm_expr(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let h = self.node(a, E_ASM, e)
+        var ks: Vec<usize> = Vec.new()
+        for i in 0..n.kids_n {
+            let op = at(s, kid(s, &n, i))
+            if op.tag != Tag.AsmClobber && op.kids_n > 0 {
+                let k = self.expr(a, p, s, kid(s, &op, 0), dp - 1)
+                let _ = ks.push(a, k)
+            }
+        }
+        self.h.set_kids(a, h, &ks)
+        h
+    }
+
+    /// `e?` is `match e { Ok(v) => v, Err(x) => { return Err(x) } }`, and the same for Some and
+    /// None.
+    fn try_expr(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        if n.kids_n == 0 { return self.node(a, E_OPAQUE, e) }
+        let subject = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
+        let st = self.h.expr(subject).ty
+        let sx = self.c.t.get(st)
+        if sx.kind != T_ADT || !self.c.is_adt(sx.def) { return self.node(a, E_OPAQUE, e) }
+        let info = self.c.adt(sx.def)
+        if info.variants.n != 2 { return self.node(a, E_OPAQUE, e) }
+        let args = self.c.t.parts_of(a, st)
+        let v0 = self.c.variant_at(info.variants.lo)
+        let ok: usize = if self.c.sym_is(v0.name, "Some") ||
+            self.c.sym_is(v0.name, "Ok") { 0 } else { 1 }
+        let fail: usize = 1 - ok
+        let h = self.node(a, E_MATCH, e)
+        let hm = self.h.expr(h).mode
+        let ht = self.h.expr(h).ty
+        // the Ok arm: a binding of the value, which the arm returns
+        let okv = self.c.variant_at(add(info.variants.lo, ok))
+        let vt = if args.len() == 0 { ht } else { *args.get(0) }
+        let okl = self.temp(a, vt, hm)
+        var okb = blank_pattern(P_BINDING, vt)
+        okb.local = okl
+        let okb_id = self.h.add_pattern(a, okb)
+        var okkids: Vec<usize> = Vec.new()
+        let _ = okkids.push(a, okb_id)
+        var okp = blank_pattern(P_VARIANT, st)
+        okp.def = okv.def
+        okp.index = ok
+        okp.kids = self.h.patterns_run(a, &okkids)
+        let okp_id = self.h.add_pattern(a, okp)
+        let value = self.read(a, okl, vt, hm)
+        // the failing arm: returns it
+        let fv = self.c.variant_at(add(info.variants.lo, fail))
+        var back = blank_expr(E_VARIANT, self.ret, hm)
+        back.def = fv.def
+        back.value = fail as u64
+        back.text = fv.name
+        let back_id = self.h.add_expr(a, back)
+        var failkids: Vec<usize> = Vec.new()
+        if fv.payload.n > 0 && args.len() == 2 {
+            let et = *args.get(1)
+            let fl = self.temp(a, et, hm)
+            var fb = blank_pattern(P_BINDING, et)
+            fb.local = fl
+            let fb_id = self.h.add_pattern(a, fb)
+            let _ = failkids.push(a, fb_id)
+            let rd = self.read(a, fl, et, hm)
+            self.one_kid(a, back_id, rd)
+        }
+        var failp = blank_pattern(P_VARIANT, st)
+        failp.def = fv.def
+        failp.index = fail
+        failp.kids = self.h.patterns_run(a, &failkids)
+        let failp_id = self.h.add_pattern(a, failp)
+        var ret_s = blank_stmt(S_RETURN)
+        ret_s.value = back_id
+        let rs = self.h.add_stmt(a, ret_s)
+        var leave = blank_expr(E_BLOCK, self.c.t.never_, hm)
+        var sts: Vec<usize> = Vec.new()
+        let _ = sts.push(a, rs)
+        leave.stmts = self.h.stmts_run(a, &sts)
+        let leave_id = self.h.add_expr(a, leave)
+        var arms: Vec<HArm> = Vec.new()
+        let _ = arms.push(a, HArm { pattern: okp_id, guard: NONE, body: value })
+        let _ = arms.push(a, HArm { pattern: failp_id, guard: NONE, body: leave_id })
+        var hx = self.h.expr(h)
+        hx.arms = self.h.arms_run(a, &arms)
+        self.h.set_expr(h, hx)
+        self.one_kid(a, h, subject)
+        h
+    }
+
+    fn match_(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let h = self.node(a, E_MATCH, e)
+        if n.kids_n == 0 { return h }
+        let subject = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
+        let t = self.deref_all(self.h.expr(subject).ty)
+        let mode = self.h.expr(h).mode
+        var arms: Vec<HArm> = Vec.new()
+        for i in 1..n.kids_n {
+            let arm = kid(s, &n, i)
+            let an = at(s, arm)
+            if an.tag == Tag.Arm && an.kids_n > 0 {
+                let pat = self.pattern(a, p, s, kid(s, &an, 0), t, mode, dp - 1)
+                let g = kid_of(s, &an, Tag.Guard)
+                var guard = NONE
+                if g != NONE {
+                    let gn = at(s, g)
+                    if gn.kids_n > 0 { guard = self.expr(a, p, s, kid(s, &gn, 0), dp - 1) }
+                }
+                let body = if an.kids_n > 1 { self.expr(a, p, s, kid(s, &an, an.kids_n - 1), dp - 1) } else { self.node(a, E_OPAQUE, arm) }
+                let _ = arms.push(a, HArm { pattern: pat, guard: guard, body: body })
+            }
+        }
+        var hx = self.h.expr(h)
+        hx.arms = self.h.arms_run(a, &arms)
+        self.h.set_expr(h, hx)
+        self.one_kid(a, h, subject)
+        h
+    }
+
+    /// An integer literal pattern's value, negated or not: (value, negative) as a pattern.
+    fn literal(&self, s: &Syntax, e: usize, into: HPattern, hi: bool) -> HPattern {
+        var p = into
+        let n = at(s, e)
+        var v: u64 = 0
+        var neg = false
+        if n.tag == Tag.Unary && n.op == UN_NEG && n.kids_n > 0 {
+            v = parse_int(Checker.ttext(s, at(s, kid(s, &n, 0)).tok)).value
+            neg = v != 0
+        } else if n.tag == Tag.Byte { v = byte_of(Checker.ttext(s, n.tok)) } else if n.tag == Tag.Bool { v = if tok(s, n.tok).kind == Kind.KwTrue { 1 } else { 0 } } else if n.tag == Tag.Int { v = parse_int(Checker.ttext(s, n.tok)).value }
+        if hi {
+            p.hi = v
+            p.hi_negative = neg
+        } else {
+            p.value = v
+            p.negative = neg
+        }
+        p
+    }
+
+    /// pattern(): t is what it matches: the subject's type, references stripped, or a payload's
+    /// or field's type as it is.
+    fn pattern(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        pat: usize,
+        t: usize,
+        mode: u8,
+        dp: usize
+    ) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, pat)
+        if dp == 0 ||
+            n.tag != Tag.Pattern { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t)) }
+        let label = label_of(s, &n)
+        if n.op == 1 || n.op == 2 { return self.named_pattern(a, p, s, pat, t, mode, dp - 1) }
+        if n.op == 3 { return self.struct_pattern(a, p, s, pat, t, mode, dp - 1) }
+        if same(label, "literal") && n.kids_n > 0 {
+            let lit = self.literal(s, kid(s, &n, 0), blank_pattern(P_LITERAL, t), false)
+            return self.h.add_pattern(a, lit)
+        }
+        if (same(label, "..") || same(label, "..=")) && n.kids_n > 1 {
+            var rg = self.literal(s, kid(s, &n, 0), blank_pattern(P_RANGE, t), false)
+            rg = self.literal(s, kid(s, &n, 1), rg, true)
+            rg.inclusive = same(label, "..=")
+            return self.h.add_pattern(a, rg)
+        }
+        self.h.add_pattern(a, blank_pattern(P_WILDCARD, t))
+    }
+
+    /// A pattern naming a variant or a const, or a binding.
+    fn named_pattern(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        pat: usize,
+        t: usize,
+        mode: u8,
+        dp: usize
+    ) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, pat)
+        let tg = getu(&self.c.target, self.c.slot(pat))
+        if self.c.valid(tg) { return self.variant_pattern(a, p, s, pat, tg, t, mode, dp - 1) }
+        let binding = n.op == 1 && n.segs <= 1
+        if !binding { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t)) }
+        let u = self.c.use_of(pat)
+        if self.c.valid(u) && self.c.kind_of(u) == K_CONST {
+            let d = self.c.def(u)
+            if d.decl == NONE ||
+                d.module >= p.order.len() { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t)) }
+            var lit = blank_pattern(P_LITERAL, t)
+            match syntax(p, d.module) {
+                Some(cs) => {
+                    let cn = at(cs, d.decl)
+                    if cn.kids_n > 0 { lit = self.literal(cs, kid(cs, &cn, cn.kids_n - 1), lit, false) }
+                }
+                None => {}
+            }
+            return self.h.add_pattern(a, lit)
+        }
+        let nm = self.c.tsym(a, s, n.name)
+        var b = blank_pattern(P_BINDING, t)
+        b.local = self.local(a, pat, nm, mode, false)
+        self.h.add_pattern(a, b)
+    }
+
+    /// `Point { x, y: 0 }`: one sub-pattern per field, in declaration order.
+    fn struct_pattern(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        pat: usize,
+        t: usize,
+        mode: u8,
+        dp: usize
+    ) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, pat)
+        let sd = self.struct_of(t)
+        if sd == NONE { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t)) }
+        let info = self.c.adt(sd)
+        var ks: Vec<usize> = Vec.new()
+        for i in 0..info.fields.n {
+            let f = self.c.field_at(add(info.fields.lo, i))
+            var k = NONE
+            for j in 0..n.kids_n {
+                let fp = kid(s, &n, j)
+                let fx = at(s, fp)
+                if fx.tag == Tag.PatternField && self.c.tsym(a, s, fx.name) == f.name {
+                    if fx.kids_n > 0 { k = self.pattern(a, p, s, kid(s, &fx, 0), f.ty, mode, dp - 1) } else {
+                        var b = blank_pattern(P_BINDING, f.ty)
+                        let nm = self.c.tsym(a, s, fx.name)
+                        b.local = self.local(a, fp, nm, mode, false)
+                        k = self.h.add_pattern(a, b)
+                    }
+                }
+            }
+            if k == NONE { k = self.h.add_pattern(a, blank_pattern(P_WILDCARD, f.ty)) }
+            let _ = ks.push(a, k)
+        }
+        var st = blank_pattern(P_STRUCT, t)
+        st.def = info.def
+        st.kids = self.h.patterns_run(a, &ks)
+        self.h.add_pattern(a, st)
+    }
+
+    fn variant_pattern(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        pat: usize,
+        v: usize,
+        t: usize,
+        mode: u8,
+        dp: usize
+    ) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, pat)
+        var hp = blank_pattern(P_VARIANT, t)
+        hp.def = v
+        hp.index = self.variant_index(v)
+        var ks: Vec<usize> = Vec.new()
+        let parent = self.c.def(v).parent
+        if n.op == 2 && self.c.is_adt(parent) {
+            let info = self.c.adt(parent)
+            if hp.index < info.variants.n {
+                let vr = self.c.variant_at(add(info.variants.lo, hp.index))
+                let args = self.c.t.parts_of(a, t)
+                for i in 0..n.kids_n {
+                    if i < vr.payload.n {
+                        let pl = self.c.payload_at(vr, i)
+                        let pt = self.c.t.substitute(a, pl, &args)
+                        let k = self.pattern(a, p, s, kid(s, &n, i), pt, mode, dp - 1)
+                        let _ = ks.push(a, k)
+                    }
+                }
+            }
+        }
+        hp.kids = self.h.patterns_run(a, &ks)
+        self.h.add_pattern(a, hp)
+    }
+
+    /// `a < b <= c` is `{ let t = b; a < t && t <= c }`: each shared operand evaluated once.
+    fn chain(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, e)
+        let block = self.node(a, E_BLOCK, e)
+        let mode = self.h.expr(block).mode
+        var operands: Vec<usize> = Vec.new()
+        var sts: Vec<usize> = Vec.new()
+        for i in 0..n.kids_n {
+            let x = self.expr(a, p, s, kid(s, &n, i), dp - 1)
+            if i == 0 || i + 1 == n.kids_n { let _ = operands.push(a, x) } else {
+                let xt = self.h.expr(x).ty
+                let l = self.temp(a, xt, mode)
+                var let_ = blank_stmt(S_LET)
+                let_.local = l
+                let_.value = x
+                let st = self.h.add_stmt(a, let_)
+                let _ = sts.push(a, st)
+                let rd = self.read(a, l, xt, mode)
+                let _ = operands.push(a, rd)
+            }
+        }
+        let boolean = self.c.t.boolean
+        var acc = NONE
+        for i in 1..n.kids_n {
+            let k = kid(s, &n, i)
+            let ktok = at(s, k).tok
+            let op = if ktok > 0 { bin_op_of(tok(s, ktok - 1).kind) } else { OP_LT }
+            let cmp = self.binary_of(
+                a,
+                op,
+                boolean,
+                mode,
+                getu(&operands, i - 1),
+                getu(&operands, i)
+            )
+            acc = if acc == NONE { cmp } else { self.binary_of(a, OP_AND, boolean, mode, acc, cmp) }
+        }
+        var bx = self.h.expr(block)
+        bx.stmts = self.h.stmts_run(a, &sts)
+        self.h.set_expr(block, bx)
+        if acc != NONE { self.one_kid(a, block, acc) }
+        block
+    }
+
+    pub fn block(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, b: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, b)
+        let h = self.node(a, E_BLOCK, b)
+        var sts: Vec<usize> = Vec.new()
+        var value = NONE
+        if dp == 0 { return h }
+        for i in 0..n.kids_n {
+            let k = kid(s, &n, i)
+            let x = at(s, k)
+            if x.tag == Tag.Tail {
+                if x.kids_n > 0 {
+                    let te = kid(s, &x, 0)
+                    let v = self.expr(a, p, s, te, dp - 1)
+                    let vx = self.h.expr(v)
+                    if vx.kind == E_CALL && vx.mode != M_EXEC && vx.ty == self.c.t.unit {
+                        var call = blank_stmt(S_EXPR)
+                        call.value = v
+                        call.mode = M_GHOST
+                        let cs = self.h.add_stmt(a, call)
+                        let _ = sts.push(a, cs)
+                    } else { value = v }
+                }
+            } else {
+                let st = self.stmt(a, p, s, k, dp - 1)
+                if st != NONE { let _ = sts.push(a, st) }
+            }
+        }
+        var hx = self.h.expr(h)
+        hx.stmts = self.h.stmts_run(a, &sts)
+        self.h.set_expr(h, hx)
+        if value != NONE { self.one_kid(a, h, value) }
+        h
+    }
+
+    // ---- Statements
+
+    fn stmt(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, st: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, st)
+        let t = n.tag
+        if t == Tag.Let || t == Tag.Var {
+            let init = if n.kids_n > 0 { kid(s, &n, n.kids_n - 1) } else { NONE }
+            let value = if init != NONE &&
+                at(
+                    s,
+                    init
+                ).tag != Tag.Type { self.expr(a, p, s, init, dp - 1) } else { self.node(a, E_OPAQUE, st) }
+            let nm = self.c.tsym(a, s, n.name)
+            let is_ghost = t == Tag.Let && n.is_ghost
+            let l = self.local(a, st, nm, if is_ghost { M_GHOST } else { M_EXEC }, t == Tag.Var)
+            var h = blank_stmt(S_LET)
+            h.local = l
+            h.value = value
+            return self.h.add_stmt(a, h)
+        }
+        if t == Tag.Assign { return self.assign(a, p, s, st, dp - 1) }
+        if t == Tag.ExprStmt {
+            var h = blank_stmt(S_EXPR)
+            h.value = if n.kids_n > 0 { self.expr(a, p, s, kid(s, &n, 0), dp - 1) } else { self.node(a, E_OPAQUE, st) }
+            let vx = self.h.expr(h.value)
+            h.mode = if vx.kind == E_CALL && vx.mode != M_EXEC { M_GHOST } else { M_EXEC }
+            return self.h.add_stmt(a, h)
+        }
+        if t == Tag.Return {
+            var h = blank_stmt(S_RETURN)
+            if n.kids_n > 0 { h.value = self.expr(a, p, s, kid(s, &n, 0), dp - 1) }
+            return self.h.add_stmt(a, h)
+        }
+        if t == Tag.Assert || t == Tag.Assume {
+            var h = blank_stmt(if t == Tag.Assert { S_ASSERT } else { S_ASSUME })
+            h.value = if n.kids_n > 0 { self.expr(a, p, s, kid(s, &n, 0), dp - 1) } else { self.node(a, E_OPAQUE, st) }
+            if t == Tag.Assume { h.mode = M_GHOST }
+            return self.h.add_stmt(a, h)
+        }
+        if t == Tag.TrustedStmt {
+            var h = blank_stmt(S_EXPR)
+            let b = if n.kids_n > 0 { self.expr(a, p, s, kid(s, &n, 0), dp - 1) } else { self.node(a, E_OPAQUE, st) }
+            var bx = self.h.expr(b)
+            if bx.kind == E_BLOCK {
+                bx.is_trusted = true
+                self.h.set_expr(b, bx)
+            }
+            h.value = b
+            return self.h.add_stmt(a, h)
+        }
+        if t == Tag.While {
+            var h = blank_stmt(S_WHILE)
+            if n.kids_n == 0 { return self.h.add_stmt(a, blank_stmt(S_OPAQUE)) }
+            h.value = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
+            var invs: Vec<usize> = Vec.new()
+            let last = n.kids_n - 1
+            for i in 1..last {
+                let c = at(s, kid(s, &n, i))
+                if c.kids_n > 0 && (c.tag == Tag.LoopInvariant || c.tag == Tag.LoopDecreases) {
+                    let x = self.expr(a, p, s, kid(s, &c, 0), dp - 1)
+                    if c.tag == Tag.LoopInvariant { let _ = invs.push(a, x) } else { h.dec = x }
+                }
+            }
+            h.invariants = self.h.kids_run(a, &invs)
+            h.body = if last > 0 { self.expr(a, p, s, kid(s, &n, last), dp - 1) } else { self.node(a, E_OPAQUE, st) }
+            return self.h.add_stmt(a, h)
+        }
+        if t == Tag.Break ||
+            t == Tag.Continue { return self.h.add_stmt(a, blank_stmt(if t == Tag.Break { S_BREAK } else { S_CONTINUE })) }
+        if t == Tag.For { return self.for_loop(a, p, s, st, dp - 1) }
+        NONE
+    }
+
+    /// `x op= e` is `x = x op e`.
+    fn assign(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, st: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, st)
+        var h = blank_stmt(S_ASSIGN)
+        if n.kids_n < 2 { return self.h.add_stmt(a, blank_stmt(S_OPAQUE)) }
+        let place = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
+        h.place = place
+        var root = place
+        var budget: usize = 100000
+        while budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            let rx = self.h.expr(root)
+            if rx.kind == E_INDEX ||
+                rx.kind == E_FIELD ||
+                (
+                    rx.kind == E_UNARY && rx.op == UN_DEREF
+                ) { root = self.h.kid(root, 0) } else { budget = 0 }
+        }
+        if self.h.expr(root).kind == E_OPAQUE {
+            h.kind = S_OPAQUE
+            return self.h.add_stmt(a, h)
+        }
+        let value = self.expr(a, p, s, kid(s, &n, 1), dp - 1)
+        if n.op == 0 {
+            h.value = value
+            return self.h.add_stmt(a, h)
+        }
+        let px = self.h.expr(place)
+        var rd = place
+        if px.kind == E_LOCAL { rd = self.read(a, px.local, px.ty, px.mode) }
+        h.value = self.binary_of(a, assign_binop(n.op), px.ty, px.mode, rd, value)
+        self.h.add_stmt(a, h)
+    }
+
+    /// `for i in lo..hi`: a block binding the bounds once, then a `while` with its invariant,
+    /// its `decreases`, and a step after the body (lower.cpp's for_loop).
+    fn for_loop(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, st: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return NONE }
+        let n = at(s, st)
+        if n.kids_n < 2 { return self.h.add_stmt(a, blank_stmt(S_OPAQUE)) }
+        let range = kid(s, &n, 0)
+        let rn = at(s, range)
+        let r = if rn.tag == Tag.Binary { self.type_of(a, range) } else { self.c.t.opaque }
+        if self.c.t.kind(r) != T_RANGE { return self.h.add_stmt(a, blank_stmt(S_OPAQUE)) }
+        let inclusive = rn.op == OP_RANGE_INCL
+        let t = self.c.t.part(r, 0)
+        let boolean = self.c.t.boolean
+        let unit = self.c.t.unit
+        let block = self.h.add_expr(a, blank_expr(E_BLOCK, unit, M_EXEC))
+        var sts: Vec<usize> = Vec.new()
+        let lo = self.expr(a, p, s, kid(s, &rn, 0), dp - 1)
+        let start = self.temp(a, t, M_EXEC)
+        let s1 = self.let_stmt(a, start, lo)
+        let _ = sts.push(a, s1)
+        let hi = self.expr(a, p, s, kid(s, &rn, 1), dp - 1)
+        let end = self.temp(a, t, M_EXEC)
+        let s2 = self.let_stmt(a, end, hi)
+        let _ = sts.push(a, s2)
+        let nm = self.c.tsym(a, s, n.name)
+        let i = self.local(a, st, nm, M_EXEC, true)
+        let rs = self.read(a, start, t, M_EXEC)
+        let s3 = self.let_stmt(a, i, rs)
+        let _ = sts.push(a, s3)
+        var lp = blank_stmt(S_WHILE)
+        let ri = self.read(a, i, t, M_EXEC)
+        let re = self.read(a, end, t, M_EXEC)
+        lp.value = self.binary_of(a, if inclusive { OP_LE } else { OP_LT }, boolean, M_EXEC, ri, re)
+        var invs: Vec<usize> = Vec.new()
+        let a1 = self.read(a, i, t, M_SPEC)
+        let a2 = self.read(a, start, t, M_SPEC)
+        let eq = self.binary_of(a, OP_EQ, boolean, M_SPEC, a1, a2)
+        let b1 = self.read(a, start, t, M_SPEC)
+        let b2 = self.read(a, i, t, M_SPEC)
+        let le1 = self.binary_of(a, OP_LE, boolean, M_SPEC, b1, b2)
+        let c1 = self.read(a, i, t, M_SPEC)
+        let c2 = self.read(a, end, t, M_SPEC)
+        let le2 = self.binary_of(a, OP_LE, boolean, M_SPEC, c1, c2)
+        let both = self.binary_of(a, OP_AND, boolean, M_SPEC, le1, le2)
+        let inv = self.binary_of(a, OP_OR, boolean, M_SPEC, eq, both)
+        let _ = invs.push(a, inv)
+        let last = n.kids_n - 1
+        for j in 1..last {
+            let c = at(s, kid(s, &n, j))
+            if c.kids_n > 0 && (c.tag == Tag.LoopInvariant || c.tag == Tag.LoopDecreases) {
+                let x = self.expr(a, p, s, kid(s, &c, 0), dp - 1)
+                if c.tag == Tag.LoopInvariant { let _ = invs.push(a, x) } else { lp.dec = x }
+            }
+        }
+        lp.invariants = self.h.kids_run(a, &invs)
+        if lp.dec == NONE {
+            let d1 = self.read(a, end, t, M_SPEC)
+            let d2 = self.read(a, i, t, M_SPEC)
+            let mt = self.c.t.math(a, false)
+            lp.dec = self.binary_of(a, OP_SUB, mt, M_SPEC, d1, d2)
+        }
+        lp.body = self.expr(a, p, s, kid(s, &n, last), dp - 1)
+        var one = blank_expr(E_INT, t, M_EXEC)
+        one.value = 1
+        let one_id = self.h.add_expr(a, one)
+        var bump = blank_stmt(S_ASSIGN)
+        bump.place = self.read(a, i, t, M_EXEC)
+        let bi = self.read(a, i, t, M_EXEC)
+        bump.value = self.binary_of(a, OP_ADD, t, M_EXEC, bi, one_id)
+        let bump_id = self.h.add_stmt(a, bump)
+        if !inclusive { lp.step = bump_id } else {
+            let stop = self.h.add_stmt(a, blank_stmt(S_BREAK))
+            let then = self.h.add_expr(a, blank_expr(E_BLOCK, unit, M_EXEC))
+            var tv: Vec<usize> = Vec.new()
+            let _ = tv.push(a, stop)
+            var tx = self.h.expr(then)
+            tx.stmts = self.h.stmts_run(a, &tv)
+            self.h.set_expr(then, tx)
+            let test_if = self.h.add_expr(a, blank_expr(E_IF, unit, M_EXEC))
+            let ti = self.read(a, i, t, M_EXEC)
+            let te = self.read(a, end, t, M_EXEC)
+            let cond = self.binary_of(a, OP_EQ, boolean, M_EXEC, ti, te)
+            var tk: Vec<usize> = Vec.new()
+            let _ = tk.push(a, cond)
+            let _ = tk.push(a, then)
+            self.h.set_kids(a, test_if, &tk)
+            var check = blank_stmt(S_EXPR)
+            check.value = test_if
+            let check_id = self.h.add_stmt(a, check)
+            let steps = self.h.add_expr(a, blank_expr(E_BLOCK, unit, M_EXEC))
+            var sv: Vec<usize> = Vec.new()
+            let _ = sv.push(a, check_id)
+            let _ = sv.push(a, bump_id)
+            var sx = self.h.expr(steps)
+            sx.stmts = self.h.stmts_run(a, &sv)
+            self.h.set_expr(steps, sx)
+            var step = blank_stmt(S_EXPR)
+            step.value = steps
+            lp.step = self.h.add_stmt(a, step)
+        }
+        let lp_id = self.h.add_stmt(a, lp)
+        let _ = sts.push(a, lp_id)
+        var bx = self.h.expr(block)
+        bx.stmts = self.h.stmts_run(a, &sts)
+        self.h.set_expr(block, bx)
+        var h = blank_stmt(S_EXPR)
+        h.value = block
+        self.h.add_stmt(a, h)
+    }
+
+    fn let_stmt(&mut self, a: &mut SysAlloc, l: usize, v: usize) -> usize {
+        var x = blank_stmt(S_LET)
+        x.local = l
+        x.value = v
+        self.h.add_stmt(a, x)
+    }
+
+    // ---- Layouts: size_of and align_of, once every struct is known
+
+    fn layouts(&mut self) {
+        for i in 0..self.layout_lits.len() {
+            if i >= self.layout_lits.len() { return }
+            let q = *self.layout_lits.get(i)
+            let l = self.layout(q.ty, FUEL)
+            var x = self.h.expr(q.e)
+            x.value = if !l.ok { 0 } else if q.align { l.align } else { l.size }
+            self.h.set_expr(q.e, x)
+            if !l.ok && q.in_instance { self.errors = true }
+        }
+        // static assertions: computed now, false or not computable is an error (T0013, T0001)
+        for i in 0..self.h.consts.len() {
+            if i >= self.h.consts.len() { return }
+            let c = *self.h.consts.get(i)
+            if c.is_assert && c.value != NONE {
+                let v = self.compile_time(c.value, 0)
+                if !v.ok || v.v == 0 { self.errors = true }
+            }
+        }
+        // an export's `requires` is checked when C calls it: each must be runnable (T0001)
+        for i in 0..self.h.functions.len() {
+            if i >= self.h.functions.len() { return }
+            let f = *self.h.functions.get(i)
+            var exported = false
+            for j in 0..self.c.exported.len() { if *self.c.exported.get(j) == f.def { exported = true } }
+            if exported {
+                for j in 0..f.reqs.n {
+                    let e = getu(&self.h.kids, add(f.reqs.lo, j))
+                    if !self.runnable(e, FUEL) { self.errors = true }
+                }
+            }
+        }
+    }
+
+    /// compile_time(): a value computed when compiling: literals, consts, size_of and
+    /// align_of (literals by now), arithmetic, comparisons and logic (lower.cpp).
+    fn compile_time(&self, e: usize, depth: usize) -> CT
+        decreases 64 - depth
+    {
+        let none = CT { ok: false, v: 0 }
+        if depth > 64 { return none }
+        let x = self.h.expr(e)
+        if x.kind == E_INT {
+            if x.value > 9223372036854775807 { return none }
+            let v = x.value as i64
+            return CT { ok: true, v: if x.negative { 0 - v } else { v } }
+        }
+        if x.kind == E_BOOL { return CT { ok: true, v: if x.value != 0 { 1 } else { 0 } } }
+        if depth == 64 { return none }
+        if x.kind == E_ITEM {
+            for i in 0..self.h.consts.len() {
+                let c = *self.h.consts.get(i)
+                if c.def == x.def &&
+                    c.value != NONE &&
+                    !c.is_assert { return self.compile_time(c.value, depth + 1) }
+            }
+            return none
+        }
+        if x.kind == E_CAST { return self.compile_time(self.h.kid(e, 0), depth + 1) }
+        if x.kind == E_BINARY {
+            let l = self.compile_time(self.h.kid(e, 0), depth + 1)
+            let r = self.compile_time(self.h.kid(e, 1), depth + 1)
+            if !l.ok || !r.ok { return none }
+            return ct_binary(x.op, l.v, r.v)
+        }
+        if x.kind != E_UNARY { return none }
+        let k = self.compile_time(self.h.kid(e, 0), depth + 1)
+        if !k.ok { return none }
+        if x.op == UN_NOT { return CT { ok: true, v: if k.v == 0 { 1 } else { 0 } } }
+        if x.op == UN_NEG && k.v != -9223372036854775807 - 1 { return CT { ok: true, v: 0 - k.v } }
+        none
+    }
+
+    /// hir::runnable(): would e, a spec condition, compute in C what it means in the proof?
+    fn runnable(&self, e: usize, dp: usize) -> bool
+        decreases dp
+    {
+        if dp == 0 { return false }
+        let x = self.h.expr(e)
+        let k = self.c.t.kind(self.c.t.base(x.ty))
+        if !(
+            k == T_BOOL ||
+                k == T_INT ||
+                k == T_ADT ||
+                k == T_ARRAY ||
+                k == T_SLICE ||
+                k == T_REF ||
+                k == T_PTR ||
+                k == T_STR
+        ) { return false }
+        if x.kind == E_INT || x.kind == E_BOOL { return true }
+        if x.kind == E_LOCAL { return self.h.local(x.local).mode == M_EXEC }
+        if x.kind == E_ITEM {
+            for i in 0..self.h.consts.len() { if self.h.consts.get(i).def == x.def { return true } }
+            return false
+        }
+        if x.kind == E_UNARY {
+            if !(x.op == UN_DEREF || (x.op == UN_NOT && k == T_BOOL)) { return false }
+            return self.all_runnable(e, dp - 1)
+        }
+        if x.kind == E_BINARY {
+            if x.op == OP_EQ || x.op == OP_NE {
+                let lt = self.h.expr(self.h.kid(e, 0)).ty
+                return self.comparable(lt, FUEL) && self.all_runnable(e, dp - 1)
+            }
+            let plain = x.op == OP_AND ||
+                x.op == OP_OR ||
+                x.op == OP_LT ||
+                x.op == OP_LE ||
+                x.op == OP_GT ||
+                x.op == OP_GE
+            return plain && self.all_runnable(e, dp - 1)
+        }
+        (x.kind == E_LEN || x.kind == E_FIELD || x.kind == E_VARIANT) &&
+            self.all_runnable(e, dp - 1)
+    }
+
+    fn all_runnable(&self, e: usize, dp: usize) -> bool
+        decreases dp
+    {
+        if dp == 0 { return false }
+        let x = self.h.expr(e)
+        for i in 0..x.kids.n {
+            let k = getu(&self.h.kids, add(x.kids.lo, i))
+            if k == NONE || !self.runnable(k, dp - 1) { return false }
+        }
+        true
+    }
+
+    /// Can `a == b` of type t be computed in C: an integer, a bool, or an enum whose payloads are?
+    fn comparable(&self, t: usize, dp: usize) -> bool
+        decreases dp
+    {
+        if dp == 0 { return false }
+        let x = self.c.t.get(self.c.t.base(t))
+        if x.kind == T_INT || x.kind == T_BOOL { return true }
+        if x.kind != T_ADT || !self.c.is_adt(x.def) || !self.c.adt(x.def).is_enum { return false }
+        let info = self.c.adt(x.def)
+        let xb = self.c.t.base(t)
+        for i in 0..info.variants.n {
+            let v = self.c.variant_at(add(info.variants.lo, i))
+            for j in 0..v.payload.n {
+                let pl = self.c.payload_at(v, j)
+                let px = self.c.t.get(pl)
+                let concrete = if px.kind == T_PARAM &&
+                    (px.len as usize) < x.n { self.c.t.part(xb, px.len as usize) } else { pl }
+                if self.c.t.kind(concrete) == T_PARAM ||
+                    !self.comparable(concrete, dp - 1) { return false }
+            }
+        }
+        true
+    }
+
+    /// hir::layout(): a C-layout type's size and alignment on LP64; ok false if none.
+    fn layout(&self, t: usize, dp: usize) -> CLayout
+        decreases dp
+    {
+        let none = CLayout { ok: false, size: 0, align: 1 }
+        if dp == 0 { return none }
+        let x = self.c.t.get(t)
+        if x.kind == T_INT {
+            let b = (int_bits(x.int_kind) / 8) as u64
+            return CLayout { ok: true, size: b, align: b }
+        }
+        if x.kind == T_BOOL { return CLayout { ok: true, size: 1, align: 1 } }
+        if x.kind == T_PTR { return CLayout { ok: true, size: 8, align: 8 } }
+        if x.kind == T_ARRAY {
+            if x.len == 0 { return none }
+            let e = self.layout(self.c.t.part(t, 0), dp - 1)
+            if !e.ok { return none }
+            return CLayout { ok: true, size: e.size *% x.len, align: e.align }
+        }
+        if x.kind != T_ADT || !self.c.is_adt(x.def) { return none }
+        let info = self.c.adt(x.def)
+        if info.builtin == B_REG && x.n == 1 { return self.layout(self.c.t.part(t, 0), dp - 1) }
+        if !info.repr_c || x.n != 0 { return none }
+        if info.is_enum { return CLayout { ok: true, size: 4, align: 4 } }
+        var size: u64 = 0
+        var align: u64 = 1
+        for i in 0..info.fields.n {
+            let fl = self.layout(self.c.field_at(add(info.fields.lo, i)).ty, dp - 1)
+            if !fl.ok { return none }
+            let al: u64 = if info.packed { 1 } else { fl.align }
+            size = round_up(size, al) +% fl.size
+            if al > align { align = al }
+        }
+        if (info.align as u64) > align { align = info.align as u64 }
+        CLayout { ok: true, size: round_up(size, align), align: align }
+    }
+}
+
+/// A value computed when compiling, if ok.
+struct CT {
+    ok: bool
+    v: i64
+}
+
+const I64_MAX: i64 = 9223372036854775807
+
+const I64_MIN: i64 = -9223372036854775807 - 1
+
+/// lower.cpp's compile_time_binary: comparisons and logic as 0 or 1; arithmetic unless it
+/// overflows.
+fn ct_binary(op: u8, a: i64, b: i64) -> CT {
+    let none = CT { ok: false, v: 0 }
+    if op == OP_EQ { return CT { ok: true, v: if a == b { 1 } else { 0 } } }
+    if op == OP_NE { return CT { ok: true, v: if a != b { 1 } else { 0 } } }
+    if op == OP_LT { return CT { ok: true, v: if a < b { 1 } else { 0 } } }
+    if op == OP_LE { return CT { ok: true, v: if a <= b { 1 } else { 0 } } }
+    if op == OP_GT { return CT { ok: true, v: if a > b { 1 } else { 0 } } }
+    if op == OP_GE { return CT { ok: true, v: if a >= b { 1 } else { 0 } } }
+    if op == OP_AND { return CT { ok: true, v: if a != 0 && b != 0 { 1 } else { 0 } } }
+    if op == OP_OR { return CT { ok: true, v: if a != 0 || b != 0 { 1 } else { 0 } } }
+    if op == OP_ADD {
+        if (b > 0 && a > I64_MAX - b) || (b < 0 && a < I64_MIN - b) { return none }
+        return CT { ok: true, v: a + b }
+    }
+    if op == OP_SUB {
+        if (b < 0 && a > I64_MAX + b) || (b > 0 && a < I64_MIN + b) { return none }
+        return CT { ok: true, v: a - b }
+    }
+    if op == OP_MUL {
+        if a == 0 || b == 0 { return CT { ok: true, v: 0 } }
+        if (a == -1 && b == I64_MIN) || (b == -1 && a == I64_MIN) { return none }
+        if a > 0 && b > 0 && a > I64_MAX / b { return none }
+        if a > 0 && b < 0 && b < I64_MIN / a { return none }
+        if a < 0 && b > 0 && a < I64_MIN / b { return none }
+        if a < 0 && b < 0 && a < I64_MAX / b { return none }
+        return CT { ok: true, v: a * b }
+    }
+    if op == OP_DIV || op == OP_REM {
+        if b == 0 || (a == I64_MIN && b == -1) { return none }
+        return CT { ok: true, v: if op == OP_DIV { a / b } else { a % b } }
+    }
+    none
+}
+
+struct CLayout {
+    ok: bool
+    size: u64
+    align: u64
+}
+
+fn round_up(n: u64, to: u64) -> u64 = if to == 0 { n } else { (n +% (to - 1)) / to *% to }
+
+/// `keelc hir`: load, resolve, check and lower a program, then its dump; nothing for a program
+/// with errors, which keel does not lower.
+pub fn hir_file(
+    a: &mut SysAlloc,
+    o: &mut Out,
+    path: str,
+    bytes: Vec<u8>,
+    dir: str,
+    quiet: bool,
+    count: &mut u64
+) -> bool {
+    var prog = Prog { units: Vec.new(), order: Vec.new(), syntax_errors: 0 }
+    if !load_program(a, &mut prog, path, bytes, dir) { return false }
+    let r = match resolved(a, &prog) {
+        Some(x) => x
+        None => { return false }
+    }
+    let clean_names = prog.syntax_errors == 0 && r.errors == 0
+    var c = Checker.new(a, r)
+    c.run(a, &prog)
+    if !clean_names || c.errors > 0 || c.failed { return !c.failed }
+    var l = Lowerer.new(a, c)
+    l.run(a, &prog)
+    if l.too_deep || l.errors { return true }
+    if quiet {
+        let n = l.h.exprs.len() as u64
+        if *count <= u64.MAX - n { *count = *count + n }
+        return true
+    }
+    Dumper.run(a, o, &l.h, &l.c.t, &l.c.r)
+    true
+}

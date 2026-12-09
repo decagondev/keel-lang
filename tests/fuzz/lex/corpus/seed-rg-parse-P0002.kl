@@ -1,0 +1,11 @@
+// P0002: expected a specific token; the message lists every token that would fit.
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0002 @ 7:8
+// EXPECT-CODE: P0002 @ 8:13
+// EXPECT-CODE: P0002 @ 10:15
+fn f(a u32) = a
+fn g(a: u32 b: u32) = a
+fn h() {
+    let x = 1 let y = 2
+}

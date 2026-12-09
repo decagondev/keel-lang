@@ -1,0 +1,17 @@
+// must_fail V0008: a claim about a std.map HashMap that its model does not give (std.map(3),
+// KEEL-095): after insert(1, 10) and insert(1, 20) the value is 20, not 10.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 12:20
+use std.map.{HashMap}
+use std.alloc.{SysAlloc}
+
+fn twice(a: &mut SysAlloc, m: &mut HashMap<u64, u64>) {
+    let first = m.insert(a, 1, 10)
+    match m.insert(a, 1, 20) {
+        Ok(_) => { assert m.get(1).is_some() && m.view()[1] == 10 }
+        Err(_) => {}
+    }
+}
+
+fn main() {}

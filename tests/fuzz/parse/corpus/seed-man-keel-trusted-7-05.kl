@@ -1,0 +1,6 @@
+@export("percent_of")
+fn percent_of(part: u32, whole: u32) -> u32
+    requires whole > 0
+    requires part <= whole
+    ensures result <= 100
+= ((part as u64) * 100 / (whole as u64)) as u32

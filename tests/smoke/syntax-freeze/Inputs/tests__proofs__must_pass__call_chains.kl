@@ -1,0 +1,16 @@
+// must_pass: contracts across calls, and a chain of them (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn inc(x: u32) -> u32
+    requires x < u32.MAX
+    ensures result == x + 1
+= x + 1
+
+fn add3(x: u32) -> u32
+    requires x <= u32.MAX - 3
+    ensures result == x + 3
+= inc(inc(inc(x)))
+
+fn twice(x: u32) -> u32
+    requires x <= 1000
+    ensures result == 2 * x
+= x + x

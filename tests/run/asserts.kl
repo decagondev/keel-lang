@@ -1,0 +1,46 @@
+// run: a proven program's asserts under --paranoid (KEEL-059). The matrix builds it with and
+// without the run-time checks; the runnable asserts (comparisons, &&, ||, !, fields, consts,
+// .len, enum variants) become checks, the rest stay proofs, and the output is the same.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 42
+use std.io
+
+const LIMIT: u32 = 100
+
+struct Pair {
+    a: u32
+    b: u32
+}
+
+spec fn double(x: int) -> int = 2 * x
+
+fn sum(xs: [u32; 4]) -> u32
+    requires forall i in 0..4: xs[i] <= LIMIT
+    ensures result <= 400
+{
+    var total: u32 = 0
+    var i: usize = 0
+    while i < 4
+        invariant i <= 4 && total <= LIMIT * (i as u32)
+        decreases 4 - i
+    {
+        assert i < xs.len && xs[i] <= LIMIT // indexing: proven only
+        total += xs[i]
+        i += 1
+    }
+    assert total <= 4 * LIMIT // arithmetic: proven only
+    total
+}
+
+fn main() {
+    let p = Pair { a: 2, b: 40 }
+    assert p.a < p.b && !(p.a == p.b)
+    assert p.a <= LIMIT || p.b > LIMIT
+    let o: Option<u32> = Some(p.b)
+    assert o != None && o == Some(40)
+    assert double(p.a as int) == 4 // a spec call: proven only
+    let xs: [u32; 4] = [10, 10, 10, 12]
+    let t = sum(xs)
+    assert t <= 400 && xs.len == 4
+    io.println_u64(t as u64)
+}

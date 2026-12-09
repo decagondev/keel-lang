@@ -1,0 +1,2 @@
+pub fn unwrap_or(self, d: T) -> T
+    ensures match self { Some(v) => result == v, None => result == d }

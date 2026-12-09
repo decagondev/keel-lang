@@ -1,0 +1,8 @@
+# --paranoid keeps V0016's check (KEEL-093, keel-build(1) PARANOID): a trusted fn that slices a str
+# inside a character proves (its body is believed), and `keel run --paranoid` stops at the slice
+# with `panic: string slice inside a character`, exit status 101.
+# RUN: %{keel} prove %S/Inputs/trusted/false_boundary.kl; %{keel} run --paranoid %S/Inputs/trusted/false_boundary.kl > %t/out 2> %t/err; echo "exit $?"; cat %t/out; sed 's/ at .*//' %t/err
+# EXPECT-OUT: proved 1 obligation
+# EXPECT-OUT: exit 101
+# EXPECT-OUT: before
+# EXPECT-OUT: panic: string slice inside a character

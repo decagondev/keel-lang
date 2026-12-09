@@ -1,0 +1,45 @@
+// must_pass: what a std.mmio(3) driver may rely on (KEEL-085). A read is a value of its register's
+// type and nothing more; `at` takes an address proven non-zero and aligned for its block, a
+// constant or a parameter whose `requires` says so; a register block's layout is its fields' in
+// order, checked when compiling.
+// RUN: %{keel} prove %s
+// EXPECT-OUT: proved 3 obligations
+use std.mmio
+use std.mmio.{Reg}
+
+@repr(C)
+struct Dev {
+    ctrl: Reg<u8>
+    _pad: [u8; 1]
+    mode: Reg<u16>
+    data: Reg<u32>
+    wide: Reg<u64>
+}
+
+const _ = assert(size_of::<Dev>() == 16 && align_of::<Dev>() == 8)
+
+fn dev() -> &Dev {
+    mmio.at(0x4000_0000)
+}
+
+fn dev_at(addr: usize) -> &Dev
+    requires addr != 0 && addr % 8 == 0
+{
+    mmio.at(addr)
+}
+
+/// Bit 3 of ctrl: within a byte whatever the device says.
+fn ready(d: &Dev) -> bool {
+    let c = d.ctrl.read()
+    assert(c <= 255)
+    c & 8 != 0
+}
+
+fn send(d: &Dev, v: u32) {
+    if ready(d) {
+        d.data.write(v)
+        d.mode.write(1)
+    }
+}
+
+fn main() {}

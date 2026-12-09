@@ -1,0 +1,99 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> open kinds.kl
+> lens kinds.kl
+  line 14: proving…
+  line 17: trusted: not proven
+  line 19: trusted: not proven
+  line 21: proving…
+  line 23: proving…
+  line 29: proving…
+  line 34: proving…
+  line 36: proving…
+  line 51: proving…
+> proof kinds.kl
+  Pair.width line 14: proven
+  shaky line 17: trusted
+  c_abs line 19: trusted
+  pick line 21: empty
+  small line 23: proven
+  twice line 29: proven
+  bad line 34: failed V0003
+  use_all line 36: proven
+  main line 51: empty
+> lens kinds.kl
+  line 14: proven in N ms
+  line 17: trusted: not proven
+  line 19: trusted: not proven
+  line 21: proven: nothing to prove
+  line 23: proven in N ms
+  line 29: proven in N ms
+  line 34: failed: V0003
+  line 36: proven in N ms
+  line 51: proven: nothing to prove
+> replace kinds.kl "fn main() {" "/// The entry.\nfn main() {"
+> proof kinds.kl
+  Pair.width line 14: cached
+  shaky line 17: trusted
+  c_abs line 19: trusted
+  pick line 21: empty
+  small line 23: cached
+  twice line 29: cached
+  bad line 34: failed V0003
+  use_all line 36: cached
+  main line 52: empty
+> lens kinds.kl
+  line 14: proven (cached)
+  line 17: trusted: not proven
+  line 19: trusted: not proven
+  line 21: proven: nothing to prove
+  line 23: proven (cached)
+  line 29: proven (cached)
+  line 34: failed: V0003
+  line 36: proven (cached)
+  line 52: proven: nothing to prove
+> replace kinds.kl "= x + 1" "= x + 1 + x"
+> proof kinds.kl
+  Pair.width line 14: cached
+  shaky line 17: trusted
+  c_abs line 19: trusted
+  pick line 21: empty
+  small line 23: cached
+  twice line 29: cached
+  bad line 34: failed V0003 V0003
+  use_all line 36: cached
+  main line 52: empty
+> lens kinds.kl
+  line 14: proven (cached)
+  line 17: trusted: not proven
+  line 19: trusted: not proven
+  line 21: proven: nothing to prove
+  line 23: proven (cached)
+  line 29: proven (cached)
+  line 34: failed: V0003 (+1)
+  line 36: proven (cached)
+  line 52: proven: nothing to prove
+> replace kinds.kl "let y = LIMIT" "let y = LIMIT +"
+> proof kinds.kl
+  Pair.width line 14: blocked
+  shaky line 17: trusted
+  c_abs line 19: trusted
+  pick line 21: blocked
+  small line 23: blocked
+  twice line 29: blocked
+  bad line 34: blocked
+  use_all line 36: blocked
+  main line 52: blocked
+> lens kinds.kl
+  line 14: not proven: fix the errors first
+  line 17: trusted: not proven
+  line 19: trusted: not proven
+  line 21: not proven: fix the errors first
+  line 23: not proven: fix the errors first
+  line 29: not proven: fix the errors first
+  line 34: not proven: fix the errors first
+  line 36: not proven: fix the errors first
+  line 52: not proven: fix the errors first
+> shutdown
+  null
+  exit 0

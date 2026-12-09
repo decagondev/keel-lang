@@ -1,0 +1,4 @@
+# keel-diagnostics(5) SARIF (KEEL-104): keel fmt writes one log for every file it formats; keel doc
+# one for its syntax errors.
+# RUN: mkdir d && printf 'fn f( = 1\n' > d/a.kl && printf 'fn g() {}\n' > d/b.kl && printf 'fn h(x: u32, // why\n     y: u32) {}\n' > d/c.kl && echo "== keel fmt d"; %{keel} fmt --diag=sarif d | %{python} %S/sarif_outline.py; echo "== keel doc d/a.kl"; %{keel} doc --diag=sarif -o out d/a.kl | %{python} %S/sarif_outline.py
+# EXPECT-OUT-FILE: golden/sarif-fmt-doc.txt

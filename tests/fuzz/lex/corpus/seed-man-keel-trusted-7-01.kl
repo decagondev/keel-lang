@@ -1,0 +1,6 @@
+trusted fn clamp_index(i: usize, n: usize) -> usize
+    requires n > 0
+    ensures result < n
+{
+    if i < n { i } else { n - 1 }
+}

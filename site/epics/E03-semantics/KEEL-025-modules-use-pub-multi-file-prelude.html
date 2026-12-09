@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-025: Modules: use, pub, multi-file, prelude · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E03</h4><a href="../../epics/E03-semantics/KEEL-020-resolver-scopes-and-defids-single-module.html">KEEL-020: Resolver: scopes and DefIds (single module)</a><a href="../../epics/E03-semantics/KEEL-021-type-checker-core.html">KEEL-021: Type checker core</a><a href="../../epics/E03-semantics/KEEL-022-modes-exec-vs-spec-mathematical-arithmetic-in-sp.html">KEEL-022: Modes: exec vs spec, mathematical arithmetic in specs</a><a href="../../epics/E03-semantics/KEEL-023-hir-and-hir-validator.html">KEEL-023: HIR and HIR validator</a><a href="../../epics/E03-semantics/KEEL-024-types-arrays-slices-ranges-for-desugaring.html">KEEL-024: Types: arrays, slices, ranges, for-desugaring</a><a class="current" href="../../epics/E03-semantics/KEEL-025-modules-use-pub-multi-file-prelude.html">KEEL-025: Modules: use, pub, multi-file, prelude</a><a href="../../epics/E03-semantics/KEEL-026-types-structs-enums-match-refinements.html">KEEL-026: Types: structs, enums, match, refinements</a><a href="../../epics/E03-semantics/KEEL-027-generics-and-monomorphization.html">KEEL-027: Generics and monomorphization</a><a href="../../epics/E03-semantics/KEEL-028-traits-with-laws.html">KEEL-028: Traits with laws</a><a href="../../epics/E03-semantics/KEEL-125-const-generic-parameters.html">KEEL-125: Const generic parameters</a><a href="../../epics/E03-semantics/KEEL-129-recursive-types-through-box-and-vec.html">KEEL-129: Recursive types through Box and Vec</a><a href="../../epics/E03-semantics/KEEL-131-function-types.html">KEEL-131: Function types</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E03-semantics</div><h1 id="keel-025-modules-use-pub-multi-file-prelude">KEEL-025: Modules: use, pub, multi-file, prelude</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E03 Semantic Analysis</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W3 Data and Laws</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S3.3 Modules and core std</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-03.4: as a Keel programmer, I want modules with explicit imports, so that I always know where a name comes from</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-020-resolver-scopes-and-defids-single-module.html">KEEL-020</a>, <a href="../E05-backend/KEEL-055-keel-toml-keel-new-project-discovery.html">KEEL-055</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>Module graph, imports, visibility, cycle detection, implicit prelude.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Write or update these man pages and get them reviewed <strong>before</strong> writing code (ADR-0009):</p>
+<ul>
+<li><a href="../../manual/keel-modules.7.html">keel-modules(7)</a></li>
+</ul>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] Module discovery from src/</li>
+<li>[x] <code>use a.b</code> and <code>use a.b.{x, y}</code></li>
+<li>[x] pub visibility, N0003</li>
+<li>[x] Cycle detection N0004</li>
+<li>[x] Prelude injection</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li>Multi-module example builds</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Law: resolution independent of file discovery order</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<ul>
+<li><strong>Discovery:</strong> every <code>.kl</code> under <code>src/</code> is a module named by its path; a file whose path is not a name is a <code>keel:</code> error.</li>
+<li><strong>Imports:</strong> <code>use a.b</code> and <code>use a.b.{x, y}</code> (the parser gained the braces). Imported names share the module's namespace (N0002 on a clash). Nothing is re-exported.</li>
+<li><strong>Visibility:</strong> a private item, field, method or type function named from another module is N0003 at the name, with where it is defined. <strong>Cycles:</strong> N0004 once per cycle, at the <code>use</code> that closes it, with the whole cycle.</li>
+<li><strong>Prelude injection:</strong> the resolver's universe (Option, Result, Ordering, min, max, the traits) is every module's prelude. std's own source modules are KEEL-090's, and until then std imports are opaque.</li>
+<li><strong>Proofs across modules:</strong></li>
+<li>A spec fn body is hidden outside its module unless revealed.</li>
+<li>A pure fn is transparent only in its own module.</li>
+<li><code>pub</code> laws of imported modules are facts.</li>
+<li>Logic names are module-qualified.</li>
+<li>This closes KEEL-041's opacity criterion.</li>
+<li><strong>C:</strong> module-qualified names; the root's <code>main</code>.</li>
+<li><strong>Acceptance:</strong> <code>examples/stats</code> (three modules) proves, builds and runs (<code>regress/modules/example.ktest</code>).</li>
+<li><strong>Law:</strong> RES-003, "resolution does not depend on the order of the modules", on generated packages.</li>
+<li><strong>Tests:</strong> <code>regress/modules/{ok,run,names,cycle,proofs,badname,example}.ktest</code>.</li>
+<li><strong>Mutation:</strong> 24 mutants of the resolver, checker, prover, codegen and driver, all caught. The first run left 5 survivors, each closed with a test.</li>
+<li><strong>Found and fixed on the way:</strong></li>
+<li>a dangling path in discovery;</li>
+<li>law facts that re-proved their rule's <code>requires</code> in importers;</li>
+<li>law and <code>forall</code> facts stated over constructor terms that never matched program values.</li>
+</ul><p class="srcline">Source: <code>epics/E03-semantics/KEEL-025-modules-use-pub-multi-file-prelude.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

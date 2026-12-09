@@ -1,0 +1,53 @@
+use std.vec.{Vec}
+
+/// A door's states.
+enum State { Open, Closed(u32) }
+
+const LIMIT: u32 = 10
+
+struct Pair {
+    left: u32
+    right: u32
+} invariant left <= right
+
+impl Pair {
+    fn width(self) -> u32 = self.right - self.left
+}
+
+trusted fn shaky(x: u32) -> u32 { x }
+
+extern "C" fn c_abs(x: i32) -> i32
+
+fn pick<T>(a: T, b: T, first: bool) -> T = if first { a } else { b }
+
+lemma small(x: u32)
+    requires x < 5
+    ensures x < LIMIT
+{
+}
+
+fn twice(x: u32) -> u32
+    requires x < 100
+    ensures result == x + x
+= x + x
+
+fn bad(x: u32) -> u32 = x + 1
+
+fn use_all() {
+    let s = State.Closed(3)
+    let o: State = Open
+    let p = Pair { left: 1, right: 4 }
+    let w = p.width()
+    let a = pick(1, 2, true)
+    let b = pick(true, false, false)
+    let mut_x = twice(3)
+    let v: Vec<u32> = Vec.new()
+    let y = LIMIT
+    for i in 0..3 {
+        let inner = i
+    }
+}
+
+fn main() {
+    use_all()
+}

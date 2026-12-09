@@ -1,0 +1,42 @@
+// `?`'s mistakes (keel-control(7) THE ? OPERATOR, KEEL-027), each at its place: on something
+// that is not an Option or a Result, Option and Result mixed either way, a Result whose error
+// type is not the function's, in a function returning neither, in a contract, and in spec code.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 16:13
+// EXPECT-CODE: T0001 @ 20:13
+// EXPECT-CODE: T0001 @ 24:13
+// EXPECT-CODE: T0001 @ 28:13
+// EXPECT-CODE: T0001 @ 32:13
+// EXPECT-CODE: T0001 @ 36:13
+// EXPECT-CODE: T0001 @ 38:47
+fn opt(n: u32) -> Option<u32> = Some(n)
+fn res(n: u32) -> Result<u32, u8> = Ok(n)
+fn not_either(n: u32) -> Option<u32> {
+    let v = n?
+    Some(v)
+}
+fn option_in_result(n: u32) -> Result<u32, u8> {
+    let v = opt(n)?
+    Ok(v)
+}
+fn result_in_option(n: u32) -> Option<u32> {
+    let v = res(n)?
+    Some(v)
+}
+fn other_error(n: u32) -> Result<u32, u16> {
+    let v = res(n)?
+    Ok(v)
+}
+fn neither(n: u32) -> u32 {
+    let v = opt(n)?
+    v
+}
+fn in_contract(n: u32) -> Option<u32>
+    ensures opt(n)? == n
+= Some(n)
+spec fn in_spec(n: u32) -> Option<u32> = Some(opt(n)?)
+fn fine(n: u32) -> Result<u32, u8> {
+    let v = res(n)?
+    Ok(v + 0)
+}

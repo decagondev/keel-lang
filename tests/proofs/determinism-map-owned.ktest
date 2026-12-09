@@ -1,0 +1,5 @@
+# PROOF-002 (KEEL-035) for must_pass/map-owned.kl (KEEL-132), std.map with values that own
+# memory: the same output however the proof runs. Apart from determinism-must_pass.ktest for
+# ktest's per-command limit.
+# RUN: sh %S/determinism.sh %{keel} %S/must_pass/map-owned.kl
+# EXPECT-OUT: same output in 4 runs

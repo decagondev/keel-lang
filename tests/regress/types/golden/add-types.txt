@@ -1,0 +1,23 @@
+7:14 a + b <= u64.MAX : bool [spec]
+7:14 a + b : int [spec]
+7:14 a : u64 [spec]
+7:18 b : u64 [spec]
+7:23 u64.MAX : u64 [spec]
+7:23 u64 : u64 [spec]
+8:13 result == a + b : bool [spec]
+8:13 result : u64 [spec]
+8:23 a + b : int [spec]
+8:23 a : u64 [spec]
+8:27 b : u64 [spec]
+9:3 a + b : u64
+9:3 a : u64
+9:7 b : u64
+11:11 {     let sum = add(40, 2)     io.pri... : ()
+12:15 add(40, 2) : u64
+12:15 add : fn(u64, u64) -> u64
+12:19 40 : u64
+12:23 2 : u64
+13:5 io.println_u64(sum) : ()
+13:5 io.println_u64 : fn(u64) -> ()
+13:5 io : {not yet typed}
+13:20 sum : u64

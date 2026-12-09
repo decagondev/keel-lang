@@ -1,0 +1,23 @@
+// tests/regress/cgen/mmio-volatile.ktest: two reads and two writes of one register (KEEL-085).
+use std.mmio
+use std.mmio.{Reg}
+
+@repr(C)
+struct Dev {
+    r: Reg<u32>,
+}
+
+@export("reads")
+fn reads() -> u32 {
+    let d: &Dev = mmio.at(0x1000)
+    let a = d.r.read()
+    let b = d.r.read()
+    a & b
+}
+
+@export("writes")
+fn writes() {
+    let d: &Dev = mmio.at(0x1000)
+    d.r.write(1)
+    d.r.write(1)
+}

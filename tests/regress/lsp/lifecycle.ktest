@@ -1,0 +1,5 @@
+# keel-lsp(1) (KEEL-102): before `initialize`, every request is refused (-32002); an unknown
+# method is -32601; a document not open, or not a file, is refused; a message that is no JSON, or
+# no object, is -32700; after `shutdown`, requests are -32600; `exit` then is status 0.
+# RUN: %{python} %S/client.py %{keel} %S/Inputs/lifecycle.lsp
+# EXPECT-OUT-FILE: golden/lifecycle.txt

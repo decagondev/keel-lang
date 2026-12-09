@@ -1,0 +1,9 @@
+pub trait Ord {
+    fn cmp(&self, other: &Self) -> Ordering
+    law antisymmetric(a: Self, b: Self): (a.cmp(&b) == Less) == (b.cmp(&a) == Greater)
+    law transitive(a: Self, b: Self, c: Self):
+        a.cmp(&b) == Less && b.cmp(&c) == Less ==> a.cmp(&c) == Less
+    law consistent(a: Self, b: Self): (a.cmp(&b) == Equal) == a.eq(&b)
+    law transitive_le(a: Self, b: Self, c: Self):
+        a.cmp(&b) != Greater && b.cmp(&c) != Greater ==> a.cmp(&c) != Greater
+}

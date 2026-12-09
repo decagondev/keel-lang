@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-trusted(7) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a class="current" href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-TRUSTED(7)</span><span>Keel Manual</span><span>KEEL-TRUSTED(7)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-trusted7">keel-trusted(7)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-trusted: code that is believed rather than proven</p>
+<p><strong>Available:</strong> W5: trusted functions and blocks, <code>assume</code>, raw pointers (KEEL-080), <code>extern "C"</code> and <code>@export</code> (KEEL-081), and inline assembly (KEEL-082).</p>
+<h2 id="description">DESCRIPTION</h2>
+<p>Some code cannot be proven by Keel: device registers, assembly, foreign C, memory reached through an address. <code>trusted</code> marks that code. Its <strong>body is not verified</strong> and its <strong>contract is assumed</strong>. Everything that calls it is still verified against the contract.</p>
+<p>Trusted code is still Keel. It is type-checked, and ownership- and borrow-checked like any other code (keel-ownership(7)): a value moves once, a borrow ends before a conflicting one, and every value is dropped once. Only the proof is skipped: no obligation is generated for it, so V0001 to V0015 are never reported inside it.</p>
+<p><strong>Rule of thumb:</strong> a trusted function should be under ten lines, do one hardware or FFI thing, and have a contract a reviewer can check by eye. keel-audit(1) lists all trusted code.</p>
+<h2 id="trusted-functions">TRUSTED FUNCTIONS</h2>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">trusted fn clamp_index(i: usize, n: usize) -&gt; usize
+    requires n &gt; 0
+    ensures result &lt; n
+{
+    if i &lt; n { i } else { n - 1 }
+}
+</code></pre>
+<p>The body is compiled but not proven: nothing checks that <code>result &lt; n</code>. A caller assumes the <code>ensures</code> wherever the <code>requires</code> held, and its own <code>requires</code> are still proven at every call. A trusted function has a body; only std's own may leave it out, for the compiler to write (std.vec(3), std.slice(3) <code>swap</code>).</p>
+<p>If the contract is false, verified code that relies on it can go wrong. <code>keel build --paranoid</code> keeps its run-time checks of overflow, bounds and the rest everywhere, trusted code and its callers included, so a false contract that leads to one of those stops the program (keel-build(1) PARANOID).</p>
+<h2 id="trusted-blocks">TRUSTED BLOCKS</h2>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">fn first_byte(p: *u8, n: usize) -&gt; u8
+    requires n &gt; 0
+{
+    var b: u8 = 0
+    trusted {
+        b = *p
+        assume b &lt; 128
+    }
+    b
+}
+</code></pre>
+<p><code>trusted { ... }</code> inside a verified function is a statement whose body is not verified. After it, the prover knows:</p>
+<ul>
+<li><strong>what the block may have written is unknown:</strong> each variable it assigns, and each place it writes through a reference, gets a new, unconstrained value of its type;</li>
+<li><strong>then each <code>assume P</code> in the block holds</strong>, of the values after the block: so <code>b = *p</code> then <code>assume b &lt; 128</code> says what <code>b</code> is from then on.</li>
+</ul>
+<p>Nothing else from the block reaches the proof: not its arithmetic, its branches or the contracts of what it calls. A block's own <code>let</code>s end with it, as in any block.</p>
+<h3 id="what-a-pointer-may-write">What a pointer may write</h3>
+<p>A raw pointer borrows nothing, so it may outlive the <code>&amp;mut x</code> it was made from, and <code>x</code> may be assigned again while it does. The prover therefore counts as <strong>exposed</strong> each local whose <code>&amp;mut</code> the function takes anywhere (<code>&amp;mut x</code>, <code>&amp;mut x.f</code>, <code>&amp;mut a[i]</code>, and a method's <code>&amp;mut self</code>), and what each <code>&amp;mut</code> parameter points at. After each trusted block, and after each call of a function that may run trusted code (a trusted fn with a body, a function with a trusted block, or one that calls either), every exposed local gets a new, unconstrained value of its type, before the call's <code>ensures</code> or the block's <code>assume</code>s are believed:</p>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">trusted fn addr(x: &amp;mut u8) -&gt; *mut u8 = x as *mut u8
+
+trusted fn poke(p: *mut u8) {
+    *p = 7
+}
+
+fn stale() -&gt; u8 {
+    var x: u8 = 1
+    let p = addr(&amp;mut x)
+    x = 1
+    poke(p) // x is unknown from here: `poke` may have written it through p
+    x
+}
+</code></pre>
+<p>A local whose <code>&amp;mut</code> is never taken keeps its value and its facts across trusted code, and std's own trusted functions (std.vec(3), std.box(3), std.slice(3) <code>swap</code>) write only what their contracts say. Anything else a pointer reaches, memory Keel has no name for, is what the trusted code's contract and its reviewer vouch for.</p>
+<h2 id="assume">ASSUME</h2>
+<p><code>assume P</code> tells the prover to believe <code>P</code>. <code>P</code> is a contract expression (keel-contracts(7)): mathematical integers, quantifiers and <code>old</code> are allowed. It is allowed only in trusted code, a trusted function or a trusted block (T0011 elsewhere). In a trusted function it is a note for the reader, since nothing there is proven; in a block it is the block's only contract.</p>
+<h2 id="raw-pointers">RAW POINTERS</h2>
+<p><code>*T</code> points at a <code>T</code> it does not own; <code>*mut T</code> may also write it. A raw pointer is a plain value: it is Copy, it compares with <code>==</code> and <code>!=</code>, and it carries no borrow, so the ownership checker never ties it to what it points at. Verified code may hold, pass, store and compare pointers. The operations are trusted code's only (T0011 elsewhere):</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&amp;x as *T</code>, <code>&amp;mut x as *mut T</code></td>
+<td>the address of a place (a pointer to an element: <code>&amp;a[i] as *T</code>)</td>
+</tr>
+<tr>
+<td><code>p as *T</code></td>
+<td>a <code>*mut T</code> as a <code>*T</code> (only that way round)</td>
+</tr>
+<tr>
+<td><code>p as usize</code>, <code>n as *T</code>, <code>n as *mut T</code></td>
+<td>a pointer as its address, and an address as a pointer</td>
+</tr>
+<tr>
+<td><code>*p</code></td>
+<td>the <code>T</code> at <code>p</code>, read; and <code>*p = v</code> for a <code>*mut T</code>, written. <code>T</code> must be Copy</td>
+</tr>
+<tr>
+<td><code>p.add(n)</code></td>
+<td>the pointer <code>n</code> elements of <code>T</code> further on (<code>n: usize</code>)</td>
+</tr>
+<tr>
+<td><code>slice_from_raw(p, n)</code></td>
+<td><code>&amp;[T]</code> of the <code>n</code> elements at <code>p</code>; <code>slice_from_raw_mut(p, n)</code> for a <code>*mut T</code>, <code>&amp;mut [T]</code></td>
+</tr>
+</tbody>
+</table>
+<p>Nothing is checked about a pointer: that it is aligned, points into memory that is yours, or is not null. That is what the contract of the trusted code around it says, and what a reviewer checks. A slice made from a pointer borrows nothing Keel knows of, so it is kept no longer than the trusted code that made it needs.</p>
+<p>In proofs a pointer is an opaque value: two are equal or not, and nothing else is known of them.</p>
+<h2 id="extern-c">EXTERN C</h2>
+<p>An <code>extern "C" fn</code> declares a function written in C. It has a signature and a contract but no body, and its name is the C symbol it calls:</p>
+<!-- test: run W5 -->
+
+<pre><code class="language-keel">extern &quot;C&quot; fn write(fd: i32, buf: *u8, n: usize) -&gt; isize
+    ensures result &lt;= n as isize
+
+fn main() {
+    let msg: [u8; 3] = [104, 105, 10] // &quot;hi\n&quot;
+    var sent: isize = 0
+    trusted {
+        sent = write(1, &amp;msg[0] as *u8, msg.len)
+    }
+}
+</code></pre>
+<p>An extern is a trusted fn whose body is C (TRUSTED FUNCTIONS):</p>
+<ul>
+<li><strong>Calls:</strong> any exec code may call it. Its <code>requires</code> are proven at each call, and its <code>ensures</code> are assumed after it.</li>
+<li><strong>Writes:</strong> it may write through any pointer it is given or has kept, so its calls count as trusted code that may write (What a pointer may write).</li>
+<li><strong>What it cannot have</strong> (each <code>T0001</code>):</li>
+<li>a body;</li>
+<li>an ABI other than <code>"C"</code>;</li>
+<li>type parameters or <code>decreases</code>;</li>
+<li>a signature type outside the ABI below.</li>
+<li><strong>No variadics:</strong> a <code>...</code> among its parameters is <code>P0002</code>. A function such as <code>printf</code> needs a fixed-arity wrapper written in C, declared as an extern.</li>
+<li><strong>Names:</strong> the same C symbol may be declared by more than one extern, and by an extern and an <code>@export</code>. Keel binds each extern to its symbol by name only, so a C header's own prototype of <code>write</code> never meets Keel's.</li>
+</ul>
+<h3 id="exporting-to-c">Exporting to C</h3>
+<p><code>@export("name")</code> makes a function callable from C as the symbol <code>name</code>:</p>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">@export(&quot;percent_of&quot;)
+fn percent_of(part: u32, whole: u32) -&gt; u32
+    requires whole &gt; 0
+    requires part &lt;= whole
+    ensures result &lt;= 100
+= ((part as u64) * 100 / (whole as u64)) as u32
+</code></pre>
+<ul>
+<li><strong>What it marks:</strong> an exec function, verified or trusted, that is not generic and not a method, with an ABI signature.</li>
+<li><strong>The name:</strong></li>
+<li>is a C identifier, not a C keyword and not <code>main</code>;</li>
+<li>does not start with <code>_</code> or <code>keel_</code>;</li>
+<li>is used by no other <code>@export</code>.</li>
+<li>Keel cannot know every symbol a C library defines. A name such as <code>write</code> or <code>malloc</code> meets libc's at link time, and Keel's own runtime uses libc, so choose a name your program owns.</li>
+<li><strong>Its contract:</strong></li>
+<li><strong><code>ensures</code></strong> are proven as for any function, so C may rely on them.</li>
+<li><strong><code>requires</code>:</strong> Keel calls it as it calls any function, with its <code>requires</code> proven. Nothing proves them for C, so the symbol <code>name</code> checks each one at run time, in every build mode, before the body runs. A C caller that breaks one stops the program with <code>panic: requires of percent_of broken by its C caller</code> and exit status 101.</li>
+<li><strong>The check must be able to run:</strong> each such <code>requires</code> is built from parameters, constants, fields and <code>.len</code>, compared with <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> or <code>&gt;=</code> and joined with <code>&amp;&amp;</code>, <code>||</code> and <code>!</code>. Arithmetic, calls and quantifiers are <code>T0001</code>.</li>
+</ul>
+<h3 id="the-c-abi">The C ABI</h3>
+<table>
+<thead>
+<tr>
+<th>Keel</th>
+<th>C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>i8</code> <code>i16</code> <code>i32</code> <code>i64</code> <code>isize</code></td>
+<td><code>int8_t</code> <code>int16_t</code> <code>int32_t</code> <code>int64_t</code> <code>int64_t</code></td>
+</tr>
+<tr>
+<td><code>u8</code> <code>u16</code> <code>u32</code> <code>u64</code> <code>usize</code></td>
+<td><code>uint8_t</code> <code>uint16_t</code> <code>uint32_t</code> <code>uint64_t</code> <code>uint64_t</code></td>
+</tr>
+<tr>
+<td><code>bool</code></td>
+<td><code>bool</code></td>
+</tr>
+<tr>
+<td><code>*T</code>, <code>*mut T</code>, with <code>T</code> any type on this list</td>
+<td><code>T*</code></td>
+</tr>
+<tr>
+<td>a <code>@repr(C)</code> struct or enum (keel-layout(7)), by value</td>
+<td>the C struct or enum of the same layout</td>
+</tr>
+<tr>
+<td><code>()</code> as a result</td>
+<td><code>void</code></td>
+</tr>
+</tbody>
+</table>
+<p>References, slices, arrays, strings, and structs and enums without <code>@repr(C)</code> are <code>T0001</code> in an extern or exported signature, with a hint to pass a raw pointer. A reference handed to C could be kept past its borrow, and Keel's own layouts are not C's. An asm operand is a scalar: an integer, a <code>bool</code> or a raw pointer, never a struct.</p>
+<h2 id="inline-assembly">INLINE ASSEMBLY</h2>
+<p><code>asm(template, operands...)</code> runs machine instructions. It is trusted-only (<code>T0011</code> elsewhere), and it is an expression of type <code>()</code>:</p>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">trusted fn outb(port: u16, v: u8) {
+    asm(&quot;outb %al, %dx&quot;, in(&quot;al&quot;) v, in(&quot;dx&quot;) port)
+}
+
+trusted fn enable_interrupts() {
+    asm(&quot;sti&quot;)
+}
+
+trusted fn halt_forever() {
+    while true {
+        asm(&quot;cli&quot;)
+        asm(&quot;hlt&quot;)
+    }
+}
+
+trusted fn add(a: u64, b: u64) -&gt; u64 {
+    var x = a
+    asm(&quot;addq {1}, {0}&quot;, inout(reg) x, in(reg) b, clobber(&quot;cc&quot;))
+    x
+}
+</code></pre>
+<h3 id="the-template">The template</h3>
+<p>The template is a string in the assembler syntax the C compiler takes: AT&amp;T on x86_64, and the standard syntax on riscv64. Keel passes it through after one change:</p>
+<ul>
+<li><strong>Operands:</strong> <code>{0}</code>, <code>{1}</code> and so on are the operands, numbered in the order they are written, with clobbers not counted. <code>{}</code> is the next one after the last.</li>
+<li><strong>Braces:</strong> <code>{{</code> and <code>}}</code> are a literal brace.</li>
+<li><strong>Everything else</strong> reaches the assembler as written, <code>%</code> included: <code>%al</code> is the register <code>%al</code>.</li>
+</ul>
+<h3 id="operands">Operands</h3>
+<table>
+<thead>
+<tr>
+<th>Operand</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>in(reg) e</code></td>
+<td><code>e</code>'s value, in a register the compiler chooses</td>
+</tr>
+<tr>
+<td><code>in("dx") e</code></td>
+<td><code>e</code>'s value, in the register <code>dx</code></td>
+</tr>
+<tr>
+<td><code>out(reg) p</code>, <code>out("a0") p</code></td>
+<td>the instruction's result, written to the place <code>p</code> afterwards</td>
+</tr>
+<tr>
+<td><code>inout(reg) p</code>, <code>inout("a0") p</code></td>
+<td><code>p</code>'s value in, and the result written back to <code>p</code></td>
+</tr>
+<tr>
+<td><code>clobber("cc")</code>, <code>clobber("memory")</code></td>
+<td>the instruction changes the flags, or memory, or the register named</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Operand types:</strong> each operand is an integer, a <code>bool</code> or a raw pointer, and <code>T0001</code> otherwise.</li>
+<li><strong>Places:</strong> an <code>out</code> or <code>inout</code> operand is a place that may be written: a <code>var</code>, its fields and elements, or a <code>*mut T</code> dereference (<code>T0006</code> otherwise).</li>
+<li><strong>Register names:</strong> a named register is an identifier, <code>"al"</code> or <code>"a0"</code>. One register may be named once in an asm, and a named register may not also be clobbered (<code>T0001</code>).</li>
+<li><strong>What the compiler may do:</strong> an asm is never removed, duplicated, or moved across another asm.</li>
+<li><strong>The compiler's view of memory:</strong> it assumes memory is unchanged unless <code>clobber("memory")</code> says otherwise. An asm that writes memory, or that must stay in order with ordinary loads and stores (a fence, an MMIO barrier), says so.</li>
+<li><strong>The prover's view of memory:</strong> Keel's proofs assume nothing either way. After an asm, its <code>out</code> and <code>inout</code> places are unknown, and the enclosing trusted block's rule covers the rest.</li>
+</ul>
+<h3 id="examples">Examples</h3>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">// riscv64: wait for an interrupt, and read the cycle counter
+trusted fn wfi() {
+    asm(&quot;wfi&quot;)
+}
+
+trusted fn cycles() -&gt; u64 {
+    var c: u64 = 0
+    asm(&quot;rdcycle {0}&quot;, out(reg) c)
+    c
+}
+</code></pre>
+<p>The x86_64 functions above use <code>cli</code>, <code>sti</code> and <code>hlt</code>, which only kernel code may run. They compile into freestanding code today: keel-build(1) <code>--emit c</code>, then <code>cc -ffreestanding -c</code>. A bootable image comes with <code>--target freestanding-x86_64</code> (KEEL-084). The template is not checked against an architecture: an x86_64 instruction in a riscv64 build is the assembler's error.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p><code>T0011</code> a trusted-only construct (a raw pointer operation, <code>slice_from_raw</code>, <code>assume</code>, <code>asm</code>) outside trusted code. <code>T0001</code> a <code>trusted fn</code> without a body outside std, or a <code>trusted struct</code> outside std; an extern or <code>@export</code> that breaks a rule of EXTERN C (a body, its ABI, its signature types, type parameters, <code>decreases</code>, the export's name, or a <code>requires</code> the export cannot check at run time); or an attribute Keel does not know, or knows from keel-layout(7) but does not implement yet; an asm whose template or operands break a rule of INLINE ASSEMBLY (a placeholder with no operand, an unclosed brace, an operand type outside the C ABI, a register named twice or both used and clobbered, a register or clobber that is not an identifier). <code>T0006</code> an <code>out</code> or <code>inout</code> operand that cannot be written. <code>P0002</code> a <code>...</code> in an extern's parameters, or an asm operand that is not <code>in</code>, <code>out</code>, <code>inout</code> or <code>clobber</code>.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-audit.1.html">keel-audit(1)</a>, <a href="keel-layout.7.html">keel-layout(7)</a>, <a href="std.mmio.3.html">std.mmio(3)</a>, <a href="keel-ownership.7.html">keel-ownership(7)</a>, <a href="keel-build.1.html">keel-build(1)</a></p><p class="srcline">Source: <code>manual/keel-trusted.7.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#trusted-functions">TRUSTED FUNCTIONS</a></li><li class="l2"><a href="#trusted-blocks">TRUSTED BLOCKS</a></li><li class="l3"><a href="#what-a-pointer-may-write">What a pointer may write</a></li><li class="l2"><a href="#assume">ASSUME</a></li><li class="l2"><a href="#raw-pointers">RAW POINTERS</a></li><li class="l2"><a href="#extern-c">EXTERN C</a></li><li class="l3"><a href="#exporting-to-c">Exporting to C</a></li><li class="l3"><a href="#the-c-abi">The C ABI</a></li><li class="l2"><a href="#inline-assembly">INLINE ASSEMBLY</a></li><li class="l3"><a href="#the-template">The template</a></li><li class="l3"><a href="#operands">Operands</a></li><li class="l3"><a href="#examples">Examples</a></li><li class="l2"><a href="#diagnostics">DIAGNOSTICS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

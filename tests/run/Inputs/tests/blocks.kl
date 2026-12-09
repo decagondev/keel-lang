@@ -1,0 +1,40 @@
+// Input of tests/run/keel-test.ktest (KEEL-060): tests that pass, fail an expect, panic and
+// print, and a main that keel test does not run.
+use std.io
+
+fn double(x: u32) -> u32
+    requires x <= 1000
+    ensures result == 2 * x
+= 2 * x
+
+fn main() {
+    io.println("main ran")
+}
+
+test "double doubles" {
+    expect(double(2) == 4)
+    expect(double(0) == 0)
+}
+
+test "a false expect stops its test" {
+    io.println("before the expect")
+    expect(double(3) == 7)
+    io.println("never printed")
+}
+
+test "a panic stops only its test" {
+    let xs: [u32; 3] = [1, 2, 3]
+    if xs[1] == 2 { panic("as planned") }
+}
+
+test "prints as it runs" {
+    io.println("hello from a test")
+    var i: u32 = 0
+    while i < 3
+        invariant i <= 3
+        decreases 3 - i
+    {
+        i += 1
+    }
+    expect(i == 3)
+}

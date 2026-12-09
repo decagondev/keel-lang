@@ -1,0 +1,143 @@
+// must_pass: std.intern used from outside it (std.intern(3), KEEL-128). A client reasons about an
+// Interner as about its model, the texts by id: interning the same text twice gives the same id
+// and adds nothing, a new text gets the next id, get finds a text that is there and reports one
+// that is not, and text gives the bytes back. A StrMap keyed by text: insert then get, a second
+// insert of a key replacing its value and keeping the others', get reading it back. Hash on str: same
+// is ==, and equal texts hash alike.
+// RUN: %{keel} prove --diag=json %s
+use std.intern.{Interner, StrMap, unique}
+use std.map.{Hash}
+use std.alloc.{Alloc, AllocError, SysAlloc}
+
+/// The same text twice: one id, one text.
+fn twice<A: Alloc>(a: &mut A, t: &mut Interner)
+    requires t.count() == 0
+{
+    match t.intern(a, "x") {
+        Ok(i) => {
+            assert i == 0 && t.count() == 1 && t.name(0) == seq.of("x")
+            match t.intern(a, "x") {
+                Ok(j) => {
+                    assert t.name(j) == seq.of("x")
+                    if j != i { unique(t, i, j) } // no text is in it twice
+                    assert j == i
+                    assert t.count() == 1
+                }
+                Err(_) => { assert t.count() == 1 }
+            }
+            match t.get("x") {
+                Some(k) => { assert t.name(k) == seq.of("x") }
+                None => { assert false }
+            }
+            assert seq.of("x").len == 1
+        }
+        Err(_) => { assert t.count() == 0 }
+    }
+}
+
+/// A new text gets the next id; the old ones keep theirs.
+fn next<A: Alloc>(a: &mut A, t: &mut Interner, i: u32)
+    requires i < t.count()
+{
+    ghost let first = t.name(i)
+    ghost let n = t.count()
+    match t.intern(a, "a new name") {
+        Ok(j) => {
+            assert t.name(i) == first
+            assert t.name(j) == seq.of("a new name")
+            assert j < t.count() && (t.count() == n || (j == n && t.count() == n + 1))
+        }
+        Err(_) => { assert t.count() == n && t.name(i) == first }
+    }
+}
+
+/// A text get does not find is no id's.
+fn absent(t: &Interner, s: str) -> bool
+    ensures result ==> (forall i in 0..t.count(): t.name(i) != seq.of(s))
+{
+    match t.get(s) {
+        Some(_) => false
+        None => true
+    }
+}
+
+/// text gives an id's bytes back.
+fn back(t: &Interner, i: u32) -> usize
+    requires i < t.count()
+    ensures result == t.name(i).len
+{
+    let s = t.text(i)
+    s.len
+}
+
+/// Hash on str: its law makes same be ==, so equal texts hash alike.
+fn hashed(s: str, t: str) -> bool
+    ensures result == (seq.of(s) == seq.of(t))
+{
+    let alike = s.same(&t)
+    if alike { assert s.hash() == t.hash() }
+    alike
+}
+
+/// get after insert.
+fn lookup<A: Alloc>(a: &mut A, m: &mut StrMap<u64>) {
+    match m.insert(a, "k", 5) {
+        Ok(_) => {
+            match m.get("k") {
+                Some(v) => {}
+                None => { assert false }
+            }
+        }
+        Err(_) => {}
+    }
+}
+
+/// A map keyed by text: a value set, read back, replaced, with the other key's kept.
+fn values<A: Alloc>(a: &mut A, m: &mut StrMap<u64>)
+    requires m.count() == 0
+{
+    match m.insert(a, "one", 1) {
+        Ok(i) => {
+            assert m.key(i) == seq.of("one") && m.value(i) == 1
+            match m.insert(a, "two", 2) {
+                Ok(j) => {
+                    assert m.value(j) == 2
+                    match m.insert(a, "one", 11) {
+                        Ok(k) => {
+                            assert m.key(k) == seq.of("one") && m.value(k) == 11
+                            assert j < m.count()
+                        }
+                        Err(_) => {}
+                    }
+                }
+                Err(_) => { assert m.value(i) == 1 }
+            }
+        }
+        Err(_) => { assert m.count() == 0 }
+    }
+}
+
+fn main() {
+    var a = SysAlloc.new()
+    let made: Result<Interner, AllocError> = Interner.new(&mut a)
+    match made {
+        Ok(t) => {
+            var names = t
+            twice(&mut a, &mut names)
+            if names.len() > 0 { next(&mut a, &mut names, 0) }
+            let _ = absent(&names, "y")
+            if names.len() > 0 { let _ = back(&names, 0) }
+        }
+        Err(_) => {}
+    }
+    let _ = hashed("ab", "ab")
+    let made2: Result<StrMap<u64>, AllocError> = StrMap.new(&mut a)
+    match made2 {
+        Ok(m) => {
+            var map = m
+            values(&mut a, &mut map)
+            lookup(&mut a, &mut map)
+        }
+        Err(_) => {}
+    }
+}

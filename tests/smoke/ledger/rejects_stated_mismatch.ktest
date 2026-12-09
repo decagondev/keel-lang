@@ -1,0 +1,5 @@
+# LEDGER-006: check_ledger.py must reject this broken ledger (fixtures/stated_mismatch.md).
+# RUN: %{python} %S/check_ledger.py --ledger %S/fixtures/stated_mismatch.md --laws-dir %S/fixtures/laws --ctest-names %S/fixtures/ctest_names.txt
+# EXPECT-EXIT: 1
+# EXPECT-OUT: LEDGER-006: FIX-007 (line 8): level Stated but Enforced by is '`smoke_check_one`'
+# EXPECT-OUT: LEDGER-006: FIX-008 (line 9): level Tested but Enforced by is '—'

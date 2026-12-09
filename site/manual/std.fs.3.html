@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.fs(3) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a class="current" href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>STD.FS(3)</span><span>Keel Manual</span><span>STD.FS(3)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="stdfs3">std.fs(3)</h1>
+<h2 id="name">NAME</h2>
+<p>std.fs: reading and writing whole files on hosted targets</p>
+<p><strong>Available:</strong> W7 (KEEL-110)</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-keel">use std.fs.{read_file, write_file, FsError}
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<ul>
+<li><strong>Hosted targets only.</strong> It is Keel over five small C functions in keel's hosted runtime: open, size, read, write and close. A freestanding program that uses it fails to link.</li>
+<li><strong>Paths are <code>str</code>,</strong> as the operating system reads them, relative to the working directory. A path that holds a zero byte is <code>Failed</code>, with no file opened.</li>
+<li><strong>Whole files only.</strong> <code>read_file</code> reads the size the file had when it was opened: bytes appended after that are not read, and a file that shrinks while it is read is <code>Failed</code>. <code>write_file</code> creates the file or truncates it, then writes all of <code>data</code>.</li>
+<li><strong>Nothing is promised about contents.</strong> The prover knows nothing of what is on disk, so neither function's contract says what was read or what the file now holds. A program that reads back what it wrote must check it.</li>
+<li><strong>Every loop in it is proven to end:</strong> a read runs at most a file's size, and a write stops at the first call that writes nothing.</li>
+</ul>
+<h2 id="api">API</h2>
+<h3 id="fserror"><code>FsError</code></h3>
+<pre><code class="language-keel">pub enum FsError {
+    NotFound  // no such file, or a directory on the way does not exist
+    Denied    // the operating system refused it
+    NoMemory  // the allocator could not hold the file
+    Failed    // anything else: a read or write error, a zero byte in the path, a file over 2^62 bytes
+}
+</code></pre>
+<h3 id="read_file"><code>read_file</code></h3>
+<pre><code class="language-keel">pub fn read_file&lt;A: Alloc&gt;(a: &amp;mut A, path: str) -&gt; Result&lt;Vec&lt;u8&gt;, FsError&gt;
+</code></pre>
+<p>The bytes of the file at <code>path</code>.</p>
+<h3 id="write_file"><code>write_file</code></h3>
+<pre><code class="language-keel">pub fn write_file(path: str, data: &amp;[u8]) -&gt; Result&lt;(), FsError&gt;
+</code></pre>
+<p><code>data</code> as the whole of the file at <code>path</code>. On <code>Err</code> the file may hold part of <code>data</code>.</p>
+<h2 id="examples">EXAMPLES</h2>
+<!-- test: check W7 -->
+
+<pre><code class="language-keel">use std.fs.{read_file, write_file, FsError}
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+
+/// Copies one file to another: 0, or 1 if either failed.
+fn copy(from: str, to: str) -&gt; i32 {
+    var heap = SysAlloc.new()
+    let read: Result&lt;Vec&lt;u8&gt;, FsError&gt; = read_file(&amp;mut heap, from)
+    match read {
+        Ok(bytes) =&gt; match write_file(to, bytes.as_slice()) {
+            Ok(_) =&gt; 0
+            Err(_) =&gt; 1
+        }
+        Err(_) =&gt; 1
+    }
+}
+</code></pre>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="std.io.3.html">std.io(3)</a>, <a href="std.vec.3.html">std.vec(3)</a>, <a href="std.str.3.html">std.str(3)</a></p><p class="srcline">Source: <code>manual/std.fs.3.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#api">API</a></li><li class="l3"><a href="#fserror">FsError</a></li><li class="l3"><a href="#read_file">read_file</a></li><li class="l3"><a href="#write_file">write_file</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

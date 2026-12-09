@@ -1,0 +1,90 @@
+// must_fail: what Vec's and Box's contracts do not say must not prove (std.vec(3), std.box(3),
+// KEEL-074). Each trap is wrong: an index past the end (`get` and `set` require it in range), a
+// push that may have failed taken as done, a pop thought to leave the length, a vector thought
+// equal to another with other elements (and two Boxes of other values), a Box thought to keep
+// its old value after `set`, and a value thought to be in a Box that could not be made.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0001 @ 20:39
+// EXPECT-CODE: V0001 @ 23:5
+// EXPECT-CODE: V0002 @ 27:13
+// EXPECT-CODE: V0002 @ 36:13
+// EXPECT-CODE: V0008 @ 47:9
+// EXPECT-CODE: V0008 @ 56:13
+// EXPECT-CODE: V0002 @ 63:13
+// EXPECT-CODE: V0008 @ 75:17
+use std.alloc.{Alloc, SysAlloc}
+use std.vec.{Vec}
+use std.box.{Box}
+
+fn past_the_end(v: &Vec<u8>) -> u8 = *v.get(v.len())
+
+fn set_past_the_end(v: &mut Vec<u8>) {
+    v.set(0, 1)
+}
+
+fn push_may_fail<A: Alloc>(a: &mut A) -> usize
+    ensures result == 1
+{
+    var v: Vec<u8> = Vec.new()
+    let r = v.push(a, 1)
+    v.len()
+}
+
+fn pop_keeps_length(v: &mut Vec<u8>)
+    requires v.view().len > 0
+    ensures v.view().len == old(v.view()).len
+{
+    let x = v.pop()
+}
+
+fn not_alike<A: Alloc>(a: &mut A) {
+    var v: Vec<u8> = Vec.new()
+    var w: Vec<u8> = Vec.new()
+    let p = v.push(a, 5)
+    let q = w.push(a, 6)
+    if p.is_ok() && q.is_ok() {
+        assert v.view() == w.view()
+    }
+}
+
+fn set_keeps<A: Alloc>(a: &mut A) {
+    match Box.new(a, 1u8) {
+        Ok(b) => {
+            var c = b
+            c.set(2)
+            assert *c.get() == 1
+        }
+        Err(_) => {}
+    }
+}
+
+fn made_or_not<A: Alloc>(a: &mut A) -> u8
+    ensures result == 3
+= match Box.new(a, 3u8) {
+    Ok(b) => *b.get()
+    Err(_) => 0
+}
+
+fn boxes_not_alike<A: Alloc>(a: &mut A) {
+    let p = Box.new(a, 5u8)
+    let q = Box.new(a, 6u8)
+    match p {
+        Ok(b) => match q {
+            Ok(c) => {
+                assert b == c
+            }
+            Err(_) => {}
+        }
+        Err(_) => {}
+    }
+}
+
+fn uses() {
+    var heap = SysAlloc.new()
+    let n = push_may_fail(&mut heap)
+    not_alike(&mut heap)
+    set_keeps(&mut heap)
+    let m = made_or_not(&mut heap)
+    boxes_not_alike(&mut heap)
+}

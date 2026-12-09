@@ -1,0 +1,23 @@
+// A fixture benchmark (KEEL-061): 3 million xorshift64 steps, as sum.c does.
+use std.io
+
+fn next(s: u64) -> u64 {
+    var x = s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    x
+}
+
+fn main() {
+    var seed: u64 = 88172645463325252
+    var k: u32 = 0
+    while k < 3000000
+        decreases 3000000 - k
+    {
+        seed = next(seed)
+        k += 1
+    }
+    io.print_u64(seed)
+    io.println("")
+}

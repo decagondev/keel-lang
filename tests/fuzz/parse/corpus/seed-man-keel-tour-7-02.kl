@@ -1,0 +1,5 @@
+let x = 5            // immutable
+var n: u64 = 0       // mutable
+n += x as u64        // no implicit conversions; `as` is checked by proof
+
+fn square(x: i32) -> i64 = x as i64 * x as i64      // expression body

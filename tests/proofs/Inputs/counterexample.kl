@@ -1,0 +1,7 @@
+// KEEL-034: counterexamples name the source variables the failure is about, at their values
+// on the failing path; `unrelated` is not mentioned by any of them.
+fn f(a: u32, b: u32, unrelated: u32) -> u32 {
+    let s = a + 1
+    let t = s * 2
+    t + b
+}

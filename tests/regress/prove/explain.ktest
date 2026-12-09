@@ -1,0 +1,6 @@
+# Golden: keel prove --explain (KEEL-039, keel-prove(1) EXPLAIN): each obligation with its code,
+# place, status, goal and what the path knows. Proven ones, a function with none, a failed and an
+# unsupported one (whose diagnostics come first), a name that is not a function (exit 2), and
+# the JSON form. Without the cache, so every status is the solver's. READ it after --update.
+# RUN: cd %S; for f in clamp half none; do echo "== $f"; %{keel} prove --no-cache --explain $f Inputs/explain.kl; echo "exit $?"; done; echo "== bad, through_a_call"; %{keel} prove --no-cache --explain bad Inputs/explain-fails.kl; %{keel} prove --no-cache -q --explain through_a_call Inputs/explain-fails.kl | sed -n '/^fn through_a_call/,$p'; echo "== nosuch"; %{keel} prove --no-cache --explain nosuch Inputs/explain.kl 2>&1; echo "exit $?"; echo "== json"; %{keel} prove --no-cache --diag=json --explain half Inputs/explain.kl
+# EXPECT-OUT-FILE: golden/explain.txt

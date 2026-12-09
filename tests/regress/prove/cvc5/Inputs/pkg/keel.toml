@@ -1,0 +1,7 @@
+[package]
+name = "pkg"
+version = "0.1.0"
+keel = "0.0"
+
+[proof]
+solver = "cvc5"

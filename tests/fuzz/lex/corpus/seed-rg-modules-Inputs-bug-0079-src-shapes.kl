@@ -1,0 +1,3 @@
+pub enum D { A }
+pub enum D { B }
+pub enum E { C }

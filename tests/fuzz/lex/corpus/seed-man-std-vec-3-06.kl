@@ -1,0 +1,3 @@
+pub fn push<A: Alloc>(&mut self, a: &mut A, x: T) -> Result<(), AllocError>
+    ensures result.is_ok() ==> self.view() == old(self.view()).push(x)
+    ensures result.is_err() ==> self.view() == old(self.view())

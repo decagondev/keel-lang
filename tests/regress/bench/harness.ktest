@@ -1,0 +1,8 @@
+# bench/run.py, the harness of Keel against C (KEEL-061, bench/README.md), on fixture benchmarks:
+# programs that agree pass --check; a C program that prints another checksum fails, naming both; a
+# benchmark with no <name>.c (the same algorithm in C) is refused; a run within --max-ratio is
+# recorded in the history, and one above it fails and is not recorded; and --validate finds each
+# kind of mistake in a history file. Times are masked: only the verdicts are checked. --no-jcc-pad
+# keeps the output the same on every host (BUG-0072 pads only where the assembler can).
+# RUN: cd %S/Inputs; T=$(mktemp -d); R="%{python} %S/../../../bench/run.py --keel %{keel} --no-jcc-pad"; $R --dir agree --check; echo "exit $?"; $R --dir differ --check; echo "exit $?"; $R --dir lone --check 2>&1; echo "exit $?"; $R --dir agree --runs 1 --max-ratio 1000 --history $T/h.json --record | sed -E 's/[0-9]+\.[0-9]+ s/T s/g; s/ratio [0-9.]+/ratio R/g'; echo "exit $?"; $R --dir agree --runs 1 --max-ratio 0.000001 --history $T/h.json --record 2>&1 | sed -E 's/[0-9]+\.[0-9]+ s/T s/g; s/ratio [0-9.]+/ratio R/g'; %{python} -c "import json,sys; print(len(json.load(open(sys.argv[1]))), 'run recorded')" $T/h.json; $R --validate --dir agree --history $T/h.json; $R --validate --dir agree --history history/good.json; $R --validate --dir agree --history history/bad.json 2>&1; echo "exit $?"; rm -r $T
+# EXPECT-OUT-FILE: golden/harness.txt

@@ -1,0 +1,11 @@
+pub struct Pt { pub x: u32, y: u32 }
+
+impl Pt {
+    pub fn origin() -> Pt = Pt { x: 0, y: 0 }
+    fn secret(&self) -> u32 = self.y
+    fn make() -> Pt = Pt { x: 1, y: 1 }
+}
+
+fn hidden() -> u32 = 7
+
+pub fn shown() -> u32 = 1

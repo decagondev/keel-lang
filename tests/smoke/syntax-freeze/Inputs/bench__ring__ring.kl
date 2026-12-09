@@ -1,0 +1,70 @@
+// bench/ring (KEEL-061): the bounded FIFO of examples/ring.kl, with 1024 slots and its struct
+// invariant, driven by 2^25 pseudo-random pushes and pops. ring.c is the same queue in C; both
+// print the same checksum.
+use std.io
+use std.num
+
+const CAP: usize = 1024
+
+const STEPS: u32 = 33554432
+
+struct Ring {
+    buf: [u32; CAP]
+    head: usize
+    len: usize
+} invariant head < CAP && len <= CAP
+
+impl Ring {
+    /// Appends x at the back. Returns false (and changes nothing) if full.
+    fn push(&mut self, x: u32) -> bool
+        ensures result == (old(self.len) < CAP)
+    {
+        if self.len == CAP { return false }
+        self.buf[(self.head + self.len) % CAP] = x
+        self.len += 1
+        true
+    }
+
+    /// Removes and returns the front element.
+    fn pop(&mut self) -> Option<u32>
+        ensures (result == None) == (old(self.len) == 0)
+    {
+        if self.len == 0 { return None }
+        let x = self.buf[self.head]
+        self.head = (self.head + 1) % CAP
+        self.len -= 1
+        Some(x)
+    }
+}
+
+/// xorshift64 (Marsaglia): the generator both sides share.
+fn next(s: u64) -> u64 {
+    var x = s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    x
+}
+
+fn main() {
+    var r = Ring { buf: [0; CAP], head: 0, len: 0 }
+    var seed: u64 = 88172645463325252
+    var check: u64 = 0
+    var k: u32 = 0
+    while k < STEPS
+        decreases STEPS - k
+    {
+        seed = next(seed)
+        if seed % 8 < 5 { // pushes a little more often than pops: the queue fills, then is full
+            if !r.push(num.trunc(seed >> 32)) { check = check +% 1 }
+        } else {
+            match r.pop() {
+                Some(x) => { check = check *% 31 +% (x as u64) }
+                None => { check = check +% 7 }
+            }
+        }
+        k += 1
+    }
+    io.print_u64(check)
+    io.println("")
+}

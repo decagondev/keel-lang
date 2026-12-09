@@ -1,0 +1,12 @@
+// N0006: `result` only in `ensures`.
+// RUN: %{resolvedump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: N0006 @ 7:14
+// EXPECT-CODE: N0006 @ 10:12
+fn f(x: u32) -> u32
+    requires result > 0
+    ensures result == x
+{
+    assert result == x
+    x
+}

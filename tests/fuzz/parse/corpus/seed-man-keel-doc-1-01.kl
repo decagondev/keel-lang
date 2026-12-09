@@ -1,0 +1,19 @@
+/// A counter that never passes its limit.
+///
+/// Use `tick` to count:
+/// - it stops at `limit`;
+/// - it never overflows.
+pub struct Counter {
+    pub count: u32
+    limit: u32
+} invariant count <= limit
+
+/// One more, unless it is at its limit.
+pub fn tick(c: Counter) -> Counter
+    ensures result.count == (if c.count < c.limit { c.count + 1 } else { c.count })
+= if c.count < c.limit { Counter { count: c.count + 1, limit: c.limit } } else { c }
+
+fn main() {
+    let c = tick(Counter { count: 0, limit: 2 })
+    assert(c.count == 1)
+}

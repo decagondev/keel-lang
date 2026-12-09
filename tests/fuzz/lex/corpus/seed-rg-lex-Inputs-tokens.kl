@@ -1,0 +1,8 @@
+/// Doc.
+fn add(a: u32, b: u32) -> u32
+    ensures result == a + b
+= a + b
+
+let s = "hi\n" // trailing
+let c = b'x'
+let _ = x <==> y; z ..= 9

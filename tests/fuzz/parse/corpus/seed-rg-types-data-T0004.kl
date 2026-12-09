@@ -1,0 +1,20 @@
+// T0004 (KEEL-026): unknown, repeated and missing fields in struct literals, unknown fields and
+// methods (with did-you-mean), and unknown fields in struct patterns.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0004 @ 15:39
+// EXPECT-CODE: T0004 @ 16:33
+// EXPECT-CODE: T0004 @ 17:19
+// EXPECT-CODE: T0004 @ 18:33
+// EXPECT-CODE: T0004 @ 19:27
+// EXPECT-CODE: T0004 @ 20:46
+struct Point { x: i32, y: i32 }
+impl Point {
+    fn norm(&self) -> i32 = self.x + self.y
+}
+fn a() -> Point = Point { x: 1, y: 2, z: 3 }
+fn b() -> Point = Point { x: 1, x: 2, y: 3 }
+fn c() -> Point = Point { x: 1 }
+fn d(p: Point) -> i32 = p.x + p.yy
+fn e(p: Point) -> i32 = p.nrom()
+fn f(p: Point) -> i32 = match p { Point { x, w: 0 } => x, _ => 0 }

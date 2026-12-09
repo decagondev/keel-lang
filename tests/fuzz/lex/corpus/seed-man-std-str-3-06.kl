@@ -1,0 +1,1 @@
+pub spec fn decode(s: str, i: int) -> int

@@ -1,0 +1,68 @@
+// run: inline assembly (KEEL-082, keel-trusted(7) INLINE ASSEMBLY) on every compiler and level,
+// and under ASan and UBSan, on the x86_64 host. `{n}` placeholders, `inout` and `in`, named
+// registers (register variables), outputs to a field, an element and `*p` of a `*mut`, a
+// memory clobber around a store through a pointer, `%` written as-is, and an asm whose ins are
+// computed by calls just before it (they must not disturb its named registers).
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 42
+// EXPECT-OUT: 9
+// EXPECT-OUT: 16
+// EXPECT-OUT: 7
+// EXPECT-OUT: 3
+// EXPECT-OUT: 11
+// EXPECT-OUT: 5
+// EXPECT-OUT: 30
+use std.io
+
+struct Pair {
+    a: u64
+    b: u64
+}
+
+trusted fn add(a: u64, b: u64) -> u64 {
+    var x = a
+    asm("addq {1}, {0}", inout(reg) x, in(reg) b, clobber("cc"))
+    x
+}
+
+trusted fn via_eax(v: u32) -> u32 {
+    var r: u32 = 0
+    asm("movl %ecx, %eax", out("eax") r, in("ecx") v)
+    r
+}
+
+fn ten() -> u64 = 10
+
+fn twenty() -> u64 = 20
+
+trusted fn sum_in_named(x: u64, y: u64) -> u64 {
+    var r: u64 = 0
+    asm("leaq ({1}, {2}), {0}", out("rax") r, in("rsi") x, in("rdi") y)
+    r
+}
+
+fn main() {
+    io.println_u64(add(40, 2))
+    io.println_u64(via_eax(9) as u64)
+    var z: u64 = 2
+    var p = Pair { a: 0, b: 0 }
+    var arr: [u64; 2] = [0, 0]
+    var cell: u64 = 0
+    trusted {
+        asm("shlq $3, {0}", inout(reg) z, clobber("cc"))
+        asm("movq $7, {0}", out(reg) p.b)
+        asm("movq $3, {0}", out(reg) arr[1])
+        let q = &mut cell as *mut u64
+        asm("movq $11, {0}", out(reg) *q)
+    }
+    io.println_u64(z)
+    io.println_u64(p.b)
+    io.println_u64(arr[1])
+    io.println_u64(cell)
+    trusted {
+        let q = &mut cell as *mut u64
+        asm("movq $5, ({0})", in(reg) q, clobber("memory"))
+    }
+    io.println_u64(cell)
+    io.println_u64(sum_in_named(ten(), twenty()))
+}

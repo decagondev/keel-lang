@@ -1,0 +1,4 @@
+# LIVING-001: code changes with a complete DEVLOG entry pass.
+# RUN: sh %S/scenario.sh %t/r code entry
+# RUN: cd %t/r && %{python} %S/../../../tools/ci/check_living_docs.py --base main
+# EXPECT-OUT: living docs OK: DEVLOG entry present (1 code, 0 doc file(s) changed)

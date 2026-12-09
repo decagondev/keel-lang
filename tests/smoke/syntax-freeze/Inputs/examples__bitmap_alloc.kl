@@ -1,0 +1,43 @@
+// examples/bitmap_alloc.kl: a frame allocator that provably never
+// hands out a frame twice and never frees a free frame.
+
+pub const FRAMES: usize = 1024
+
+pub struct FrameMap {
+    used: [bool; FRAMES]
+}
+
+pub fn new() -> FrameMap = FrameMap { used: [false; FRAMES] }
+
+impl FrameMap {
+    /// Allocates a free frame and marks it used.
+    pub fn alloc(&mut self) -> Option<usize>
+        ensures match result {
+            Some(f) => f < FRAMES &&
+                !old(self.used[f]) &&
+                self.used[f] &&
+                (forall g in 0..FRAMES: g != f ==> self.used[g] == old(self.used[g]))
+            None => forall g in 0..FRAMES: self.used[g] && self.used[g] == old(self.used[g])
+        }
+    {
+        for f in 0..FRAMES
+            invariant forall g in 0..f: self.used[g]
+            invariant forall g in 0..FRAMES: self.used[g] == old(self.used[g])
+        {
+            if !self.used[f] {
+                self.used[f] = true
+                return Some(f)
+            }
+        }
+        None
+    }
+
+    /// Frees a frame. Freeing a free frame does not compile.
+    pub fn free(&mut self, f: usize)
+        requires f < FRAMES && self.used[f]
+        ensures !self.used[f]
+        ensures forall g in 0..FRAMES: g != f ==> self.used[g] == old(self.used[g])
+    {
+        self.used[f] = false
+    }
+}

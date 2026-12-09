@@ -1,0 +1,36 @@
+// must_fail: what a definition in one branch says holds only on that branch (BUG-0039). A value
+// defined from machine arithmetic in a branch (`let x = c - 48` where `c >= 48`), a struct field
+// or a variant payload built from one, must not lend its type's range to the other branches: here
+// each would make `c >= 48` (or 47) known everywhere, and so prove the false claim about the
+// else branch. One trap per function.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 13:13
+// EXPECT-CODE: V0002 @ 27:13
+// EXPECT-CODE: V0002 @ 31:13
+// EXPECT-CODE: V0002 @ 35:13
+fn let_in_a_branch(c: u8) -> u8
+    ensures result == 0 ==> c > 57 // false for c < 48
+{
+    if c >= 48 && c <= 57 {
+        let x = c - 48
+        return x + 1
+    }
+    0
+}
+
+struct P {
+    x: u8
+}
+
+fn field_in_a_branch(c: u8) -> P
+    ensures result.x == 0 ==> c > 57 || c == 47 // false for c < 47
+= if c >= 48 && c <= 57 { P { x: c - 47 } } else { P { x: 0 } }
+
+fn payload_in_a_branch(c: u8) -> Option<u8>
+    ensures result == None ==> c > 57 // false for c < 48
+= if c >= 48 && c <= 57 { Some(c - 48) } else { None }
+
+fn error_payload_in_a_branch(c: u8) -> Result<u8, u8>
+    ensures match result { Ok(_) => true, Err(_) => c < 47 || c > 57 } // false for c == 47
+= if c >= 48 && c <= 57 { Ok(c - 48) } else { Err(c) }

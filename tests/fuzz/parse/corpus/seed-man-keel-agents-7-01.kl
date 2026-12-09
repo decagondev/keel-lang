@@ -1,0 +1,106 @@
+use std.io
+
+/// A bounded counter: the invariant holds for every value of the type.
+pub struct Counter {
+    pub n: u32
+} invariant n <= 100
+
+pub enum Shape { Dot, Square(u32) }
+
+/// Fields one per line, no commas; an array field, filled by a repeat literal.
+pub struct Buf {
+    data: [u8; 4]
+    len: usize
+} invariant len <= 4
+
+pub fn new_buf() -> Buf = Buf { data: [0; 4], len: 0 }
+
+/// Several `ensures`: every one must hold.
+pub fn sign(x: i32) -> i32
+    ensures -1 <= result && result <= 1
+    ensures (x > 0) == (result == 1)
+= if x > 0 { 1 } else if x < 0 { -1 } else { 0 }
+
+/// Pairwise order (keel-proving(7) QUANTIFIERS).
+spec fn sorted(a: &[u32]) -> bool = forall i in 0..a.len: forall j in i..a.len: a[i] <= a[j]
+
+pub fn area(s: Shape) -> u64
+    ensures match s {
+        Dot => result == 0
+        Square(w) => result == (w as u64) * (w as u64)
+    }
+= match s {
+    Dot => 0
+    Square(w) => (w as u64) * (w as u64)
+}
+
+impl Counter {
+    /// One more, saturating at 100.
+    pub fn bump(&mut self)
+        ensures self.n == (if old(self.n) < 100 { old(self.n) + 1 } else { 100 })
+    {
+        if self.n < 100 { self.n += 1 }
+    }
+}
+
+/// The index of the first zero, if any.
+pub fn first_zero(a: &[u32]) -> Option<usize>
+    ensures match result {
+        Some(i) => i < a.len && a[i] == 0
+        None => forall i in 0..a.len: a[i] != 0
+    }
+{
+    var i: usize = 0
+    while i < a.len
+        invariant i <= a.len
+        invariant forall j in 0..i: a[j] != 0
+        decreases a.len - i
+    {
+        if a[i] == 0 { return Some(i) }
+        i += 1
+    }
+    None
+}
+
+/// The sum of the bytes, bounded by the length.
+pub fn total(a: &[u8]) -> u64
+    requires a.len <= 1000
+    ensures result <= 255 * (a.len as u64)
+{
+    var s: u64 = 0
+    for i in 0..a.len
+        invariant s <= 255 * (i as u64)
+    {
+        s += a[i] as u64
+    }
+    s
+}
+
+/// A fact proven once, used wherever it is called.
+lemma small_sum(a: u64, b: u64)
+    requires a <= 10 && b <= 10
+    ensures a + b <= 20
+{}
+
+law counter_bounded(c: Counter): c.n <= 100
+
+fn main() {
+    var c = Counter { n: 99 }
+    c.bump()
+    c.bump()
+    assert(c.n == 100)
+    let xs: [u32; 3] = [4, 0, 7]
+    match first_zero(&xs) {
+        Some(i) => io.println_u64(i as u64)
+        None => io.println("none")
+    }
+    let w: u8 = 250
+    assert(w +% 10 == 4)
+    assert(sign(-5) == -1)
+    assert(new_buf().len == 0)
+    io.println_u64(area(Shape.Square(3)))
+}
+
+test "a dot has no area" {
+    expect(area(Shape.Dot) == 0)
+}

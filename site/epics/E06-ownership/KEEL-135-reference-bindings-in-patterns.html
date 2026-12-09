@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-135: Reference bindings in patterns · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E06</h4><a href="../../epics/E06-ownership/KEEL-070-kir-lowering.html">KEEL-070: KIR lowering</a><a href="../../epics/E06-ownership/KEEL-071-init-and-move-analysis.html">KEEL-071: Init and move analysis</a><a href="../../epics/E06-ownership/KEEL-072-borrow-checking-with-second-class-references.html">KEEL-072: Borrow checking with second-class references</a><a href="../../epics/E06-ownership/KEEL-073-drop-elaboration.html">KEEL-073: Drop elaboration</a><a href="../../epics/E06-ownership/KEEL-074-alloc-box-vec.html">KEEL-074: Alloc, Box, Vec</a><a href="../../epics/E06-ownership/KEEL-075-independent-ownership-validator.html">KEEL-075: Independent ownership validator</a><a class="current" href="../../epics/E06-ownership/KEEL-135-reference-bindings-in-patterns.html">KEEL-135: Reference bindings in patterns</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E06-ownership</div><h1 id="keel-135-reference-bindings-in-patterns">KEEL-135: Reference bindings in patterns</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E06: Ownership and Memory</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W7 Self-Hosting</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S7.2 Self-host the front end</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-10.1: as a maintainer, I want the compiler written in Keel, so that we dogfood the language every day</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-072-borrow-checking-with-second-class-references.html">KEEL-072</a>, <a href="../E08-stdlib/KEEL-132-map-with-owned-values.html">KEEL-132</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Todo</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>A <code>match</code> through a reference binds its payloads by value, so a payload that is not <code>Copy</code> cannot be bound at all: <code>match s { Full(_, v) =&gt; ... }</code> with <code>s: &amp;Slot</code> holding a <code>Vec</code> is O0007 (a move out of a reference). An <code>Option&lt;Vec&lt;T&gt;&gt;</code> behind a <code>&amp;</code> cannot be looked into, nor can any owning enum. Found in KEEL-132 (2026-11-30), which worked around it by keeping std.map's values in their own <code>Vec</code>. The self-hosted resolver (KEEL-113) will hold owning enums behind references.</p>
+<p>Proposal: through <code>&amp;x</code>, a binding of a payload that is not <code>Copy</code> is a <code>&amp;T</code> to it, and through <code>&amp;mut x</code> a <code>&amp;mut T</code>. Today every such program is O0007, so no program that compiles changes meaning. A <code>Copy</code> payload still binds a copy.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>keel-ownership(7) PATTERNS and BORROWS, keel-control(7) <code>match</code>, keel-errors(7) O0007.</p>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[ ] Types: a binding's type through a reference, by <code>Copy</code></li>
+<li>[ ] Ownership: the binding borrows the subject's place for as long as it is used; through <code>&amp;mut</code>, exclusively</li>
+<li>[ ] VC: a reference binding reads the payload, and a write through a <code>&amp;mut</code> one writes it</li>
+<li>[ ] cgen: the binding is the payload's address</li>
+<li>[ ] std.map: decide whether its values go back into the slots (one Vec, one lookup)</li>
+<li>[ ] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> and <code>living/CHANGELOG.md</code></li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li><code>fn first(o: &amp;Option&lt;Vec&lt;u8&gt;&gt;) -&gt; usize</code> with <code>Some(v) =&gt; v.len()</code> proves and runs</li>
+<li>O0007 stays for a by-value move out of a reference that cannot be a borrow</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Regression tests for every diagnostic and behaviour added</li>
+</ul><p class="srcline">Source: <code>epics/E06-ownership/KEEL-135-reference-bindings-in-patterns.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,3 @@
+pub lemma sum_split(a: seq<int>, lo: int, k: int, hi: int)
+    requires lo <= k <= hi
+    ensures sum(a, lo, hi) == sum(a, lo, k) + sum(a, k, hi)

@@ -1,0 +1,8 @@
+// keel-build(1) TARGETS (KEEL-084): a freestanding program has no `fn main()`; it exports its
+// entry point. C0003 at `main`, and no C0002, since nothing needs a main to run.
+// RUN: %{keel} build --target freestanding-x86_64 --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: C0003 @ 7:1
+
+fn main() {
+}

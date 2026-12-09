@@ -1,0 +1,3 @@
+pub fn pow2(n: u32) -> u64
+    requires n < 64
+    ensures result == two_to(n)

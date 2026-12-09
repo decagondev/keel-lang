@@ -1,0 +1,9 @@
+// L0001: a character that cannot start a token. One run of bad characters is one diagnostic.
+// RUN: %{keel} check --stop-after=lex --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: L0001 @ 7:9
+// EXPECT-CODE: L0001 @ 8:8
+// EXPECT-CODE: L0001 @ 9:13
+let a = $$$
+let café = 1
+let b = 0b102

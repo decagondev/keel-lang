@@ -1,0 +1,6 @@
+pub fn binary_search<T: Ord>(a: &[T], x: &T) -> Option<usize>
+    requires sorted(a)
+    ensures match result {
+        Some(i) => i < a.len && a[i].cmp(x) == Equal
+        None => forall i in 0..a.len: a[i].cmp(x) != Equal
+    }

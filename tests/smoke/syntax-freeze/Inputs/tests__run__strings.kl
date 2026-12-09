@@ -1,0 +1,9 @@
+// run: string literals reach the program byte for byte: escapes, quotes, UTF-8, an embedded NUL.
+// RUN: sh %S/run_matrix.sh %{keel} %s | od -c | sed 's/  */ /g'
+// EXPECT-OUT: 0000000 h i \t " q " \ e 303 251 \0 ! \n
+// EXPECT-OUT: 0000015
+use std.io
+
+fn main() {
+    io.println("hi\t\"q\"\\e\u{E9}\0!")
+}

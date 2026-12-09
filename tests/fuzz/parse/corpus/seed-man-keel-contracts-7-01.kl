@@ -1,0 +1,5 @@
+fn f(params) -> T
+    requires P          // caller must prove P
+    ensures Q           // f must prove Q (may use `result` and `old(e)`)
+    decreases M         // for recursive f
+{ ... }

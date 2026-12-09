@@ -1,0 +1,6 @@
+# keel build: when the C compiler fails on the generated C, that is C0001, a keel bug: exit 4,
+# with the command (which has -O2 for --release) in the note.
+# RUN: FAKE_CC=fail CC="sh %S/fake_cc.sh" %{keel} build --release --diag=json %S/../../../examples/add.kl > out.json; test $? -eq 4
+# RUN: grep -q -- '-O2' cc_args.txt && grep -q 'something keel generated is not C' out.json
+# RUN: cat out.json
+# EXPECT-CODE: C0001

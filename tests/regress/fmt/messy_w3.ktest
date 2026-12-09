@@ -1,0 +1,6 @@
+# Golden: W3 items and expressions in keel-fmt(1) LAYOUT rules 12-14: one field per line with the
+# invariant on the brace line, variants and struct literal fields on one line, one match arm per
+# line with nothing aligned, a blank line between impl items, and a struct literal in an `if`
+# condition kept in parentheses (P0003). READ it after --update.
+# RUN: %{parsedump} --print %S/Inputs/messy_w3.kl
+# EXPECT-OUT-FILE: golden/messy_w3.txt

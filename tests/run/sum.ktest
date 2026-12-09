@@ -1,0 +1,4 @@
+# examples/sum.kl, proven and run through the whole C matrix (KEEL-036: its loop proves; it ran
+# unproven in tests/run/unproven/ under KEEL-056 until then).
+# RUN: sh %S/run_matrix.sh %{keel} %S/../../examples/sum.kl
+# EXPECT-OUT: 55

@@ -1,0 +1,4 @@
+# Golden: every name use in examples/door.kl and what it resolves to. The bare variants (`Open`,
+# `Push`) are deferred to the type checker (keel-modules(7)). READ it after --update.
+# RUN: %{resolvedump} --uses %S/../../../examples/door.kl
+# EXPECT-OUT-FILE: golden/door-uses.txt

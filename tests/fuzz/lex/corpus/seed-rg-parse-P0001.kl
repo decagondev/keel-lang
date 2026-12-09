@@ -1,0 +1,11 @@
+// P0001: expected an expression. Each mistake below gives exactly one diagnostic.
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0001 @ 9:1
+// EXPECT-CODE: P0001 @ 10:14
+// EXPECT-CODE: P0001 @ 11:10
+fn f() {
+    let a = 1 +
+}
+fn g() = h(1,, 2)
+fn k() = )

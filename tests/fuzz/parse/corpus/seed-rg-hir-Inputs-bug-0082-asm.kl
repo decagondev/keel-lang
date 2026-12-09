@@ -1,0 +1,11 @@
+// BUG-0082: the HIR dump of inline asm. `keel check --dump-hir` threw `array::at` on an asm
+// expression, the one kind its table of names lacked.
+trusted fn halt() {
+    asm("hlt")
+}
+
+trusted fn add(x: u64, y: u64) -> u64 {
+    var r: u64 = x
+    asm("add {}, {}", inout(reg) r, in(reg) y)
+    r
+}

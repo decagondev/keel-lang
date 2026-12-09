@@ -1,0 +1,24 @@
+// examples/door.kl: a state machine whose rules are laws.
+
+pub enum State { Open, Closed, Locked }
+
+pub enum Event { Push, Pull, Lock, Unlock }
+
+pub fn step(s: State, e: Event) -> State = match s {
+    Open => if e == Push { Closed } else { Open }
+    Closed => match e {
+        Pull => Open
+        Lock => Locked
+        _ => Closed
+    }
+    Locked => if e == Unlock { Closed } else { Locked }
+}
+
+/// A door can never be locked while it is open.
+law no_lock_while_open(e: Event): step(Open, e) != Locked
+
+/// Only Unlock leaves the Locked state.
+law locked_needs_unlock(e: Event): e != Unlock ==> step(Locked, e) == Locked
+
+/// Every state can reach Open within two events.
+law always_escapable(s: State): exists (a: Event, b: Event): step(step(s, a), b) == Open

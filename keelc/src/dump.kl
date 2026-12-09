@@ -1,0 +1,226 @@
+// keelc-parse's tree dump (KEEL-112): what `keel check --dump-ast` prints for the same file
+// (compiler/ast/src/ast.cpp, dump and the Walker), byte for byte. Each node is a line: two spaces
+// per level, its kind, its label if it has one, and its span as `line:col-line:col`.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use token.{Token}
+use ast.{Tag, Node, Tree}
+use out.{Out}
+
+fn continuation(b: u8) -> bool = b >= 128 && b < 192
+
+/// Where each line starts: 0, then after each newline (SourceMap::lines).
+pub fn line_starts(a: &mut SysAlloc, src: &[u8]) -> Vec<usize> {
+    var starts: Vec<usize> = Vec.new()
+    let _ = starts.push(a, 0)
+    for i in 0..src.len { if src[i] == 10 { let _ = starts.push(a, i + 1) } }
+    starts
+}
+
+/// `line:col` of a byte offset (SourceMap::line_col): the line holding it, and its column in
+/// characters, a byte that is the line's first always counting. Inside a multi-byte character,
+/// that character's column.
+pub fn show_at(a: &mut SysAlloc, o: &mut Out, src: &[u8], starts: &Vec<usize>, at: usize) {
+    // The last line start at or before `at`: upper_bound, minus one.
+    var lo: usize = 0
+    var hi = starts.len()
+    while lo < hi
+        invariant hi <= starts.len()
+        decreases hi - lo
+    {
+        let mid = lo + (hi - lo) / 2
+        if *starts.get(mid) <= at { lo = mid + 1 } else { hi = mid }
+    }
+    let line = if lo > 0 { lo - 1 } else { 0 }
+    let start = if line < starts.len() { *starts.get(line) } else { 0 }
+    var off = if at <= src.len { at } else { src.len }
+    while off > start && off < src.len && continuation(src[off])
+        decreases off
+    {
+        off = off - 1
+    }
+    var col: u64 = 1
+    var i = start
+    while i < off && i < src.len
+        decreases off - i
+    {
+        if (i == start || !continuation(src[i])) && col < u64.MAX { col = col + 1 }
+        i = i + 1
+    }
+    o.number(a, if line < 18446744073709551615 { (line as u64) + 1 } else { line as u64 })
+    o.byte(a, 58)
+    o.number(a, col)
+}
+
+/// `pub `, `trusted `, both or neither.
+fn prefix(a: &mut SysAlloc, o: &mut Out, n: &Node) {
+    if n.is_pub { o.text(a, "pub ") }
+    if n.is_trusted { o.text(a, "trusted ") }
+}
+
+/// A node's kind, as the Walker spells it.
+fn kind(a: &mut SysAlloc, o: &mut Out, n: &Node, toks: &Vec<Token>, src: &[u8]) {
+    match n.tag {
+        Tag.Module => o.text(a, "module")
+        Tag.Attr => o.text(a, "attr")
+        Tag.ErrorItem => o.text(a, "error-item")
+        Tag.Use => o.text(a, "use")
+        Tag.Const => o.text(a, if n.is_pub { "pub const" } else { "const" })
+        Tag.ConstAssert => o.text(a, "const-assert")
+        Tag.Fn => {
+            prefix(a, o, n)
+            if n.is_extern {
+                o.text(a, "extern ")
+                if n.abi < toks.len() {
+                    let t = *toks.get(n.abi)
+                    if t.lo <= t.hi && t.hi <= src.len { o.slice(a, &src[t.lo..t.hi]) }
+                } else { o.text(a, "_") }
+                o.byte(a, 32)
+            }
+            if n.is_spec { o.text(a, "spec ") }
+            o.text(a, if n.is_lemma { "lemma" } else { "fn" })
+        }
+        Tag.Param => o.text(a, "param")
+        Tag.Returns => o.text(a, "returns")
+        Tag.Requires => o.text(a, "requires")
+        Tag.Ensures => o.text(a, "ensures")
+        Tag.Decreases => o.text(a, "decreases")
+        Tag.Body => o.text(a, if n.eq_body { "body =" } else { "body" })
+        Tag.Struct => {
+            prefix(a, o, n)
+            o.text(a, "struct")
+        }
+        Tag.Field => o.text(a, if n.is_pub { "pub field" } else { "field" })
+        Tag.Invariant => o.text(a, "invariant")
+        Tag.Enum => {
+            prefix(a, o, n)
+            o.text(a, "enum")
+        }
+        Tag.Variant => o.text(a, "variant")
+        Tag.Alias => {
+            prefix(a, o, n)
+            o.text(a, "type")
+        }
+        Tag.Where => o.text(a, "where")
+        Tag.Trait => {
+            prefix(a, o, n)
+            o.text(a, "trait")
+        }
+        Tag.Law => {
+            prefix(a, o, n)
+            o.text(a, "law")
+        }
+        Tag.By => o.text(a, "by")
+        Tag.Impl => o.text(a, "impl")
+        Tag.Test => o.text(a, "test")
+        Tag.ErrorPattern => o.text(a, "error-pattern")
+        Tag.Pattern => o.text(a, "pattern")
+        Tag.PatternField => o.text(a, "field")
+        Tag.ErrorType => o.text(a, "error-type")
+        Tag.Type => o.text(a, "type")
+        Tag.ErrorStmt => o.text(a, "error-stmt")
+        Tag.Let => o.text(a, if n.is_ghost { "ghost let" } else { "let" })
+        Tag.Reveal => o.text(a, "reveal")
+        Tag.Var => o.text(a, "var")
+        Tag.Assign => o.text(a, "assign")
+        Tag.ExprStmt => o.text(a, if n.semicolon { "expr;" } else { "expr" })
+        Tag.Return => o.text(a, "return")
+        Tag.While => o.text(a, "while")
+        Tag.For => o.text(a, "for")
+        Tag.Break => o.text(a, "break")
+        Tag.Continue => o.text(a, "continue")
+        Tag.Assert => o.text(a, "assert")
+        Tag.Assume => o.text(a, "assume")
+        Tag.TrustedStmt => o.text(a, "trusted")
+        Tag.LoopInvariant => o.text(a, "invariant")
+        Tag.LoopDecreases => o.text(a, "decreases")
+        Tag.Array => o.text(a, "array")
+        Tag.Repeat => o.text(a, "repeat")
+        Tag.Old => o.text(a, "old")
+        Tag.Quant => o.text(a, if n.is_forall { "forall" } else { "exists" })
+        Tag.Trigger => o.text(a, "trigger")
+        Tag.SelfValue => o.text(a, "self")
+        Tag.Asm => o.text(a, "asm")
+        Tag.AsmIn => o.text(a, "in")
+        Tag.AsmOut => o.text(a, "out")
+        Tag.AsmInOut => o.text(a, "inout")
+        Tag.AsmClobber => o.text(a, "clobber")
+        Tag.StructLit => o.text(a, "struct-lit")
+        Tag.FieldInit => o.text(a, "field")
+        Tag.Match => o.text(a, "match")
+        Tag.Arm => o.text(a, "arm")
+        Tag.Guard => o.text(a, "guard")
+        Tag.ErrorExpr => o.text(a, "error-expr")
+        Tag.Int => o.text(a, "int")
+        Tag.Bool => o.text(a, "bool")
+        Tag.Str => o.text(a, "str")
+        Tag.Byte => o.text(a, "byte")
+        Tag.Name => o.text(a, "name")
+        Tag.ResultExpr => o.text(a, "result")
+        Tag.Paren => o.text(a, "paren")
+        Tag.Unary => o.text(a, "unary")
+        Tag.Cast => o.text(a, "cast")
+        Tag.Index => o.text(a, "index")
+        Tag.Try => o.text(a, "try")
+        Tag.Binary => o.text(a, "binary")
+        Tag.Chain => o.text(a, "chain")
+        Tag.Call => o.text(a, "call")
+        Tag.TypeArgs => o.text(a, "type-args")
+        Tag.FieldExpr => o.text(a, "field")
+        Tag.If => o.text(a, "if")
+        Tag.Block => o.text(a, "block")
+        Tag.Tail => o.text(a, "tail")
+        Tag.Ident => o.text(a, "ident") // the rest are hidden: never shown
+        Tag.Generics => o.text(a, "generics")
+        Tag.TypeParam => o.text(a, "type-param")
+        Tag.ConstParam => o.text(a, "const-param")
+        Tag.Bound => o.text(a, "bound")
+    }
+}
+
+/// Node `id` and everything under it that is not hidden, `depth` levels in.
+pub fn show_tree(
+    a: &mut SysAlloc,
+    o: &mut Out,
+    t: &Tree,
+    toks: &Vec<Token>,
+    src: &[u8],
+    starts: &Vec<usize>,
+    id: usize,
+    depth: usize
+)
+    decreases id
+{
+    if id >= t.nodes.len() { return }
+    let n = *t.nodes.get(id)
+    if n.hidden { return }
+    var k: usize = 0
+    while k < depth
+        decreases depth - k
+    {
+        o.text(a, "  ")
+        k = k + 1
+    }
+    kind(a, o, &n, toks, src)
+    let labels = t.text.bytes.as_slice()
+    if n.label_lo < n.label_hi && n.label_hi <= labels.len {
+        o.byte(a, 32)
+        o.slice(a, &labels[n.label_lo..n.label_hi])
+    }
+    o.byte(a, 32)
+    show_at(a, o, src, starts, n.lo)
+    o.byte(a, 45)
+    show_at(a, o, src, starts, n.hi)
+    o.byte(a, 10)
+    var j: usize = 0
+    while j < n.kids_n
+        decreases n.kids_n - j
+    {
+        if n.kids_lo <= t.kids.len() && j < t.kids.len() - n.kids_lo {
+            let kid = *t.kids.get(n.kids_lo + j)
+            if kid < id &&
+                depth < 18446744073709551615 { show_tree(a, o, t, toks, src, starts, kid, depth + 1) }
+        }
+        j = j + 1
+    }
+}

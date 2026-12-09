@@ -1,0 +1,12 @@
+pub struct Box<T> {
+    pub v: T
+}
+pub enum Two<T> {
+    One(T)
+    Zero
+}
+pub fn nine() -> u32 = 9
+pub fn biggest<T: Ord>(a: T, b: T) -> T
+    ensures result >= a && result >= b
+= if a >= b { a } else { b }
+pub fn boxed<T>(x: T) -> Box<T> = Box { v: x }

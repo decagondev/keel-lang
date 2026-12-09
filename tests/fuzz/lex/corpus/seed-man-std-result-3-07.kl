@@ -1,0 +1,2 @@
+pub fn ok(self) -> Option<T>
+    ensures match self { Ok(v) => result == Some(v), Err(_) => result == None }

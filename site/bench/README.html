@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmarks · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="active" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Living documents</h4><a href="../devlog.html">Devlog timeline</a><a href="../bench.html">Benchmark trend</a><a href="../living/ASSURANCE_LEDGER.html">Assurance Ledger</a><a class="current" href="../bench/README.html">Benchmarks</a><a href="../living/BUGS_AND_MITIGATIONS.html">Bugs and Mitigations</a><a href="../living/CHANGELOG.html">Changelog</a><a href="../living/DEVLOG.html">Devlog</a><a href="../living/GLOSSARY.html">Glossary</a><a href="../living/OPEN_QUESTIONS.html">Open Questions</a><a href="../living/RISKS.html">Risk Register</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../index.html">keel</a> / bench</div><h1 id="benchmarks">Benchmarks</h1>
+<p>Keel compiles to C, so the question is how close its C comes to C written by hand (KEEL-061). Each directory here is one benchmark: a Keel program, <code>&lt;name&gt;.kl</code>, and the same algorithm written by hand in C, <code>&lt;name&gt;.c</code>. Some benchmarks have a further C reference: <code>sort/qsort.c</code> uses C's own <code>qsort</code>, the library C comes with.</p>
+<table>
+<thead>
+<tr>
+<th>Benchmark</th>
+<th>Keel</th>
+<th>The work</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sort</code></td>
+<td>std.slice's <code>sort</code>, the proven heap sort</td>
+<td>2^18 pseudo-random <code>u32</code>s, 20 times; against the same heap sort in C, and against <code>qsort</code></td>
+</tr>
+<tr>
+<td><code>insertion</code></td>
+<td>std.slice's <code>insertion_sort</code></td>
+<td>2^17 arrays of 32 <code>u32</code>s</td>
+</tr>
+<tr>
+<td><code>search</code></td>
+<td>std.slice's <code>binary_search</code></td>
+<td>2^23 lookups in 2^18 sorted <code>u32</code>s</td>
+</tr>
+<tr>
+<td><code>ring</code></td>
+<td>a bounded FIFO with a struct invariant, as in examples/ring.kl</td>
+<td>2^25 pseudo-random pushes and pops</td>
+</tr>
+<tr>
+<td><code>parse</code></td>
+<td>a decimal parser that refuses numbers that do not fit a <code>u32</code></td>
+<td>1 MiB of digits and spaces, 128 times</td>
+</tr>
+<tr>
+<td><code>hashmap</code></td>
+<td>std.map's <code>HashMap&lt;u64, u64&gt;</code>, grown from 8 slots (KEEL-095); the C is the same algorithm</td>
+<td>40 000 inserts and 2^24 lookups</td>
+</tr>
+</tbody>
+</table>
+<h2 id="how-a-benchmark-is-fair">How a benchmark is fair</h2>
+<ul>
+<li><strong>The Keel program is proven,</strong> as <code>keel build</code> requires: no run-time checks are left in it, and none are in the C.</li>
+<li><strong>The same data.</strong> Both sides use one generator, xorshift64, from the same seed.</li>
+<li><strong>The same work.</strong> Every program prints one checksum of its results, and all of a benchmark's programs must print the same one. <code>ctest -R bench/checksums</code> checks this in every build.</li>
+<li><strong>The same compiler and level.</strong> <code>keel build --release</code> compiles its C with <code>cc -O2</code>; the C is compiled with <code>$CC -std=c11 -O2</code>.</li>
+</ul>
+<h2 id="running-them">Running them</h2>
+<pre><code class="language-sh">tools/ci/lane.sh bench                          # both measures, fails above 5%
+python3 bench/run.py --cpu 1 --runs 21          # CPU time, pinned to CPU 1
+python3 bench/run.py --measure instructions     # instructions executed, by cachegrind
+python3 bench/run.py --only sort --record       # and add the run to history.json
+</code></pre>
+<p>There are two measures:</p>
+<ul>
+<li><strong>CPU time</strong> is the fastest of <code>--runs</code> runs of each program, run interleaved so drift hits every program alike. Noise only ever adds time, so the fastest run is the steadiest estimate.</li>
+<li><strong>Instructions executed</strong>, counted by cachegrind, are exact and the same on every machine and every run. They measure the code keel generates, though not cache or branch behaviour.</li>
+</ul>
+<p>The ratio is Keel's cost over C's: below 1, Keel is faster.</p>
+<h2 id="the-gate">The gate</h2>
+<p>Keel must be within 5% of C on every benchmark (ratio at most 1.05). On x86-64, time runs build both sides with the JCC-erratum padding (<code>-Wa,-mbranches-within-32B-boundaries</code>), so that where a jump lands doesn't decide the ratio (BUG-0072, docs/architecture/09-codegen.md).</p>
+<ul>
+<li><strong>Locally,</strong> <code>tools/ci/lane.sh bench</code> fails above 1.05 on either measure. Run it on a quiet machine, pinned with <code>BENCH_CPU</code>.</li>
+<li><strong>In nightly CI,</strong> the job <code>bench</code> runs the same lane with <code>BENCH_MAX_RATIO=1.15</code>. Shared runners are noisy, so it reports, uploads its results and fails only beyond 15%.</li>
+</ul>
+<h2 id="the-trend">The trend</h2>
+<p><code>bench/history.json</code> keeps one point per recorded run: the date, keel's version, the C compiler, the measure, and every ratio. <code>--record</code> adds a point only for a run that passes the gate, and <code>ctest -R bench/history</code> checks the file. The site's <a href="../bench.html">benchmarks page</a> charts it.</p>
+<p>Record a point when a change could move the numbers, such as a change to the C backend or to std, and commit it with the change.</p><p class="srcline">Source: <code>bench/README.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#how-a-benchmark-is-fair">How a benchmark is fair</a></li><li class="l2"><a href="#running-them">Running them</a></li><li class="l2"><a href="#the-gate">The gate</a></li><li class="l2"><a href="#the-trend">The trend</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

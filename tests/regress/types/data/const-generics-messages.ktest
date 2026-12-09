@@ -1,0 +1,19 @@
+# What keel-generics(7) Const parameters' refusals say (KEEL-125); const-generics.kl pins codes
+# and places.
+# RUN: %{keel} check %S/const-generics.kl 2>&1 | grep -E '^error|help:' | sed 's/^ *//' | sort -u
+# EXPECT-OUT: = help: a const parameter is a length on its own: `N + 1` is not one (keel-generics(7))
+# EXPECT-OUT: = help: a length goes where a const parameter is (keel-generics(7))
+# EXPECT-OUT: = help: declare it `: usize`
+# EXPECT-OUT: = help: it is a length (keel-generics(7) Const parameters)
+# EXPECT-OUT: = help: use it as an array's length (`[u8; N]`), a const argument or a value
+# EXPECT-OUT: = help: write a number or a `usize` const (keel-generics(7))
+# EXPECT-OUT: = help: write it: `zero::<4>(...)`, or pass the array it comes from
+# EXPECT-OUT: error[T0001]: `N` is a const parameter, a length: not a type
+# EXPECT-OUT: error[T0001]: `SMALL` is a `u8`: a const argument is a `usize`
+# EXPECT-OUT: error[T0001]: a const argument of this call cannot be inferred
+# EXPECT-OUT: error[T0001]: a const parameter is a `usize`, not a `u32`
+# EXPECT-OUT: error[T0001]: an array's length must be an integer literal, a `const` or a const parameter
+# EXPECT-OUT: error[T0001]: expected a length for a const parameter, found the type `u8`
+# EXPECT-OUT: error[T0001]: expected a type, found the length `64`
+# EXPECT-OUT: error[T0001]: this number does not fit `usize`
+# EXPECT-OUT: error[T0006]: cannot assign to `N`: it is a const parameter

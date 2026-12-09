@@ -1,0 +1,10 @@
+# KEEL-081: an export's `requires` is checked when its C symbol is called (keel-trusted(7) EXTERN
+# C). Keel calls `k_percent` through an extern that leaves the `requires` out, as a careless C
+# caller would: the call that keeps it prints 50, the one that breaks it stops with exit status
+# 101 before the division, in every build mode, --release included.
+# RUN: %{keel} run %S/Inputs/extern/lying_extern.kl 2>err.txt; echo "exit $?"; sed 's| at .*/| at |' err.txt; %{keel} run --release %S/Inputs/extern/lying_extern.kl 2>/dev/null; echo "exit $?"
+# EXPECT-OUT: 50
+# EXPECT-OUT: exit 101
+# EXPECT-OUT: panic: requires of k_percent broken by its C caller at lying_extern.kl:7:14
+# EXPECT-OUT: 50
+# EXPECT-OUT: exit 101

@@ -1,0 +1,35 @@
+// must_pass: test blocks are proven like functions (KEEL-060): every operation's safety and every
+// call's requires. `expect(c)` is not an obligation, and after it the proof assumes c, since a
+// false one stops the test (keel-test(1) Proving).
+// RUN: %{keel} prove --diag=json %s
+fn at(a: [u32; 3], i: usize) -> u32
+    requires i < 3
+= a[i]
+
+fn find(a: [u32; 3], x: u32) -> usize
+    ensures result <= 3
+    ensures result < 3 ==> a[result] == x
+    ensures result == 3 ==> (forall j in 0..3: a[j] != x)
+{
+    var i: usize = 0
+    while i < 3
+        invariant i <= 3
+        invariant forall j in 0..i: a[j] != x
+        decreases 3 - i
+    {
+        if a[i] == x { return i }
+        i += 1
+    }
+    3
+}
+
+test "expect is assumed after it" {
+    let a: [u32; 3] = [4, 5, 6]
+    let i = find(a, 5)
+    expect(i < 3) // run-time; the proof assumes it from here
+    expect(at(a, i) == 5)
+}
+
+test "no obligation for an expect, even a false one" {
+    expect(1 + 1 == 3)
+}

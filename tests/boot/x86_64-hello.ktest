@@ -1,0 +1,8 @@
+# KEEL-086 (keel-examples(7) TUTORIAL): examples/kernel/hello, as it is, boots on QEMU's x86_64 PC
+# through multiboot 1 and prints over COM1; when kmain returns, the boot stub ends QEMU with
+# status 33. Built with gcc and with clang, at -O2. tools/ci/lane.sh boot shows the same in CI.
+# RUN: cp -R %S/../../examples/kernel/hello/. . && for cc in gcc clang; do CC=$cc %{keel} build -q --release && timeout 20 %{qemu_x86_64} -kernel .keel/build/hello-kernel.elf -serial stdio -display none -monitor none -device isa-debug-exit,iobase=0xf4,iosize=0x04; echo "$cc: exit $?"; done
+# EXPECT-OUT: hello from keel
+# EXPECT-OUT: gcc: exit 33
+# EXPECT-OUT: hello from keel
+# EXPECT-OUT: clang: exit 33

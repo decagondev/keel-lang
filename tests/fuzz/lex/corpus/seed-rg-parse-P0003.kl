@@ -1,0 +1,7 @@
+// P0003: a struct literal directly as an `if` condition (KEEL-017).
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0003 @ 6:8
+fn f(p: Point) -> bool {
+    if Point { x: 1 } == p { true } else { false }
+}

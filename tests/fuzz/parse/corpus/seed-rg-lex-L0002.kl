@@ -1,0 +1,8 @@
+// L0002: a string or byte literal with no closing quote on its line. It ends at the end of the line.
+// RUN: %{keel} check --stop-after=lex --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: L0002 @ 6:16
+// EXPECT-CODE: L0002 @ 7:10
+let greeting = "hello
+let nl = b'\n
+let after = 1

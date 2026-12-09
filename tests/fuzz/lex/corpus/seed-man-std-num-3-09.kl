@@ -1,0 +1,2 @@
+pub fn leading_zeros<T: Int>(x: T) -> u32
+    ensures result == bit_len(T.MAX - T.MIN) - bit_len(pattern(x))

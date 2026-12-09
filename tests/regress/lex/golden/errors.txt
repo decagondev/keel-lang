@@ -1,0 +1,36 @@
+error[L0001]: integer prefixes are lowercase
+ --> Inputs/errors.kl:1:14
+  |
+1 | let price = 0X1F
+  |              ^
+  = help: write `0x`
+
+error[L0002]: unterminated string
+ --> Inputs/errors.kl:2:12
+  |
+2 | let name = "unterminated
+  |            ^^^^^^^^^^^^^
+  |            - starts here
+  = help: close it on the same line; use `\n` for a line break
+
+error[L0003]: invalid escape: `\u{...}` is not allowed in a byte literal; use `\xHH`
+ --> Inputs/errors.kl:3:13
+  |
+3 | let tab = b'\u{9}'
+  |             ^^^^^
+
+error[L0004]: `300u8` does not fit `u8`
+ --> Inputs/errors.kl:4:11
+  |
+4 | let big = 300u8 # comment
+  |           ^^^^^
+  = help: `u8` holds 0..=255
+
+error[L0001]: unexpected character `#`
+ --> Inputs/errors.kl:4:17
+  |
+4 | let big = 300u8 # comment
+  |                 ^
+  = help: comments start with `//`
+
+5 errors

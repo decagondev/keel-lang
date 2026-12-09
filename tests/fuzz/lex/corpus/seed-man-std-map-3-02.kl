@@ -1,0 +1,6 @@
+pub trait Hash {
+    fn hash(&self) -> u64
+    fn same(&self, other: &Self) -> bool
+
+    law identity(a: Self, b: Self): a.same(&b) == (a == b)
+}

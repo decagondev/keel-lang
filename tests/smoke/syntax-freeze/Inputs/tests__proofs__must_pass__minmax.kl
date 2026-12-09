@@ -1,0 +1,15 @@
+// must_pass: min and max with their laws (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn min(a: u32, b: u32) -> u32
+    ensures result <= a && result <= b
+    ensures result == a || result == b
+= if a < b { a } else { b }
+
+fn max(a: u32, b: u32) -> u32
+    ensures result >= a && result >= b
+    ensures result == a || result == b
+= if a > b { a } else { b }
+
+fn both(a: u32, b: u32) -> u64
+    ensures result == a + b
+= min(a, b) as u64 + max(a, b) as u64

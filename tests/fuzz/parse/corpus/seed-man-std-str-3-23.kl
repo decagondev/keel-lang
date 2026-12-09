@@ -1,0 +1,16 @@
+use std.str
+use std.str.{parse_u32, ParseError, is_decimal, decimal_value}
+
+/// The value of `key=value` when the key is `port`, if it is a number.
+fn port(line: str) -> Option<u32> {
+    match str.find(line, b'=') {
+        Some(i) => {
+            if !str.eq(line[0..i], "port") { return None }
+            match parse_u32(str.trim(line[i + 1..line.len])) {
+                Ok(v) => Some(v)
+                Err(_) => None
+            }
+        }
+        None => None
+    }
+}

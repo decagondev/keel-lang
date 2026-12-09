@@ -1,0 +1,21 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> open pkg/src/main.kl
+> sleep 0.8
+> replace pkg/src/main.kl "fn main() {}" "fn main() { let x: bool = 1 }"
+> sleep 1.5
+> proved pkg/src/main.kl
+  rising: yes; last: 2
+> proof pkg/src/main.kl
+  f0 line 1: blocked
+  f1 line 7: blocked
+  f2 line 13: blocked
+  f3 line 19: blocked
+  f4 line 25: blocked
+  f5 line 31: blocked
+  f6 line 37: blocked
+  f7 line 43: blocked
+  main line 49: blocked
+> shutdown
+  null
+  exit 0

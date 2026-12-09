@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support and Diagnostics · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="active" href="../../docs/README.html">Design</a><a class="" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Design</h4><a href="../../docs/00-problem-statement.html">Problem Statement</a><a href="../../docs/01-principles.html">Design Principles</a><a href="../../docs/03-prd.html">Product Requirements Document</a><a href="../../docs/04-testing-strategy.html">Testing Strategy</a><a href="../../docs/05-living-documents.html">Living Documents</a><a href="../../docs/06-engineering-standards.html">Engineering Standards</a><a href="../../docs/README.html">Design Documents</a></div><div class="group"><h4>Architecture</h4><a href="../../docs/architecture/00-overview.html">Architecture Overview</a><a class="current" href="../../docs/architecture/01-support-and-diagnostics.html">Support and Diagnostics</a><a href="../../docs/architecture/02-lexer.html">Lexer</a><a href="../../docs/architecture/03-parser-and-ast.html">Parser and AST</a><a href="../../docs/architecture/04-resolver.html">Name Resolution</a><a href="../../docs/architecture/05-type-checker.html">Type Checker and HIR</a><a href="../../docs/architecture/06-ownership.html">Ownership</a><a href="../../docs/architecture/07-verification.html">Verification Conditions</a><a href="../../docs/architecture/08-proof-engine.html">Proof Engine and Solvers</a><a href="../../docs/architecture/09-codegen.html">Erasure and Code Generation</a><a href="../../docs/architecture/10-driver.html">Driver, CLI and Projects</a><a href="../../docs/architecture/11-runtime-and-std.html">Runtime and Standard Library</a><a href="../../docs/architecture/12-tooling.html">Tooling</a><a href="../../docs/architecture/13-bootstrap.html">Bootstrap and Self-Hosting</a><a href="../../docs/architecture/14-systems-layer.html">Systems Layer</a></div><div class="group"><h4>Decisions</h4><a href="../../docs/adr/README.html">Architecture Decision Records</a><a href="../../docs/adr/0000-template.html">ADR Template</a><a href="../../docs/adr/0001-cpp20-stage0.html">ADR-0001: C++20 for the stage-0 compiler</a><a href="../../docs/adr/0002-z3-behind-isolver.html">ADR-0002: Z3 first, behind an ISolver interface</a><a href="../../docs/adr/0003-emit-c11-first.html">ADR-0003: Emit C11 as the first backend</a><a href="../../docs/adr/0004-second-class-references.html">ADR-0004: Ownership with second-class references</a><a href="../../docs/adr/0005-proofs-as-primary-tests.html">ADR-0005: Proofs as the primary test; smoke and regression tests forever</a><a href="../../docs/adr/0006-int-encoding.html">ADR-0006: Integers encoded as SMT Int; bit-vectors opt-in</a><a href="../../docs/adr/0007-braces-and-newlines.html">ADR-0007: Braces for blocks, newlines end statements</a><a href="../../docs/adr/0008-unknown-is-failure.html">ADR-0008: Solver unknown is a failure; no unproven builds</a><a href="../../docs/adr/0009-manual-first.html">ADR-0009: Manual-first development</a><a href="../../docs/adr/0010-no-exceptions-no-rtti.html">ADR-0010: No exceptions or RTTI in the compiler core</a><a href="../../docs/adr/0011-math-arithmetic-in-specs.html">ADR-0011: Arithmetic in specs is mathematical</a><a href="../../docs/adr/0012-z3-version-policy.html">ADR-0012: Z3 version policy: minimum 4.13, CI pinned to 4.13.x</a><a href="../../docs/adr/0013-ci-design.html">ADR-0013: CI design: one lane script, one required check</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / docs/architecture</div><h1 id="support-and-diagnostics">Support and Diagnostics</h1>
+<h2 id="1-support-the-foundation">1. <code>support/</code>: the foundation</h2>
+<p>Everything else depends on these few types, so they are small, stable and heavily tested.</p>
+<div class="mermaid-wrap"><pre class="mermaid">classDiagram
+    class Arena {
+        +alloc~T~(args) T*
+        +reset()
+        -blocks: vector~Block~
+    }
+    class Interner {
+        +intern(string_view) Symbol
+        +str(Symbol) string_view
+    }
+    class Symbol {
+        +uint32 id
+    }
+    class FileId {
+        +uint32 id
+    }
+    class Span {
+        +FileId file
+        +uint32 lo
+        +uint32 hi
+        +merge(Span) Span
+    }
+    class SourceMap {
+        +add(path, text) FileId
+        +text(FileId) string_view
+        +line_col(FileId, offset) LineCol
+    }
+    class Result~T,E~ {
+        +ok() bool
+        +value() T
+        +error() E
+    }
+    Interner --&gt; Symbol
+    SourceMap --&gt; FileId
+    Span --&gt; FileId
+</pre></div>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Decision</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Arena</code></td>
+<td>Bump allocator. AST and HIR nodes live until the arena is reset.</td>
+<td>No ownership graph to manage, very fast, pointers are stable.</td>
+</tr>
+<tr>
+<td><code>Symbol</code></td>
+<td>32-bit interned identifier</td>
+<td>Comparing names is comparing integers, and it hashes cheaply.</td>
+</tr>
+<tr>
+<td><code>Span</code></td>
+<td><code>{file, lo, hi}</code> byte offsets, 12 bytes</td>
+<td>Line and column are computed lazily only when printing.</td>
+</tr>
+<tr>
+<td><code>Result&lt;T,E&gt;</code></td>
+<td>~60-line in-house type (C++20 has no <code>std::expected</code>)</td>
+<td><strong>No exceptions in the compiler core.</strong> Errors are values.</td>
+</tr>
+<tr>
+<td>IDs</td>
+<td><code>DefId</code>, <code>TypeId</code>, <code>ExprId</code> are typed 32-bit indices</td>
+<td>Prevents mixing IDs and allows dense side tables.</td>
+</tr>
+</tbody>
+</table>
+<p>Rules:</p>
+<ul>
+<li>No exceptions, no RTTI (<code>-fno-exceptions -fno-rtti</code> for compiler libraries). Node kinds are <code>enum class</code> with <code>switch</code> visitors, and the compiler warns about missing cases.</li>
+<li>No global mutable state. A <code>CompilerContext</code> owns the arenas, interner, source map and options, and is passed explicitly.</li>
+</ul>
+<h3 id="11-api-contracts-keel-003">1.1 API contracts (KEEL-003)</h3>
+<p>Everything is in <code>keel/support.h</code>, namespace <code>keel</code>. The "contract" column is what callers may rely on. Each row is a law in §3, or a <code>KEEL_ASSERT</code>.</p>
+<table>
+<thead>
+<tr>
+<th>API</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>KEEL_ASSERT(cond, msg)</code></td>
+<td>Checked when <code>KEEL_ASSERTIONS=1</code> (dev and asan presets). On failure it prints <code>file:line: assertion failed: cond: msg</code> to stderr and aborts. Compiled out otherwise, so <code>cond</code> <strong>must not have side effects</strong>.</td>
+</tr>
+<tr>
+<td><code>KEEL_UNREACHABLE(msg)</code></td>
+<td>Always aborts (in every build), with the same message format.</td>
+</tr>
+<tr>
+<td><code>Id&lt;Tag&gt;</code></td>
+<td>32-bit typed index. Defaults to <em>invalid</em> (<code>valid() == false</code>). Ordered, hashable and <code>constexpr</code>. <code>Id&lt;A&gt;</code> and <code>Id&lt;B&gt;</code> never convert into each other.</td>
+</tr>
+<tr>
+<td><code>Arena::allocate(size, align)</code></td>
+<td><code>align</code> must be a power of two. Returns memory aligned to <code>align</code> that does not overlap any other live allocation and stays valid until <code>reset()</code> or destruction. Running out of memory aborts.</td>
+</tr>
+<tr>
+<td><code>Arena::make&lt;T&gt;(args...)</code></td>
+<td>Constructs a <code>T</code> in the arena. <strong><code>T</code> must be trivially destructible</strong> (a compile-time check), because the arena never runs destructors. IR nodes hold <code>std::span</code> and <code>std::string_view</code> into the arena, never <code>std::vector</code> or <code>std::string</code>.</td>
+</tr>
+<tr>
+<td><code>Arena::make_array&lt;T&gt;(n)</code>, <code>Arena::copy(std::string_view)</code></td>
+<td>Value-initialized <code>std::span&lt;T&gt;</code> of length <code>n</code>. An arena-owned copy of a string.</td>
+</tr>
+<tr>
+<td><code>Interner::intern(s)</code> → <code>Symbol</code></td>
+<td>The same text always gives the same <code>Symbol</code> and different text gives a different one. The empty string is a valid symbol.</td>
+</tr>
+<tr>
+<td><code>Interner::str(sym)</code></td>
+<td>The exact interned bytes (NUL bytes included). The view is stable for the interner's lifetime.</td>
+</tr>
+<tr>
+<td><code>Span{file, lo, hi}</code></td>
+<td><code>lo &lt;= hi</code>, byte offsets. 12 bytes. <code>merge</code> requires the same file and returns the smallest covering span.</td>
+</tr>
+<tr>
+<td><code>SourceMap::add(path, text)</code> → <code>FileId</code></td>
+<td>Takes ownership of the text. <code>FileId</code>s are dense, starting at 0.</td>
+</tr>
+<tr>
+<td><code>SourceMap::line_col(file, offset)</code></td>
+<td>1-based <code>{line, col}</code>. <code>offset &lt;= text.size()</code>. Lines split at <code>\n</code> only. <strong>Columns count UTF-8 characters</strong>, so any byte that is not a continuation byte <code>10xxxxxx</code> starts one. This matches keel-diagnostics(5). The line table is built lazily on first use. It is thread-safe (built once under <code>std::call_once</code>).</td>
+</tr>
+<tr>
+<td><code>SourceMap::offset(file, LineCol)</code> → <code>std::optional&lt;uint32_t&gt;</code></td>
+<td>The inverse of <code>line_col</code> for offsets on a character boundary. <code>nullopt</code> if the position does not exist.</td>
+</tr>
+<tr>
+<td><code>Result&lt;T, E&gt;</code></td>
+<td>Holds exactly one of a value (<code>ok()</code>) or an error. <code>value()</code> and <code>error()</code> assert that the matching state is present. Built from <code>T</code> or from <code>keel::err(e)</code>. <code>Unit</code> stands in for <code>void</code>. <code>[[nodiscard]]</code>.</td>
+</tr>
+<tr>
+<td><code>ThreadPool(n).run(tasks, task)</code> (KEEL-035)</td>
+<td>Calls <code>task(worker, i)</code> exactly once for every <code>i &lt; tasks</code>, then returns. Workers are numbered <code>0..size()-1</code>, the calling thread is worker 0, and each takes the next unstarted task. A worker runs one task at a time, so state indexed by <code>worker</code> needs no lock. One worker means the calling thread, in order. <code>ThreadPool(0)</code> is one worker. <code>hardware()</code> is at least 1. Law POOL-001.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Why arena types must be trivially destructible:</strong> an arena that ran destructors would need a destructor list, which costs memory and time on every node, and that list would be the only thing standing between a forgotten <code>std::vector</code> member and a leak. Making it a compile error is simpler and faster. It is the same rule LLVM's bump allocator and Zig's arenas use.</p>
+<h2 id="2-diag-diagnostics">2. <code>diag/</code>: diagnostics</h2>
+<div class="mermaid-wrap"><pre class="mermaid">classDiagram
+    class Diagnostic {
+        +Code code
+        +Severity severity
+        +Span primary
+        +string message
+        +vector~Label~ labels
+        +vector~string~ notes
+        +optional~string~ help
+        +optional~Counterexample~ cex
+    }
+    class DiagSink {
+        &lt;&lt;interface&gt;&gt;
+        +report(Diagnostic)
+        +error_count() int
+    }
+    class CollectingSink
+    class IDiagRenderer {
+        &lt;&lt;interface&gt;&gt;
+        +render(vector~Diagnostic~, SourceMap) string
+    }
+    class HumanRenderer
+    class JsonRenderer
+    class SarifRenderer
+    DiagSink &lt;|.. CollectingSink
+    IDiagRenderer &lt;|.. HumanRenderer
+    IDiagRenderer &lt;|.. JsonRenderer
+    IDiagRenderer &lt;|.. SarifRenderer
+    CollectingSink --&gt; Diagnostic
+</pre></div>
+<ul>
+<li>Stages only see <code>DiagSink&amp;</code> (interface segregation). They never format output.</li>
+<li><strong>One table of codes.</strong> <code>KEEL_DIAG_CODES(X)</code> in <code>keel/diag.h</code> lists every code with its default severity and title. The <code>Code</code> enum, <code>code_name()</code>, <code>code_title()</code> and <code>default_severity()</code> are all generated from it. A smoke test requires the table and keel-errors(7) to list exactly the same codes with the same titles (law DIAG-003), so the manual stays the spec.</li>
+<li><strong>Building a diagnostic is one expression:</strong></li>
+</ul>
+<pre><code class="language-cpp">sink.report(Diagnostic(Code::V0003, span, &quot;arithmetic overflow possible&quot;)
+                .with_label(span, &quot;u32 addition may exceed u32.MAX&quot;)
+                .with_counterexample(&quot;a&quot;, &quot;4294967295&quot;)
+                .with_help(&quot;add a precondition&quot;));
+</code></pre>
+<ul>
+<li><code>Diagnostic::primary</code> is a <code>std::optional&lt;Span&gt;</code>. <code>nullopt</code> means the diagnostic concerns the whole invocation (e.g. D0003).</li>
+<li><code>CollectingSink::sorted()</code> sorts and <strong>deduplicates exact duplicates</strong>. The ordering key is total (location, then code, then every remaining field), so the result is independent of report order (law DIAG-002). Renderers print what they are given and never sort.</li>
+<li>Renderers return a <code>std::string</code>, and the driver decides where it goes. <code>JsonRenderer</code> produces the header, the diagnostics and the summary line exactly as keel-diagnostics(5) specifies. <code>HumanRenderer{.color = …}</code> takes colour as an option, so it never inspects the terminal itself and its output is testable.</li>
+<li>Renderers are chosen by the driver: <code>--diag=human</code> (default, coloured on a TTY), <code>--diag=json</code> (one JSON object per line), <code>--diag=sarif</code> (for code-scanning UIs).</li>
+<li><strong>SARIF, as built (KEEL-104).</strong> keel-diagnostics(5) SARIF has the rules.</li>
+<li><strong><code>SarifLog</code> gathers, <code>SarifRenderer</code> is one batch.</strong> A log takes batches, each with its own SourceMap, and writes one document. keel fmt needs that: it formats each file with its own SourceMap, and gives one log for all of them (the driver keeps the log while it formats). <code>JsonLog</code> does the same for JSON lines (BUG-0055: keel fmt used to write a header and summary per file).</li>
+<li><strong>The renderer knows no file system.</strong> <code>SarifOptions::locate</code> turns a SourceMap path into an artifact. The driver's says whether a file is under SRCROOT (relative, <code>%XX</code>-encoded), elsewhere (an absolute <code>file://</code> URI) or std's (<code>KEELSTD</code>, when the path is a std source's and no such file exists). SRCROOT is the package's root, which <code>find_package</code> records, or else the working directory.</li>
+<li><strong>Rules link to the docs site.</strong> <code>helpUri</code> is keel-errors(7) at <code>KEEL_DOCS_URL</code> (a CMake cache variable, <code>https://keel-lang.vortixwave.com/</code> by default). <code>errors_anchor</code> makes each anchor as the site's Python-Markdown toc makes heading ids; <code>diag_sarif_rules_link_to_manual</code> checks every code's against the page itself.</li>
+<li><strong>Validated against OASIS's own schema,</strong> vendored as <code>tests/smoke/diag/sarif-schema-2.1.0.json</code>, on the fixture, on random bytes and in every driver test's outline. Laws SARIF-001 (each result is its diagnostic, with the same regions as the JSON lines) and SARIF-002 (any bytes give one valid document; batches add up) check the mapping.</li>
+<li><strong>The driver refuses what would break the one document:</strong> <code>run</code>, <code>test</code>, and the commands that print reports, and the options that print text on stdout. Each refusal is exit 2 with nothing on stdout.</li>
+<li>Diagnostics are <strong>sorted by (file, offset, code)</strong> before rendering, so output is deterministic even though proofs run in parallel.</li>
+</ul>
+<h3 id="21-code-ranges">2.1 Code ranges</h3>
+<table>
+<thead>
+<tr>
+<th>Prefix</th>
+<th>Stage</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>L</code></td>
+<td>Lexer</td>
+<td><code>L0002</code> unterminated string</td>
+</tr>
+<tr>
+<td><code>P</code></td>
+<td>Parser</td>
+<td><code>P0001</code> expected expression</td>
+</tr>
+<tr>
+<td><code>N</code></td>
+<td>Name resolution</td>
+<td><code>N0001</code> unknown name</td>
+</tr>
+<tr>
+<td><code>T</code></td>
+<td>Types</td>
+<td><code>T0001</code> type mismatch</td>
+</tr>
+<tr>
+<td><code>O</code></td>
+<td>Ownership</td>
+<td><code>O0001</code> use after move</td>
+</tr>
+<tr>
+<td><code>V</code></td>
+<td>Verification</td>
+<td><code>V0003</code> overflow possible</td>
+</tr>
+<tr>
+<td><code>C</code></td>
+<td>Codegen / cc</td>
+<td><code>C0001</code> C compiler failed</td>
+</tr>
+<tr>
+<td><code>D</code></td>
+<td>Driver / project</td>
+<td><code>D0001</code> keel.toml invalid</td>
+</tr>
+<tr>
+<td><code>W</code></td>
+<td>Warnings (any stage)</td>
+<td><code>W0001</code> unused variable</td>
+</tr>
+</tbody>
+</table>
+<p>Codes are <strong>stable forever</strong>. Retired codes are never reused. Each code has a page in <code>manual/keel-errors.7.md</code>, and <code>keel explain V0003</code> prints it.</p>
+<h3 id="22-json-shape">2.2 JSON shape</h3>
+<p>The contract (header line, diagnostic lines, summary line, encoding guarantees) is defined in <strong>keel-diagnostics(5)</strong> and <a href="../../manual/keel-diagnostics.schema.json"><code>manual/keel-diagnostics.schema.json</code></a>. It is versioned with <code>"schema": 1</code>. AI agents and CI rely on it, so the tests validate real output against the schema file itself.</p>
+<h2 id="3-laws-for-this-layer">3. Laws for this layer</h2>
+<p>Even before Keel can prove anything, these are written as RapidCheck properties with 10,000 cases each (see <a href="../04-testing-strategy.html">Testing Strategy</a>). The IDs match <code>living/ASSURANCE_LEDGER.md</code> and the <code>LAW(...)</code> names in <code>tests/prop/</code>.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Law</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SUP-001</td>
+<td><code>str(intern(s)) == s</code> for all byte strings <code>s</code> (including NUL and invalid UTF-8)</td>
+</tr>
+<tr>
+<td>SUP-002</td>
+<td><code>intern(a) == intern(b) &lt;==&gt; a == b</code></td>
+</tr>
+<tr>
+<td>SUP-003</td>
+<td><code>offset(line_col(o)) == o</code> for every character-boundary offset <code>o</code></td>
+</tr>
+<tr>
+<td>SUP-004</td>
+<td><code>line_col</code> is monotonic: <code>o1 &lt; o2</code> implies <code>line_col(o1) &lt; line_col(o2)</code> (lexicographically) on character boundaries</td>
+</tr>
+<tr>
+<td>SUP-005</td>
+<td>Arena allocations are aligned as requested, lie inside their block, and never overlap</td>
+</tr>
+<tr>
+<td>SUP-006</td>
+<td><code>arena.copy(s) == s</code>, and the copy survives further allocations</td>
+</tr>
+<tr>
+<td>SUP-007</td>
+<td><code>Result</code> holds exactly one state, and returns what it was built with</td>
+</tr>
+<tr>
+<td>SUP-008</td>
+<td><code>merge(a, b)</code> contains both <code>a</code> and <code>b</code> and is the smallest span that does</td>
+</tr>
+<tr>
+<td>SUP-009</td>
+<td>Interning is stable: re-interning any earlier string returns its original symbol, even after many more strings are added</td>
+</tr>
+<tr>
+<td>DIAG-001</td>
+<td>JSON output parses back to diagnostics equal to the input (valid UTF-8 inputs)</td>
+</tr>
+<tr>
+<td>DIAG-002</td>
+<td><code>sorted()</code> output is independent of report order, and duplicates appear once</td>
+</tr>
+<tr>
+<td>DIAG-003</td>
+<td>The code table and keel-errors(7) list the same codes with the same titles</td>
+</tr>
+<tr>
+<td>DIAG-004</td>
+<td>For <em>any</em> bytes in any field, every JSON output line is valid UTF-8 JSON and validates against the schema</td>
+</tr>
+<tr>
+<td>DIAG-005</td>
+<td>The summary line's counts equal the number of diagnostics of each severity</td>
+</tr>
+</tbody>
+</table>
+<p>Compile-time guarantees are checked with <code>static_assert</code> in the unit tests: <code>Id&lt;A&gt;</code> does not convert to <code>Id&lt;B&gt;</code>, <code>sizeof(Span) == 12</code>, and <code>Arena::make&lt;std::string&gt;</code> does not compile. Absence of exceptions and RTTI in <code>libkeel_support.a</code> is checked from its symbol table (SUP-010).</p><p class="srcline">Source: <code>docs/architecture/01-support-and-diagnostics.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#1-support-the-foundation">1. support/: the foundation</a></li><li class="l3"><a href="#11-api-contracts-keel-003">1.1 API contracts (KEEL-003)</a></li><li class="l2"><a href="#2-diag-diagnostics">2. diag/: diagnostics</a></li><li class="l3"><a href="#21-code-ranges">2.1 Code ranges</a></li><li class="l3"><a href="#22-json-shape">2.2 JSON shape</a></li><li class="l2"><a href="#3-laws-for-this-layer">3. Laws for this layer</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

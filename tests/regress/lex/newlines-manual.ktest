@@ -1,0 +1,5 @@
+# Golden: the example in keel-lexical(7) NEWLINES, extracted from the manual at test time. Each
+# `// rule N` line must show `nl` (continues), and each new statement `end`. READ it after --update.
+# RUN: %{python} %S/../../smoke/lex/manual_block.py %S/../../../manual/keel-lexical.7.md NEWLINES > %t/example.kl
+# RUN: %{keel} -C %t check --dump-tokens example.kl
+# EXPECT-OUT-FILE: golden/newlines-manual.txt

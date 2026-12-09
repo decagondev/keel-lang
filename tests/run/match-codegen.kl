@@ -1,0 +1,97 @@
+// run: how cgen lowers `match` (BUG-0070) on every compiler, level and sanitizer. An unguarded
+// last arm is the untested default: each variant must still reach its own arm, and a guard that
+// fails must fall through to the arms after it. A subject behind a reference is read through
+// it: payloads bound from it, nested patterns tested in it. An arm that writes the place behind
+// `&mut` has bound what was there first.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 10 21 32 10 21 32
+// EXPECT-OUT: 1 2 3 3
+// EXPECT-OUT: 7 8 9 0
+// EXPECT-OUT: 5 6 61
+use std.io
+
+enum Slot { Empty, Removed, Full(u8, u8) }
+
+enum Wrap { Bare, Held(Slot) }
+
+fn by_value(s: Slot) -> u64 {
+    match s {
+        Empty => 10
+        Removed => 21
+        Full(k, v) => 29 + (k as u64) + (v as u64)
+    }
+}
+
+fn by_ref(s: &Slot) -> u64 {
+    match *s {
+        Empty => 10
+        Removed => 21
+        Full(k, v) => 29 + (k as u64) + (v as u64)
+    }
+}
+
+fn guarded(n: u64, big: bool) -> u64 {
+    match n {
+        0 => 1
+        1 if big => 9
+        1 => 2
+        _ if big => 3
+        _ => 3
+    }
+}
+
+fn nested(w: &Wrap) -> u64 {
+    match w {
+        Bare => 0
+        Held(Empty) => 7
+        Held(Removed) => 8
+        Held(Full(k, _)) => k as u64
+    }
+}
+
+fn rewrite(s: &mut Slot) -> u64
+    ensures result <= 510
+{
+    match *s {
+        Full(k, v) => {
+            *s = Slot.Full(if k < 200 { k + 50 } else { k }, v)
+            (k as u64) + (v as u64)
+        }
+        _ => 0
+    }
+}
+
+fn show(a: u64, b: u64, c: u64) {
+    io.print_u64(a)
+    io.print(" ")
+    io.print_u64(b)
+    io.print(" ")
+    io.print_u64(c)
+}
+
+fn main() {
+    show(by_value(Slot.Empty), by_value(Slot.Removed), by_value(Slot.Full(1, 2)))
+    io.print(" ")
+    show(by_ref(&Slot.Empty), by_ref(&Slot.Removed), by_ref(&Slot.Full(1, 2)))
+    io.println("")
+    show(guarded(0, false), guarded(1, false), guarded(2, false))
+    io.print(" ")
+    io.print_u64(guarded(5, true))
+    io.println("")
+    show(
+        nested(&Wrap.Held(Slot.Empty)),
+        nested(&Wrap.Held(Slot.Removed)),
+        nested(&Wrap.Held(Slot.Full(9, 4)))
+    )
+    io.print(" ")
+    io.print_u64(nested(&Wrap.Bare))
+    io.println("")
+    var s = Slot.Full(2, 3)
+    let first = rewrite(&mut s)
+    let second = match s {
+        Full(k, _) => (k as u64) + 9
+        _ => 0
+    }
+    show(first, first + 1, second)
+    io.println("")
+}

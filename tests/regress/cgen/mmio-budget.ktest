@@ -1,0 +1,7 @@
+# KEEL-085's acceptance: std.mmio(3)'s trusted code is at most 50 lines. That is the C the compiler
+# writes for Reg and `at` (between DEVICE BEGIN and END in cgen.cpp) and the contracts it assumes
+# (all of std/mmio.kl, whose every function is trusted). A driver over it has none of its own
+# (examples/uart.kl, boot/riscv64-virt-uart.ktest).
+# RUN: n=$(awk '/DEVICE BEGIN/{f=1} f{n++} /DEVICE END/{f=0} END{print n}' %S/../../../compiler/cgen/src/cgen.cpp); s=$(wc -l < %S/../../../std/mmio.kl); t=$((n + s)); [ "$n" -gt 10 ] && [ "$t" -le 50 ] && echo "within the budget" || echo "$t trusted lines ($n of C)"; grep -qE '^ *(pub )?trusted |trusted \{|asm\(' %S/../../../examples/uart.kl && echo "examples/uart.kl has trusted code" || echo "examples/uart.kl: none trusted"
+# EXPECT-OUT: within the budget
+# EXPECT-OUT: examples/uart.kl: none trusted

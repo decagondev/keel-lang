@@ -1,0 +1,18 @@
+fn swap<T: Copy>(a: &mut T, b: &mut T)
+    ensures *a == old(*b) && *b == old(*a)
+{
+    let t = *a
+    *a = *b
+    *b = t
+}
+
+fn max<T: Ord>(a: T, b: T) -> T
+    ensures result >= a && result >= b && (result == a || result == b)
+= if a >= b { a } else { b }
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+enum Maybe<T> { Just(T), Nothing }

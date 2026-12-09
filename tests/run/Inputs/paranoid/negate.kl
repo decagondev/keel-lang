@@ -1,0 +1,9 @@
+// paranoid: `-x` of i8.MIN does not fit (V0003).
+use std.io
+
+fn neg(x: i8) -> i8 = -x
+
+fn main() {
+    io.println_i64(neg(-5) as i64)
+    io.println_i64(neg(-128) as i64)
+}

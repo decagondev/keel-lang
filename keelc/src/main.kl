@@ -1,0 +1,394 @@
+// keelc (KEEL-111, KEEL-112): `keelc lex FILE...` prints everything the lexer found, as
+// tests/tools/lexdump.cpp prints it for the C++ lexer; `keelc parse FILE...` prints the tree and
+// every diagnostic, as tests/tools/parsedump.cpp prints them for the C++ front end. Each pair is
+// diffed byte for byte (tests/selfhost). `--quiet` prints only the number of tokens, or of
+// nodes: the benchmark's Keel side. Exit 0; 2 for bad usage, a file that cannot be read or is too
+// large; 3 when memory runs out.
+use std.io
+use std.str
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use std.fs.{read_file, write_file, FsError}
+use token.{Kind, Token, spelling, has_text, same}
+use text.{decode_utf8}
+use lex.{Lexer, Comment}
+use newline.{statement_breaks}
+use literal.{IntLit, parse_int, literal_closed, decode_string, decode_byte, suffix_name}
+use diag.{Diags}
+use out.{Out}
+use ast.{Tree}
+use dump.{show_tree, line_starts}
+use parse.{Parser}
+use resolve.{resolve_file}
+use check.{check_file}
+use lower.{hir_file}
+
+/// Line and column, moving forward through a file: SourceMap::line_col's rule, a column per
+/// character, the line's first byte always one (compiler/support/src/source_map.cpp).
+struct Cursor {
+    at: usize // counted up to here
+    line: u64
+    start: usize // where the line starts
+    count: u64 // characters in [start, at): the first byte, then each non-continuation byte
+} invariant start <= at
+
+fn continuation(b: u8) -> bool = b >= 128 && b < 192
+
+impl Cursor {
+    fn new() -> Cursor = Cursor { at: 0, line: 1, start: 0, count: 0 }
+
+    /// Moves to `to` (no earlier than now) and writes `line:col`.
+    fn show(&mut self, a: &mut SysAlloc, o: &mut Out, src: &[u8], to: usize)
+        requires self.at <= to && to <= src.len
+    {
+        while self.at < to
+            invariant self.start <= self.at && self.at <= to
+            decreases to - self.at
+        {
+            let b = src[self.at]
+            if self.at == self.start ||
+                !continuation(b) { if self.count < u64.MAX { self.count = self.count + 1 } }
+            if b == 10 {
+                if self.line < u64.MAX { self.line = self.line + 1 }
+                self.start = self.at + 1
+                self.at = self.at + 1
+                self.count = 0
+            } else { self.at = self.at + 1 }
+        }
+        // Inside a multi-byte character, the column is that character's: the bytes from its first
+        // to `to` are continuation bytes, which add nothing, so it is the count so far.
+        let inside = to > self.start && to < src.len && continuation(src[to])
+        let col = if inside { self.count } else if self.count < u64.MAX { self.count + 1 } else { self.count }
+        o.number(a, self.line)
+        o.byte(a, 58)
+        o.number(a, col)
+    }
+}
+
+/// A token's text as --dump-tokens shows it: controls and bytes that are not UTF-8 as `\xHH`.
+fn show_text(a: &mut SysAlloc, o: &mut Out, t: &[u8]) {
+    var i: usize = 0
+    while i < t.len
+        decreases t.len - i
+    {
+        let c = decode_utf8(t, i)
+        if !c.ok || c.cp < 32 || c.cp == 127 || (c.cp >= 128 && c.cp < 160) {
+            o.text(a, "\\x")
+            o.hex_byte(a, t[i])
+            i = i + 1 // a byte at a time, so invalid sequences show every byte
+        } else {
+            o.slice(a, &t[i..i + c.len])
+            i = i + c.len
+        }
+    }
+}
+
+fn number_line(a: &mut SysAlloc, o: &mut Out, what: str, n: u64) {
+    o.text(a, what)
+    o.number(a, n)
+}
+
+/// Everything the lexer found in one file, into o.
+fn dump(a: &mut SysAlloc, o: &mut Out, path: str, src: &[u8]) -> bool
+    requires src.len < 4294967295
+{
+    var d = Diags.new()
+    var lx = Lexer.new()
+    lx.run(a, &mut d, src)
+    var breaks: Vec<bool> = Vec.new()
+    let ok = statement_breaks(a, &lx.tokens, &mut breaks)
+    o.text(a, "file ")
+    o.text(a, path)
+    o.byte(a, 10)
+    var cur = Cursor.new()
+    for i in 0..lx.tokens.len() {
+        let t = *lx.tokens.get(i)
+        if t.hi > src.len || cur.at > t.lo {
+            return false // never: tokens are in order, inside the file
+        }
+        number_line(a, o, "tok ", t.lo as u64)
+        number_line(a, o, " ", t.hi as u64)
+        o.byte(a, 32)
+        cur.show(a, o, src, t.lo)
+        o.byte(a, 32)
+        if t.nl_before {
+            let brk = i < breaks.len() && *breaks.get(i)
+            o.text(a, if brk { "end " } else { "nl " })
+        }
+        o.text(a, spelling(t.kind))
+        if has_text(t.kind) {
+            o.byte(a, 32)
+            show_text(a, o, &src[t.lo..t.hi])
+        }
+        if t.first_column { o.text(a, " first") }
+        o.byte(a, 10)
+    }
+    for i in 0..lx.comments.len() {
+        let c = *lx.comments.get(i)
+        number_line(a, o, "comment ", c.lo as u64)
+        number_line(a, o, " ", c.hi as u64)
+        o.text(a, if c.own_line { " own\n" } else { " end\n" })
+    }
+    o.slice(a, d.out.bytes.as_slice())
+    for i in 0..lx.tokens.len() {
+        let t = *lx.tokens.get(i)
+        if t.hi > src.len { return false }
+        let s = &src[t.lo..t.hi]
+        match t.kind {
+            Kind.Str => literal_lines(a, o, &d, i, s, true, t.lo, t.hi)
+            Kind.Byte => literal_lines(a, o, &d, i, s, false, t.lo, t.hi)
+            Kind.Int => {
+                let lit = parse_int(s)
+                number_line(a, o, "int ", i as u64)
+                number_line(a, o, " ", lit.base as u64)
+                o.byte(a, 32)
+                var any = false
+                for k in lit.lo..lit.hi {
+                    if s[k] != 95 {
+                        o.byte(a, s[k])
+                        any = true
+                    }
+                }
+                if !any { o.byte(a, 45) }
+                o.byte(a, 32)
+                o.text(a, if lit.suffix >= 0 { suffix_name(lit.suffix) } else { "-" })
+                o.byte(a, 10)
+            }
+            _ => {}
+        }
+    }
+    ok && !lx.failed && !d.out.failed
+}
+
+fn literal_lines(
+    a: &mut SysAlloc,
+    o: &mut Out,
+    d: &Diags,
+    i: usize,
+    s: &[u8],
+    is_str: bool,
+    lo: usize,
+    hi: usize
+) {
+    let closed = literal_closed(is_str, s)
+    number_line(a, o, "closed ", i as u64)
+    o.text(a, if closed { " 1\n" } else { " 0\n" })
+    if !closed || d.touches(lo, hi) { return }
+    if is_str {
+        number_line(a, o, "str ", i as u64)
+        o.byte(a, 32)
+        var bytes = Out.new()
+        if s.len >= 2 { decode_string(&mut bytes, a, s) }
+        let b = bytes.bytes.as_slice()
+        if b.len == 0 { o.byte(a, 45) }
+        for k in 0..b.len { o.hex_byte(a, b[k]) }
+        o.byte(a, 10)
+    } else if s.len >= 4 {
+        number_line(a, o, "byte ", i as u64)
+        number_line(a, o, " ", decode_byte(s) as u64)
+        o.byte(a, 10)
+    }
+}
+
+/// The output, as bytes: the C++ tools write labels and messages as the source has them, which
+/// need not be UTF-8 (a string literal's text). /dev/stdout is whatever stdout is: a file or a pipe.
+fn say(o: &Out) -> i32 {
+    match write_file("/dev/stdout", o.bytes.as_slice()) {
+        Ok(_) => 0
+        Err(_) => {
+            io.eprintln("keelc: cannot write the output")
+            3
+        }
+    }
+}
+
+/// `file <path>`, then the tree as `keel check --dump-ast` prints it, then every diagnostic, the
+/// lexer's and the parser's in the order they were reported: what tests/tools/parsedump.cpp
+/// prints for the C++ front end. With `quiet`, nothing: only `nodes` counts the dumped nodes.
+fn parse_file(
+    a: &mut SysAlloc,
+    o: &mut Out,
+    path: str,
+    src: &[u8],
+    quiet: bool,
+    nodes: &mut u64
+) -> bool
+    requires src.len < 4294967295
+{
+    var d = Diags.new()
+    var lx = Lexer.new()
+    lx.run(a, &mut d, src)
+    var breaks: Vec<bool> = Vec.new()
+    let ok = statement_breaks(a, &lx.tokens, &mut breaks)
+    let lexed = !lx.failed
+    var p = Parser.new(lx.tokens, breaks)
+    let root = p.module(a, &mut d, src)
+    if quiet {
+        let n = count_nodes(&p.tree, root)
+        if *nodes <= u64.MAX - n { *nodes = *nodes + n }
+        return ok && lexed && !p.tree.failed && !d.out.failed
+    }
+    o.text(a, "file ")
+    o.text(a, path)
+    o.byte(a, 10)
+    let starts = line_starts(a, src)
+    show_tree(a, o, &p.tree, &p.toks, src, &starts, root, 0)
+    o.slice(a, d.out.bytes.as_slice())
+    ok && lexed && !p.tree.failed && !d.out.failed && !p.tree.text.failed
+}
+
+/// The nodes the dump would show: those not hidden, under `root`.
+fn count_nodes(t: &Tree, id: usize) -> u64
+    decreases id
+{
+    if id >= t.nodes.len() { return 0 }
+    let n = *t.nodes.get(id)
+    if n.hidden { return 0 }
+    var total: u64 = 1
+    var j: usize = 0
+    while j < n.kids_n
+        decreases n.kids_n - j
+    {
+        if n.kids_lo <= t.kids.len() && j < t.kids.len() - n.kids_lo {
+            let kid = *t.kids.get(n.kids_lo + j)
+            if kid < id {
+                let c = count_nodes(t, kid)
+                if total <= u64.MAX - c { total = total + c }
+            }
+        }
+        j = j + 1
+    }
+    total
+}
+
+/// `keelc resolve [--quiet] --std DIR FILE...`: each file the root of a program, its std modules
+/// read from DIR, resolved and printed as tests/tools/namedump.cpp prints the C++ resolver's.
+/// `keelc check` the same, checked and printed as tests/tools/typedump.cpp prints the C++
+/// checker's; `keelc hir` lowered and printed as `keel check --dump-hir` prints the HIR (stage 0
+/// resolve, 1 check, 2 hir).
+fn resolve_main(a: &mut SysAlloc, o: &mut Out, args: &[str], stage: u8) -> i32 {
+    var quiet = false
+    var dir: str = ""
+    var has_dir = false
+    var k: usize = 2
+    while k < args.len
+        decreases args.len - k
+    {
+        if same(
+            str.bytes(args[k]),
+            "--quiet"
+        ) { quiet = true } else if same(str.bytes(args[k]), "--std") &&
+            k + 1 < args.len {
+            dir = args[k + 1]
+            has_dir = true
+            k = k + 1
+        }
+        k = k + 1
+    }
+    if !has_dir { return usage() }
+    var count: u64 = 0
+    var f: usize = 2
+    while f < args.len
+        decreases args.len - f
+    {
+        if same(str.bytes(args[f]), "--std") {
+            f = f + 1
+            if f < args.len { f = f + 1 }
+            continue
+        }
+        if same(str.bytes(args[f]), "--quiet") {
+            f = f + 1
+            continue
+        }
+        let read: Result<Vec<u8>, FsError> = read_file(a, args[f])
+        match read {
+            Ok(bytes) => {
+                if bytes.len() >= 4294967295 {
+                    io.eprintln("keelc: file too large")
+                    return 2
+                }
+                let ok = if stage == 2 { hir_file(a, o, args[f], bytes, dir, quiet, &mut count) } else if stage == 1 { check_file(a, o, args[f], bytes, dir, quiet, &mut count) } else { resolve_file(a, o, args[f], bytes, dir, quiet, &mut count) }
+                if !ok {
+                    io.eprintln("keelc: out of memory")
+                    return 3
+                }
+            }
+            Err(_) => {
+                io.eprintln("keelc: cannot read a file:")
+                io.eprintln(args[f])
+                return 2
+            }
+        }
+        f = f + 1
+    }
+    if quiet {
+        o.number(a, count)
+        o.text(
+            a,
+            if stage == 2 { " HIR expressions\n" } else if stage == 1 { " expressions\n" } else { " uses\n" }
+        )
+    }
+    say(o)
+}
+
+fn usage() -> i32 {
+    io.eprintln("usage: keelc lex [--quiet] FILE...")
+    io.eprintln("       keelc parse [--quiet] FILE...")
+    io.eprintln("       keelc resolve [--quiet] --std DIR FILE...")
+    io.eprintln("       keelc check [--quiet] --std DIR FILE...")
+    io.eprintln("       keelc hir [--quiet] --std DIR FILE...")
+    2
+}
+
+fn main(args: &[str]) -> i32 {
+    var heap = SysAlloc.new()
+    var o = Out.new()
+    if args.len < 2 { return usage() }
+    let is_lex = same(str.bytes(args[1]), "lex")
+    let is_parse = same(str.bytes(args[1]), "parse")
+    if same(str.bytes(args[1]), "resolve") { return resolve_main(&mut heap, &mut o, args, 0) }
+    if same(str.bytes(args[1]), "check") { return resolve_main(&mut heap, &mut o, args, 1) }
+    if same(str.bytes(args[1]), "hir") { return resolve_main(&mut heap, &mut o, args, 2) }
+    if !is_lex && !is_parse { return usage() }
+    let quiet = args.len > 2 && same(str.bytes(args[2]), "--quiet")
+    var total: u64 = 0
+    var nodes: u64 = 0
+    let first: usize = if quiet { 3 } else { 2 }
+    for k in first..args.len {
+        let read: Result<Vec<u8>, FsError> = read_file(&mut heap, args[k])
+        match read {
+            Ok(bytes) => {
+                let src = bytes.as_slice()
+                if src.len >= 4294967295 {
+                    io.eprintln("keelc: file too large")
+                    return 2
+                }
+                if is_parse {
+                    if !parse_file(&mut heap, &mut o, args[k], src, quiet, &mut nodes) {
+                        io.eprintln("keelc: out of memory")
+                        return 3
+                    }
+                } else if quiet {
+                    var d = Diags.new()
+                    var lx = Lexer.new()
+                    lx.run(&mut heap, &mut d, src)
+                    let n = lx.tokens.len() as u64
+                    if total <= u64.MAX - n { total = total + n }
+                } else if !dump(&mut heap, &mut o, args[k], src) {
+                    io.eprintln("keelc: out of memory")
+                    return 3
+                }
+            }
+            Err(_) => {
+                io.eprintln("keelc: cannot read a file:")
+                io.eprintln(args[k])
+                return 2
+            }
+        }
+    }
+    if quiet {
+        o.number(&mut heap, if is_parse { nodes } else { total })
+        o.text(&mut heap, if is_parse { " nodes\n" } else { " tokens\n" })
+    }
+    say(&o)
+}

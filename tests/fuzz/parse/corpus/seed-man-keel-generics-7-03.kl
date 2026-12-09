@@ -1,0 +1,8 @@
+enum Maybe<T> { Just(T), Nothing }
+
+fn empty<T>() -> Maybe<T> = Nothing
+
+fn two() {
+    let m = empty::<u32>()
+    let n: Maybe<u32> = empty() // or from what is expected
+}

@@ -1,0 +1,42 @@
+// bench/insertion (KEEL-061): std.slice.insertion_sort on 2^17 arrays of 32 pseudo-random u32s,
+// the size it is meant for. insertion.c does the same with a hand-written insertion sort that
+// swaps as std's does; both print the same checksum.
+use std.io
+use std.num
+use std.slice
+
+const ROUNDS: u32 = 131072
+
+/// xorshift64 (Marsaglia): the generator both sides share.
+fn next(s: u64) -> u64 {
+    var x = s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    x
+}
+
+fn main() {
+    var a = [0u32; 32]
+    var seed: u64 = 88172645463325252
+    var check: u64 = 0
+    var r: u32 = 0
+    while r < ROUNDS
+        decreases ROUNDS - r
+    {
+        var i: usize = 0
+        while i < 32
+            invariant i <= 32
+            decreases 32 - i
+        {
+            seed = next(seed)
+            a[i] = num.trunc(seed >> 32)
+            i += 1
+        }
+        slice.insertion_sort(&mut a)
+        check = check *% 31 +% (a[0] as u64) +% (a[16] as u64) +% (a[31] as u64)
+        r += 1
+    }
+    io.print_u64(check)
+    io.println("")
+}

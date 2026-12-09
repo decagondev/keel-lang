@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.num(3) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a class="current" href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>STD.NUM(3)</span><span>Keel Manual</span><span>STD.NUM(3)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="stdnum3">std.num(3)</h1>
+<h2 id="name">NAME</h2>
+<p>std.num: checked, saturating and truncating integer operations, powers of two and bit counts</p>
+<p><strong>Available:</strong> W4</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-keel">use std.num
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>The alternatives to proving that ordinary arithmetic cannot overflow. Each function is generic over every integer type (<code>T: Int</code>, keel-generics(7) BOUNDS), written in Keel and proven for each type it is used at: nothing is trusted. Their contracts say exactly what they give, in mathematical integers, so callers can reason about the result. Wrapping arithmetic is the operators <code>+% -% *%</code> (keel-arith(7)).</p>
+<h2 id="api">API</h2>
+<h3 id="checked_add"><code>checked_add</code></h3>
+<pre><code class="language-keel">pub fn checked_add&lt;T: Int&gt;(a: T, b: T) -&gt; Option&lt;T&gt;
+    ensures result == (if T.MIN &lt;= a + b &amp;&amp; a + b &lt;= T.MAX { Some(a + b) } else { None })
+</code></pre>
+<p>Also <code>checked_sub</code> (<code>a - b</code>) and <code>checked_mul</code> (<code>a * b</code>), with the same contract.</p>
+<h3 id="checked_div"><code>checked_div</code></h3>
+<pre><code class="language-keel">pub fn checked_div&lt;T: Int&gt;(a: T, b: T) -&gt; Option&lt;T&gt;
+    ensures result == (if b == 0 || a / b &gt; T.MAX { None } else { Some(a / b) })
+</code></pre>
+<p><code>None</code> when dividing by zero, or <code>T.MIN / -1</code>.</p>
+<h3 id="saturating_add"><code>saturating_add</code></h3>
+<pre><code class="language-keel">pub fn saturating_add&lt;T: Int&gt;(a: T, b: T) -&gt; T
+    ensures result == (if a + b &gt; T.MAX { T.MAX } else if a + b &lt; T.MIN { T.MIN } else { a + b })
+</code></pre>
+<p>Also <code>saturating_sub</code> and <code>saturating_mul</code>.</p>
+<h3 id="trunc"><code>trunc</code></h3>
+<pre><code class="language-keel">pub fn trunc&lt;T: Int, U: Int&gt;(x: U) -&gt; T
+    ensures (result - x) % (T.MAX - T.MIN + 1) == 0
+</code></pre>
+<p><code>x</code> modulo <code>2^bits</code> of <code>T</code>, read in <code>T</code> (two's complement): <code>num.trunc::&lt;u8, u32&gt;(300)</code> is <code>44</code>, and <code>num.trunc::&lt;i8, u32&gt;(200)</code> is <code>-56</code>. It is the deliberate narrowing that <code>as</code> refuses (keel-arith(7) CASTS). <code>T</code> usually comes from what is expected: <code>let low: u8 = num.trunc(x)</code>.</p>
+<h3 id="pow2"><code>pow2</code></h3>
+<pre><code class="language-keel">pub fn pow2(n: u32) -&gt; u64
+    requires n &lt; 64
+    ensures result == two_to(n)
+</code></pre>
+<h3 id="is_pow2"><code>is_pow2</code></h3>
+<pre><code class="language-keel">pub fn is_pow2(x: u64) -&gt; bool
+    ensures result == power_of_two(x)
+</code></pre>
+<h3 id="align_up"><code>align_up</code></h3>
+<pre><code class="language-keel">pub fn align_up(x: usize, a: usize) -&gt; usize
+    requires a &gt; 0 &amp;&amp; x + a - 1 &lt;= usize.MAX
+    ensures result &gt;= x &amp;&amp; result % a == 0 &amp;&amp; result - x &lt; a
+</code></pre>
+<p>The first multiple of <code>a</code> at or after <code>x</code>: for any <code>a &gt; 0</code>, usually a power of two. Common in allocators.</p>
+<h3 id="leading_zeros"><code>leading_zeros</code></h3>
+<pre><code class="language-keel">pub fn leading_zeros&lt;T: Int&gt;(x: T) -&gt; u32
+    ensures result == bit_len(T.MAX - T.MIN) - bit_len(pattern(x))
+</code></pre>
+<p><code>bit_len(T.MAX - T.MIN)</code> is the width of <code>T</code> in bits. Also <code>trailing_zeros</code> (<code>trailing(pattern(x))</code>, and the width for 0) and <code>count_ones</code> (<code>ones(pattern(x))</code>), each also <code>ensures result &lt;= bit_len(T.MAX - T.MIN)</code>: at most the width. Each is proven by halving, in arithmetic. For bit tricks proven in bit-vectors, see keel-proving(7) BIT-VECTOR PROOFS.</p>
+<h3 id="the-model">The model</h3>
+<pre><code class="language-keel">pub spec fn pattern&lt;T: Int&gt;(x: T) -&gt; int   // the bits of x as a number: x when x &gt;= 0,
+                                           // x + 2^bits of T when not (two's complement)
+pub spec fn two_to(n: int) -&gt; int          // 2^n, for n &gt;= 0
+pub spec fn power_of_two(x: int) -&gt; bool   // x is 2^n for some n &gt;= 0
+pub spec fn bit_len(x: int) -&gt; int         // the number of bits of x &gt;= 0: 0 for 0
+pub spec fn trailing(x: int) -&gt; int        // the zero bits below the lowest one of x &gt; 0
+pub spec fn ones(x: int) -&gt; int            // the one bits of x &gt;= 0
+pub spec fn rem(x: int, n: int) -&gt; int     // x % n
+</code></pre>
+<p><code>rem</code> (KEEL-095) is <code>%</code> under a name. Outside std.num a proof sees only the name, as of every spec function of another module (keel-spec(7)), so a proof that carries remainders around without needing their values stays linear: std.map(3)'s homes are <code>num.rem(k.hash(), n)</code>. Where the value matters, <code>reveal num.rem</code>.</p>
+<h2 id="examples">EXAMPLES</h2>
+<!-- test: check W4 -->
+
+<pre><code class="language-keel">use std.num
+
+fn average(a: u32, b: u32) -&gt; u32 = match num.checked_add(a, b) {
+    Some(s) =&gt; s / 2
+    None =&gt; a / 2 + b / 2
+}
+</code></pre>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-arith.7.html">keel-arith(7)</a>, <a href="std.mem.3.html">std.mem(3)</a></p><p class="srcline">Source: <code>manual/std.num.3.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#api">API</a></li><li class="l3"><a href="#checked_add">checked_add</a></li><li class="l3"><a href="#checked_div">checked_div</a></li><li class="l3"><a href="#saturating_add">saturating_add</a></li><li class="l3"><a href="#trunc">trunc</a></li><li class="l3"><a href="#pow2">pow2</a></li><li class="l3"><a href="#is_pow2">is_pow2</a></li><li class="l3"><a href="#align_up">align_up</a></li><li class="l3"><a href="#leading_zeros">leading_zeros</a></li><li class="l3"><a href="#the-model">The model</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

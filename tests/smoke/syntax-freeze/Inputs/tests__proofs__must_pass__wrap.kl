@@ -1,0 +1,12 @@
+// must_pass: wrapping arithmetic needs no proof of fit (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn hash(a: &[u8]) -> u32 {
+    var h: u32 = 2166136261
+    for i in 0..a.len { h = (h ^ (a[i] as u32)) *% 16777619 }
+    h
+}
+
+fn next(x: u8) -> u8
+    ensures x < 255 ==> result == x + 1
+    ensures x == 255 ==> result == 0
+= x +% 1

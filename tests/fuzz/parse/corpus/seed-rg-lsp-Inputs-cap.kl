@@ -1,0 +1,18 @@
+struct Pair { left: u32, right: u32 }
+
+fn f(x: u32) -> u32 {
+    let y: u32 = 1
+    let z = x +% y
+    z
+}
+
+fn g(p: Pair) -> u32 {
+    match p {
+        Pair { left, right } => left +% right
+    }
+}
+
+fn main() {
+    let a = f(2)
+    let b = g(Pair { left: 1, right: 2 })
+}

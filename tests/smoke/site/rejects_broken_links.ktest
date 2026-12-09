@@ -1,0 +1,5 @@
+# SITE-001: a missing page and a missing anchor both fail the check; a valid anchor does not.
+# RUN: %{python} %S/../../../tools/site/check_links.py %S/fixtures/broken
+# EXPECT-EXIT: 1
+# EXPECT-OUT: a.html: b.html#nowhere (no anchor #nowhere)
+# EXPECT-OUT: a.html: missing.html (no such file)

@@ -1,0 +1,6 @@
+// `Self` names a type only in a trait or an impl (keel-syntax(7) TYPES, KEEL-028): elsewhere it
+// is an unknown name.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: N0001 @ 6:9
+fn f(x: Self) -> u8 = 1

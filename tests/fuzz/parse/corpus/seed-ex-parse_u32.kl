@@ -1,0 +1,39 @@
+// examples/parse_u32.kl: parsing with a full functional spec. std.str has its own parse_u32;
+// this one shows how such a function is proven, against std.str's decimal_prefix.
+use std.str.{is_digit, is_decimal, decimal_value, decimal_prefix, prefix_at_most}
+
+pub enum ParseError { Empty, NotDigit, Overflow }
+
+/// Parses a decimal number such as "4096".
+pub fn parse_u32(s: str) -> Result<u32, ParseError>
+    ensures match result {
+        Ok(v) => is_decimal(s) && v == decimal_value(s)
+        Err(_) => !is_decimal(s) || decimal_value(s) > u32.MAX
+    }
+{
+    reveal is_decimal // std.str's definitions, which are opaque outside it until revealed
+    reveal decimal_value
+    reveal decimal_prefix
+    if s.len == 0 { return Err(Empty) }
+    var v: u32 = 0
+    for i in 0..s.len
+        invariant forall j in 0..i: s[j] >= 48 && s[j] <= 57
+        invariant v == decimal_prefix(s, i)
+    {
+        if !is_digit(s[i]) { return Err(NotDigit) }
+        let d = (s[i] - 48) as u32
+        if v > (u32.MAX - d) / 10 {
+            prefix_at_most(s, i + 1)
+            return Err(Overflow)
+        }
+        v = v * 10 + d
+    }
+    Ok(v)
+}
+
+/// Sum two numbers given as text, propagating errors with `?`.
+pub fn add_text(a: str, b: str) -> Result<u64, ParseError> {
+    let x = parse_u32(a)?
+    let y = parse_u32(b)?
+    Ok(x as u64 + y as u64)
+}

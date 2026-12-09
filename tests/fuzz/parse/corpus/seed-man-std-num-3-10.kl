@@ -1,0 +1,8 @@
+pub spec fn pattern<T: Int>(x: T) -> int   // the bits of x as a number: x when x >= 0,
+                                           // x + 2^bits of T when not (two's complement)
+pub spec fn two_to(n: int) -> int          // 2^n, for n >= 0
+pub spec fn power_of_two(x: int) -> bool   // x is 2^n for some n >= 0
+pub spec fn bit_len(x: int) -> int         // the number of bits of x >= 0: 0 for 0
+pub spec fn trailing(x: int) -> int        // the zero bits below the lowest one of x > 0
+pub spec fn ones(x: int) -> int            // the one bits of x >= 0
+pub spec fn rem(x: int, n: int) -> int     // x % n

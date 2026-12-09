@@ -1,0 +1,17 @@
+// must_fail V0001: a call whose argument breaks the callee's requires, and one whose argument
+// is unconstrained. The call that meets it is fine.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0001 @ 11:23
+// EXPECT-CODE: V0001 @ 13:29
+fn double(x: u32) -> u32
+    requires x <= 1000
+= x + x
+
+fn too_big() -> u32 = double(2000)
+
+fn unknown(y: u32) -> u32 = double(y)
+
+fn fine(y: u32) -> u32
+    requires y < 10
+= double(y)

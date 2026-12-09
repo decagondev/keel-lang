@@ -1,0 +1,10 @@
+keel run a.kl: 2 [] keel: `--diag=sarif` is for `keel check`, `prove`, `build`, `fmt` and `doc`, not `keel run`: its program prints on stdout too (keel-diagnostics(5))
+keel test a.kl: 2 [] keel: `--diag=sarif` is for `keel check`, `prove`, `build`, `fmt` and `doc`, not `keel test`: its program prints on stdout too (keel-diagnostics(5))
+keel explain V0003: 2 [] keel: `--diag=sarif` is for `keel check`, `prove`, `build`, `fmt` and `doc`, not `keel explain`: it prints no diagnostics to put in a log (keel-diagnostics(5))
+keel audit a.kl: 2 [] keel: `--diag=sarif` is for `keel check`, `prove`, `build`, `fmt` and `doc`, not `keel audit`: it prints no diagnostics to put in a log (keel-diagnostics(5))
+keel new p: 2 [] keel: `--diag=sarif` is for `keel check`, `prove`, `build`, `fmt` and `doc`, not `keel new`: it prints no diagnostics to put in a log (keel-diagnostics(5))
+keel lsp: 2 [] keel: `--diag=sarif` is for `keel check`, `prove`, `build`, `fmt` and `doc`, not `keel lsp`: it prints no diagnostics to put in a log (keel-diagnostics(5))
+keel check --dump-ast a.kl: 2 [] keel: a `--dump-*` option prints text, so it cannot be combined with `--diag=sarif`
+keel prove --explain main a.kl: 2 [] keel: `--explain` prints on stdout, which `--diag=sarif`'s log is all of
+keel fmt --check a.kl: 2 [] keel: `keel fmt --check` prints file names, so it cannot be combined with `--diag=sarif`
+keel doc --open a.kl: 2 [] keel: `keel doc --open` may print the index's path, so it cannot be combined with `--diag=sarif`

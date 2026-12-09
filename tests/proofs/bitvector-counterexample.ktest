@@ -1,0 +1,5 @@
+# keel-proving(7) BIT-VECTOR PROOFS (KEEL-088): a counterexample from a @bitvector proof shows
+# Keel's values. A bit-vector's bits are unsigned to the solver; a signed type's value is their
+# two's complement, so a negative i32 and i8 show as negative numbers, an unsigned one as itself.
+# RUN: printf '@bitvector\nfn f(x: i32, y: i8, z: u8) -> i32\n    requires x < -5 && y < 0 && z > 200\n    ensures result > 0\n= x\n\nfn main() {\n}\n' > c.kl && %{keel} prove --no-cache c.kl 2>&1 | grep -o 'counterexample: .*' | sed 's/[0-9][0-9]*/N/g; s/-N/NEG/g'
+# EXPECT-OUT: counterexample: x = NEG, y = NEG, z = N

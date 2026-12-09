@@ -1,0 +1,9 @@
+# BUG-0075: a match that is a block's last expression, on a call returning an enum that may own a
+# value an arm moves out, set its subject's drop flag without declaring it: the C did not compile
+# (C0001). Each Holder made is dropped once, where its arm ends.
+# RUN: cp %S/Inputs/tail-match-flag.kl %t/ && %{keel} -C %t build -q tail-match-flag.kl && %t/.keel/build/tail-match-flag
+# EXPECT-OUT: 1 pushed
+# EXPECT-OUT: drop holder
+# EXPECT-OUT: failed
+# EXPECT-OUT: drop holder
+# EXPECT-OUT: 1 again

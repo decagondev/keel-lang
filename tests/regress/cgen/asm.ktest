@@ -1,0 +1,8 @@
+# Golden: the C keel writes for inline assembly (KEEL-082, keel-trusted(7) INLINE ASSEMBLY), from
+# run/asm.kl: `__asm__ volatile`; ins computed first, named registers as register variables
+# declared last; `{n}` renumbered outputs-first and other `%` doubled; "=r" and "+r" outputs copied
+# to their places after; clobbers passed through. READ it after --update.
+# RUN: cp %S/../../run/asm.kl %t/asm.kl
+# RUN: %{keel} -C %t build --emit c asm.kl
+# RUN: cat %t/.keel/build/c/asm.c
+# EXPECT-OUT-FILE: golden/asm.txt

@@ -1,0 +1,12 @@
+fn bad(x: u8) -> u8 = x + 1
+
+struct P {
+    a: u32
+}
+
+fn pick(x: &mut P) -> &mut u32 = &mut x.a
+
+fn through_a_call() {
+    var p = P { a: 1 }
+    *pick(&mut p) = 9
+}

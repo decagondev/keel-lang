@@ -1,0 +1,2 @@
+pub fn fill<T: Copy>(a: &mut [T], v: T)
+    ensures a.len == old(a.len) && forall i in 0..a.len: a[i] == v

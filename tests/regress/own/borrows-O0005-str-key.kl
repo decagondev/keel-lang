@@ -1,0 +1,23 @@
+// O0005 for text keys (keel-ownership(7) rule 4, KEEL-128): a `str` is a reference, so a map
+// cannot hold one as a key, nor can a Vec hold one. `str` has Hash and Eq for comparing views;
+// std.intern(3)'s Interner and StrMap own the text instead.
+// The map's errors are in std.map and std.vec, at its index's instance (`Vec<Slot<str, usize>>`)
+// and its keys' (`Vec<str>`), as for any instance that cannot exist: counted, not placed, so that
+// std.map's lines can move (KEEL-132). The Vec's is at its line here.
+// RUN: %{keel} check %s > out.txt 2>&1; echo "rc=$?"; grep -c '^error\[O0005\]' out.txt; grep -c 'Slot<str, usize>' out.txt; grep -o 'borrows-O0005-str-key.kl:[0-9]*:[0-9]*' out.txt; rm -f out.txt
+// EXPECT-OUT: rc=1
+// EXPECT-OUT: 6
+// EXPECT-OUT: 4
+// EXPECT-OUT: borrows-O0005-str-key.kl:22:23
+use std.map.{HashMap}
+use std.vec.{Vec}
+use std.alloc.{AllocError, SysAlloc}
+
+fn keyed() {
+    var a = SysAlloc.new()
+    let m: Result<HashMap<str, u32>, AllocError> = HashMap.new(&mut a)
+}
+
+fn listed() {
+    let v: Vec<str> = Vec.new()
+}

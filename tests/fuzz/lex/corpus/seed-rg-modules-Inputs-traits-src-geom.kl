@@ -1,0 +1,9 @@
+use shapes.{Shape}
+
+pub struct Sq {
+    pub s: u8
+}
+
+impl Shape for Sq {
+    fn sides(&self) -> u8 = 4
+}

@@ -1,0 +1,10 @@
+# KEEL-113 (docs/architecture/13-bootstrap.md section 9): keelc/'s resolver, written in Keel and
+# proven, resolves every program as the C++ resolver does (tests/tools/namedump.cpp): each .kl in
+# the repository and each lex and parse fuzz seed as the root of a program, its std modules read
+# from std/; fixed inputs for every diagnostic and rule (lexdiff.py RESOLVE_EDGES), programs over a
+# std of their own for import cycles, privacy and nested modules (FAKE_STD), and 2000 seeded random
+# edits: every definition by number, every name use, every N0001-N0007 and W0003 with its labels
+# and help, in the order reported. The file count grows with the repository.
+# RUN: %{python} %S/../../tools/selfhost/lexdiff.py --ref %{namedump} --new %{keelc} --stage resolve diff --mutations 2000 --seed 113 > %t/out; s=$?; sed 's/^[0-9]* files/N files/' %t/out; echo "exit $s"
+# EXPECT-OUT: N files, 44 edges and 2000 mutations (seed 113): 0 differ
+# EXPECT-OUT: exit 0

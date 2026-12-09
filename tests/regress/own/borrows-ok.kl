@@ -1,0 +1,263 @@
+// What the borrow checker accepts (KEEL-072, keel-ownership(7) BORROWS): loans that end at the
+// last use, disjoint fields, references used through themselves, reborrows, shared loans
+// together, calls that lend and give back, and the first-source rule's allowed returns.
+// RUN: %{keel} check %s
+// EXPECT-EXIT: 0
+struct P {
+    a: u32
+    b: u32
+}
+
+struct Grid {
+    cells: [u32; 4]
+    count: usize
+}
+
+fn inc(x: &mut u32)
+    requires *x < 100
+{
+    *x = *x + 1
+}
+
+fn read(x: &u32) -> u32 = *x
+
+fn both(x: &mut u32, y: &mut u32) {}
+
+fn ends_at_last_use() {
+    var n: u32 = 1
+    let r = &mut n
+    *r = 2
+    n = 3
+}
+
+fn shared_together() -> u32 {
+    let n: u32 = 1
+    let a = &n
+    let b = &n
+    *a + *b
+}
+
+fn shared_then_read() -> u32 {
+    let n: u32 = 1
+    let a = &n
+    n + *a
+}
+
+fn mut_after_shared_ends() {
+    var n: u32 = 1
+    let a = &n
+    let k = *a
+    let m = &mut n
+    *m = k
+}
+
+fn disjoint_fields() {
+    var p = P { a: 1, b: 2 }
+    let ra = &mut p.a
+    let rb = &mut p.b
+    *ra = 3
+    *rb = 4
+}
+
+fn disjoint_field_arguments() {
+    var p = P { a: 1, b: 2 }
+    both(&mut p.a, &mut p.b)
+}
+
+fn other_field_while_borrowed() {
+    var p = P { a: 1, b: 2 }
+    let ra = &mut p.a
+    p.b = 5
+    *ra = 6
+}
+
+fn through_the_reference() {
+    var n: u32 = 1
+    let r = &mut n
+    *r = *r + 1
+    *r += 1
+}
+
+fn lend_twice_in_a_row() {
+    var n: u32 = 1
+    inc(&mut n)
+    inc(&mut n)
+}
+
+fn lend_a_parameter_on(x: &mut u32)
+    requires *x < 50
+{
+    inc(x)
+    *x = 1
+    inc(x)
+}
+
+fn reborrow_then_back() {
+    var n: u32 = 1
+    let r = &mut n
+    let s = &mut *r
+    *s = 2
+    *r = 3
+}
+
+fn shared_reborrow_of_mut() -> u32 {
+    var n: u32 = 1
+    let r = &mut n
+    let s = &*r
+    let k = *s
+    *r = 2
+    k
+}
+
+fn loop_with_a_loan_each_time() {
+    var n: u32 = 0
+    var i: u32 = 0
+    while i < 3
+        invariant n <= i
+        decreases 3 - i
+    {
+        let r = &mut n
+        *r = i
+        i += 1
+    }
+}
+
+fn loan_before_a_loop_ends_before_it() {
+    var n: u32 = 1
+    let r = &n
+    let k = *r
+    var i: u32 = 0
+    while i < k
+        decreases k - i
+    {
+        n = i
+        i += 1
+    }
+}
+
+fn branches_borrow_differently(c: bool) {
+    var n: u32 = 1
+    var m: u32 = 2
+    let r = if c { &mut n } else { &mut m }
+    *r = 3
+    n = 4
+    m = 5
+}
+
+fn element_through_a_parameter(g: &mut Grid) {
+    let k = g.cells[0]
+    g.cells[1] = k
+    g.count = 2
+}
+
+fn method_style(g: &mut Grid) {
+    g.count = 0
+    let c = count(g)
+    g.count = c + 1
+}
+
+fn count(g: &Grid) -> usize = g.count
+
+fn option_of_a_reference() -> u32 {
+    let n: u32 = 7
+    let o: Option<&u32> = Some(&n)
+    match o {
+        Some(x) => *x,
+        None => 0,
+    }
+}
+
+fn slice_then_whole() -> usize {
+    var a: [u32; 4] = [1, 2, 3, 4]
+    let s = &a[0..2]
+    let n = s.len
+    a[0] = 9
+    n
+}
+
+fn first(a: &[u32]) -> &u32
+    requires a.len > 0
+= &a[0]
+
+fn the_first_parameter(a: &u32, b: &u32) -> &u32 = a
+
+fn a_field_of_self(p: &P) -> &u32 = &p.b
+
+fn the_first_reference_after_values(n: u32, a: &P, b: &P) -> &u32 = &a.a
+
+fn through_a_call(a: &u32, b: &u32) -> &u32 = the_first_parameter(a, b)
+
+fn optional_from_the_first(a: &u32, c: bool) -> Option<&u32> {
+    if c { Some(a) } else { None }
+}
+
+fn a_constant() -> str = "text"
+
+fn text_from_the_first(a: str, b: str) -> str = a
+
+fn result_keeps_the_first_borrowed() -> u32 {
+    var n: u32 = 1
+    let m: u32 = 2
+    let r = the_first_parameter(&n, &m)
+    let k = *r
+    n = k
+    n
+}
+
+fn mut_result(x: &mut P) -> &mut u32 = &mut x.a
+
+fn use_mut_result() {
+    var p = P { a: 1, b: 2 }
+    let r = mut_result(&mut p)
+    *r = 5
+    p.b = 6
+}
+
+fn a_ghost_use_while_borrowed(x: &mut u32)
+    requires *x < 10
+    ensures *x == old(*x) + 1
+{
+    let r = &mut *x
+    assert *x < 10
+    *r = *r + 1
+}
+
+fn copy_out_then_write() {
+    var n: u32 = 1
+    let r = &n
+    let k = *r
+    n = k + 1
+}
+
+fn nested_blocks() {
+    var n: u32 = 1
+    {
+        let r = &mut n
+        *r = 2
+    }
+    n = 3
+}
+
+fn kept_but_overwritten_each_iteration() {
+    var n: u32 = 1
+    var m: u32 = 0
+    var keep = &mut m
+    var i: u32 = 0
+    while i < 2
+        decreases 2 - i
+    {
+        let r = &mut n // keep's last loan of n is dead: it is overwritten before any use
+        keep = r
+        i += 1
+    }
+    *keep = 1
+}
+
+fn passed_after_the_shared_reborrow_ends() -> u32 {
+    var n: u32 = 0
+    let r = &mut n
+    let s = &*r
+    let k = *s
+    inc(r)
+    k
+}

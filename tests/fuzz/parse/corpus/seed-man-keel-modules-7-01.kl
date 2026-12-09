@@ -1,0 +1,2 @@
+use std.io                    // refer to items as io.println
+use std.mem.{swap, replace}   // bring names in directly

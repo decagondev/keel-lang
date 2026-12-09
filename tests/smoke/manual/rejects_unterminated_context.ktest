@@ -1,0 +1,4 @@
+# A test-context block with no closing `-->` is a malformed manual page (KEEL-041).
+# RUN: %{python} %S/../../../tools/manual/extract_examples.py --manual %S/fixtures/context-bad --check; echo "rc=$?"
+# EXPECT-OUT: page.7.md:3: unterminated test-context block
+# EXPECT-OUT: rc=1

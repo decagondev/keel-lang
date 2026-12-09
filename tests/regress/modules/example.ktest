@@ -1,0 +1,4 @@
+# examples/stats, the multi-module example (KEEL-025's acceptance): three modules, a recursive
+# spec fn opaque outside its module, a pub law used by main, proven, built and run.
+# RUN: mkdir -p %t && cp -r %S/../../../examples/stats %t/ && cd %t/stats && %{keel} run 2>&1
+# EXPECT-OUT: stats: proven, built, run

@@ -1,0 +1,94 @@
+// keelc's diagnostics (KEEL-111): each one written as it is reported, in lexdump's form
+// (tests/tools/lexdump.cpp), and counted, as the C++ lexer counts errors to tell a bad character
+// inside a literal from a good one.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use out.{Out}
+
+/// Where a diagnostic is: its primary span.
+pub struct Where {
+    pub lo: usize
+    pub hi: usize
+}
+
+/// The diagnostics so far, and how many.
+pub struct Diags {
+    pub out: Out
+    pub errors: u64
+    pub spans: Vec<Where> // each one's primary span, in order: which literals one touches
+}
+
+impl Diags {
+    pub fn new() -> Diags = Diags { out: Out.new(), errors: 0, spans: Vec.new() }
+
+    /// `diag <code> <lo> <hi> `: what follows is the message.
+    pub fn begin(&mut self, a: &mut SysAlloc, code: str, lo: usize, hi: usize) {
+        if self.errors < u64.MAX { self.errors = self.errors + 1 }
+        let r = self.spans.push(a, Where { lo: lo, hi: hi })
+        if !r.is_ok() { self.out.failed = true }
+        self.out.text(a, "diag ")
+        self.out.text(a, code)
+        self.out.byte(a, 32)
+        self.out.number(a, lo as u64)
+        self.out.byte(a, 32)
+        self.out.number(a, hi as u64)
+        self.out.byte(a, 32)
+    }
+
+    /// The end of a line: of the message, a help, a note or a label.
+    pub fn end(&mut self, a: &mut SysAlloc) {
+        self.out.byte(a, 10)
+    }
+
+    /// `  help `: what follows is the help.
+    pub fn help(&mut self, a: &mut SysAlloc) {
+        self.out.text(a, "  help ")
+    }
+
+    /// `  note `: what follows is a note.
+    pub fn note(&mut self, a: &mut SysAlloc) {
+        self.out.text(a, "  note ")
+    }
+
+    /// `  label <lo> <hi> `: what follows is the label's text.
+    pub fn label(&mut self, a: &mut SysAlloc, lo: usize, hi: usize) {
+        self.out.text(a, "  label ")
+        self.out.number(a, lo as u64)
+        self.out.byte(a, 32)
+        self.out.number(a, hi as u64)
+        self.out.byte(a, 32)
+    }
+
+    /// A whole diagnostic with no help: message, then end.
+    pub fn plain(&mut self, a: &mut SysAlloc, code: str, lo: usize, hi: usize, message: str) {
+        self.begin(a, code, lo, hi)
+        self.out.text(a, message)
+        self.end(a)
+    }
+
+    /// A whole diagnostic with a help.
+    pub fn helped(
+        &mut self,
+        a: &mut SysAlloc,
+        code: str,
+        lo: usize,
+        hi: usize,
+        message: str,
+        help: str
+    ) {
+        self.plain(a, code, lo, hi, message)
+        self.help(a)
+        self.out.text(a, help)
+        self.end(a)
+    }
+
+    /// Does any diagnostic touch [lo, hi)? An empty one at an end touches it.
+    pub fn touches(&self, lo: usize, hi: usize) -> bool {
+        for k in 0..self.spans.len() {
+            let w = *self.spans.get(k)
+            if w.lo < hi && lo < w.hi { return true }
+            if w.lo == w.hi && lo <= w.lo && w.lo <= hi { return true }
+        }
+        false
+    }
+}

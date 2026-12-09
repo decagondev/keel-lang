@@ -1,0 +1,13 @@
+# KEEL-087's acceptance: `keel audit --std` audits all of std, whose trusted lines are below 5% of
+# its code lines. Every trusted std function without a body is listed as compiler-written: the 23
+# entries are std's 20 bodyless `trusted fn` declarations (std.str's `bytes` and `unchecked`
+# among them), counted in its source, and its 3 `trusted struct`s. The size of their C is the cgen regions the budget tests count (TRUSTED and
+# DEVICE). --max-trusted judges std's ratio, and the JSON has no program.
+# RUN: %{keel} audit --std --max-trusted 5 > out.txt; echo "rc=$?"; grep -c "compiler-written$" out.txt; grep -cE '^ *(pub )?trusted (spec )?fn [^{]*$' %S/../../../std/*.kl | awk -F: '{ s += $2 } END { print s }'; grep -c '^std/.*trusted struct' out.txt; c=$(awk '/TRUSTED BEGIN|DEVICE BEGIN/{f=1} f{n++} /TRUSTED END|DEVICE END/{f=0} END{print n}' %S/../../../compiler/cgen/src/cgen.cpp); grep -q "C of the compiler-written functions: $c lines" out.txt && echo "C lines agree"; %{keel} audit --std --max-trusted 1 > /dev/null 2> err.txt; echo "rc=$? $(grep -c "^keel audit: std's trusted lines" err.txt)"; %{keel} audit --std --json | python3 -c "import json, sys; a = json.load(sys.stdin); print(sorted(a), a['std']['percent'] < 5)"; rm -f out.txt err.txt
+# EXPECT-OUT: rc=0
+# EXPECT-OUT: 24
+# EXPECT-OUT: 21
+# EXPECT-OUT: 3
+# EXPECT-OUT: C lines agree
+# EXPECT-OUT: rc=1 1
+# EXPECT-OUT: ['compiler_c_lines', 'std'] True

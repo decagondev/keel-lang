@@ -1,0 +1,4 @@
+# examples/max_of.kl, proven and run through the whole C matrix (KEEL-037: its quantifiers and
+# indexing prove; it ran unproven in tests/run/unproven/ under KEEL-056 until then).
+# RUN: sh %S/run_matrix.sh %{keel} %S/../../examples/max_of.kl
+# EXPECT-OUT: 42

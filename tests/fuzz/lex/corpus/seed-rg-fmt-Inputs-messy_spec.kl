@@ -1,0 +1,10 @@
+spec fn sorted(a:&[u32])->bool=forall i in 1..a.len:a[i-1]<=a[i]
+pub spec lemma prefix(a:&[u32],n:usize) requires sorted(a)&&n<=a.len ensures sorted(a[0..n]) {}
+law twice(s:seq<u8>):reverse(reverse(s))==s by { reveal reverse with fuel 2 }
+impl Ring {
+    law small(r: Ring): r.len <= CAP
+    fn f(&self) {
+        ghost let before=self.len
+        prefix(self.buf, 1)
+    }
+}

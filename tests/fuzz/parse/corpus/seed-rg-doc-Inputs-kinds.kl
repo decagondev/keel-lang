@@ -1,0 +1,73 @@
+use std.spec
+
+/// The most cells a grid holds.
+pub const MAX_CELLS: u32 = 64
+
+const _ = assert(MAX_CELLS > 0)
+
+/// A port a user may bind.
+pub type Port = u16 where self >= 1024
+
+/// The directions.
+pub enum Dir { Up, Down }
+
+/// A grid of cells, row by row.
+pub struct Grid {
+    pub rows: u32
+    pub cols: u32
+    cells: u32
+} invariant cells == rows * cols && cells <= MAX_CELLS
+
+/// Twice `x`, in contracts.
+pub spec fn twice(x: int) -> int = 2 * x
+
+/// Two doubled is four.
+pub lemma twice_two()
+    ensures twice(2) == 4
+{
+}
+
+/// Things that can be reset.
+pub trait Reset {
+    fn reset(&mut self)
+
+    law idempotent(a: Self): a == a
+}
+
+/// Adding zero changes nothing.
+pub law add_zero(x: u32): x + 0 == x
+    by { assert x + 0 == x }
+
+impl Grid {
+    /// A grid of `r` by `c`.
+    pub fn new(r: u32, c: u32) -> Grid
+        requires r * c <= MAX_CELLS
+        ensures result.rows == r && result.cols == c
+    = Grid { rows: r, cols: c, cells: r * c }
+
+    fn helper(&self) -> u32 = self.cells
+}
+
+impl Reset for Grid {
+    fn reset(&mut self) {
+        self.rows = 0
+        self.cols = 0
+        self.cells = 0
+    }
+}
+
+/// Writes a byte where the hardware wants it.
+pub trusted fn poke(addr: usize, v: u8) {
+}
+
+/// Declared here, written elsewhere: not compiler-written, since only std's are.
+pub trusted fn later(x: u8) -> u8
+
+/// The C library's `abs`.
+pub extern "C" fn abs(x: i32) -> i32
+
+fn private_helper() -> u32 = 1
+
+test "grids" {
+    assert(Grid.new(2, 3).cols == 3)
+}

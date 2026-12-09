@@ -1,0 +1,29 @@
+// must_pass: StrBuf.push_u64 and push_i64 from outside std.str (std.str(3), KEEL-110). Their
+// contracts state the bytes appended, as decimal(n) and signed_decimal(n); revealing decimal and
+// decimal_digits gives the bytes, so a client can know exactly what it wrote.
+// RUN: %{keel} prove --diag=json %s
+use std.str.{StrBuf, decimal, decimal_digits, signed_decimal}
+use std.alloc.{SysAlloc}
+
+fn main() {
+    reveal decimal
+    reveal decimal_digits with fuel 3
+    reveal signed_decimal
+    var heap = SysAlloc.new()
+    var b = StrBuf.new()
+    match b.push_u64(&mut heap, 42) {
+        Ok(_) => {
+            assert decimal_digits(4).len == 1 && decimal_digits(4)[0] == 52
+            assert decimal(42).len == 2 && decimal(42)[1] == 50
+            assert b.view().len == 2 && b.view()[0] == 52 && b.view()[1] == 50 // "42"
+        }
+        Err(_) => { assert b.view().len == 0 }
+    }
+    var c = StrBuf.new()
+    match c.push_i64(&mut heap, -5) {
+        Ok(_) => {
+            assert c.view().len == 2 && c.view()[0] == 45 && c.view()[1] == 53 // "-5"
+        }
+        Err(_) => {}
+    }
+}

@@ -1,0 +1,5 @@
+# LIVING-001: a dated heading alone is not an entry: the Learned line is required.
+# RUN: sh %S/scenario.sh %t/r code heading-only
+# RUN: cd %t/r && %{python} %S/../../../tools/ci/check_living_docs.py --base main
+# EXPECT-EXIT: 1
+# EXPECT-OUT: error: living/DEVLOG.md needs a new entry with a '**Learned:**' line: this change touches 1 code file(s), e.g. compiler/a.cpp

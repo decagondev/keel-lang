@@ -1,0 +1,18 @@
+// std.mmio(3) (KEEL-085): a Reg exists only inside a device's register block; it cannot be moved
+// out of the reference `at` gave, so a register is never copied into the program (O0007).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0007 @ 14:13
+use std.mmio.{Reg}
+
+@repr(C)
+struct Block {
+    a: Reg<u32>,
+}
+
+fn take(b: &Block) {
+    let r = b.a
+}
+
+fn main() {
+}

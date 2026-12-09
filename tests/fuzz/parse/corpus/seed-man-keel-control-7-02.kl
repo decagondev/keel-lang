@@ -1,0 +1,5 @@
+match cmd {
+    Read(n) if n > 0 => read(n)
+    Read(_) => Err(Empty)
+    Write(b) => write(b)
+}

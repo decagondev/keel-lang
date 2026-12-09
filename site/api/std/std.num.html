@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.num · Keel API</title>
+<link rel="stylesheet" href="style.css">
+<style>.entry{margin:1.6rem 0;padding-top:.4rem;border-top:1px solid var(--line,#ddd)}.entry h3{margin:.2rem 0}.entry .decl{margin:.4rem 0}.marks{font-size:.85rem;color:var(--muted,#666)}.marks .mark{display:inline-block;border:1px solid currentColor;border-radius:.6rem;padding:0 .45rem;margin-right:.4rem}.marks .private{color:#a33}.marks .src{font-family:monospace}.hidden-fields{font-style:italic;color:var(--muted,#666)}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="active" href="index.html">std</a></nav>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Modules</h4><a href="std.alloc.html">std.alloc</a><a href="std.box.html">std.box</a><a href="std.core.html">std.core</a><a href="std.fs.html">std.fs</a><a href="std.intern.html">std.intern</a><a href="std.map.html">std.map</a><a href="std.mem.html">std.mem</a><a href="std.mmio.html">std.mmio</a><a class="current" href="std.num.html">std.num</a><a href="std.option.html">std.option</a><a href="std.result.html">std.result</a><a href="std.slice.html">std.slice</a><a href="std.spec.html">std.spec</a><a href="std.str.html">std.str</a><a href="std.vec.html">std.vec</a></div><div class="group"><h4>std.num</h4><a href="#two_to">two_to</a><a href="#power_of_two">power_of_two</a><a href="#pattern">pattern</a><a href="#bit_len">bit_len</a><a href="#trailing">trailing</a><a href="#rem">rem</a><a href="#ones">ones</a><a href="#checked_add">checked_add</a><a href="#checked_sub">checked_sub</a><a href="#checked_mul">checked_mul</a><a href="#checked_div">checked_div</a><a href="#saturating_add">saturating_add</a><a href="#saturating_sub">saturating_sub</a><a href="#saturating_mul">saturating_mul</a><a href="#trunc">trunc</a><a href="#pow2">pow2</a><a href="#is_pow2">is_pow2</a><a href="#align_up">align_up</a><a href="#leading_zeros">leading_zeros</a><a href="#trailing_zeros">trailing_zeros</a><a href="#count_ones">count_ones</a></div></aside>
+  <main class="content"><div class="manhead"><span>std.num</span><span>Keel API</span><span>std</span></div>
+<h1>std.num</h1>
+<section class="entry" id="two_to">
+<h3><code>two_to</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn two_to(n: int) -&gt; int
+    decreases n
+= if n &lt;= 0 { 1 } else { 2 * two_to(n - 1) }</code></pre>
+<p class="marks"><span class="src">std/num.kl:9</span></p>
+<p>2^n, for n &gt;= 0.</p>
+</section>
+<section class="entry" id="power_of_two">
+<h3><code>power_of_two</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn power_of_two(x: int) -&gt; bool
+    decreases x
+= if x &lt;= 0 { false } else if x == 1 { true } else { x % 2 == 0 &amp;&amp; power_of_two(x / 2) }</code></pre>
+<p class="marks"><span class="src">std/num.kl:14</span></p>
+<p>x is 2^n for some n &gt;= 0.</p>
+</section>
+<section class="entry" id="pattern">
+<h3><code>pattern</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn pattern&lt;T: Int&gt;(x: T) -&gt; int = if x &gt;= 0 { x } else { x + (T.MAX - T.MIN + 1) }</code></pre>
+<p class="marks"><span class="src">std/num.kl:20</span></p>
+<p>The bits of x at its type's width, as a number: x itself when it is not negative, and x + 2^bits of T when it is (two's complement).</p>
+</section>
+<section class="entry" id="bit_len">
+<h3><code>bit_len</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn bit_len(x: int) -&gt; int
+    decreases x
+= if x &lt;= 0 { 0 } else { 1 + bit_len(x / 2) }</code></pre>
+<p class="marks"><span class="src">std/num.kl:23</span></p>
+<p>The number of bits of x &gt;= 0: the least n with x &lt; 2^n (0 for 0).</p>
+</section>
+<section class="entry" id="trailing">
+<h3><code>trailing</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn trailing(x: int) -&gt; int
+    decreases x
+= if x &lt;= 0 { 0 } else if x % 2 == 1 { 0 } else { 1 + trailing(x / 2) }</code></pre>
+<p class="marks"><span class="src">std/num.kl:28</span></p>
+<p>The zero bits below the lowest one of x &gt; 0.</p>
+</section>
+<section class="entry" id="rem">
+<h3><code>rem</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn rem(x: int, n: int) -&gt; int = x % n</code></pre>
+<p class="marks"><span class="src">std/num.kl:35</span></p>
+<p>x mod n, for n &gt; 0: in 0..n. Outside std.num a proof sees only its name, so one that carries remainders without needing their values stays linear (std.map's homes, KEEL-095); <code>reveal num.rem</code> where the value matters.</p>
+</section>
+<section class="entry" id="ones">
+<h3><code>ones</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn ones(x: int) -&gt; int
+    decreases x
+= if x &lt;= 0 { 0 } else { x % 2 + ones(x / 2) }</code></pre>
+<p class="marks"><span class="src">std/num.kl:38</span></p>
+<p>The one bits of x &gt;= 0.</p>
+</section>
+<section class="entry" id="checked_add">
+<h3><code>checked_add</code></h3>
+<pre class="decl"><code class="language-keel">pub fn checked_add&lt;T: Int&gt;(a: T, b: T) -&gt; Option&lt;T&gt;
+    ensures result == (if T.MIN &lt;= a + b &amp;&amp; a + b &lt;= T.MAX { Some(a + b) } else { None })</code></pre>
+<p class="marks"><span class="src">std/num.kl:145</span></p>
+</section>
+<section class="entry" id="checked_sub">
+<h3><code>checked_sub</code></h3>
+<pre class="decl"><code class="language-keel">pub fn checked_sub&lt;T: Int&gt;(a: T, b: T) -&gt; Option&lt;T&gt;
+    ensures result == (if T.MIN &lt;= a - b &amp;&amp; a - b &lt;= T.MAX { Some(a - b) } else { None })</code></pre>
+<p class="marks"><span class="src">std/num.kl:153</span></p>
+</section>
+<section class="entry" id="checked_mul">
+<h3><code>checked_mul</code></h3>
+<pre class="decl"><code class="language-keel">pub fn checked_mul&lt;T: Int&gt;(a: T, b: T) -&gt; Option&lt;T&gt;
+    ensures result == (if T.MIN &lt;= a * b &amp;&amp; a * b &lt;= T.MAX { Some(a * b) } else { None })</code></pre>
+<p class="marks"><span class="src">std/num.kl:161</span></p>
+</section>
+<section class="entry" id="checked_div">
+<h3><code>checked_div</code></h3>
+<pre class="decl"><code class="language-keel">pub fn checked_div&lt;T: Int&gt;(a: T, b: T) -&gt; Option&lt;T&gt;
+    ensures result == (if b == 0 || a / b &gt; T.MAX { None } else { Some(a / b) })</code></pre>
+<p class="marks"><span class="src">std/num.kl:185</span></p>
+</section>
+<section class="entry" id="saturating_add">
+<h3><code>saturating_add</code></h3>
+<pre class="decl"><code class="language-keel">pub fn saturating_add&lt;T: Int&gt;(a: T, b: T) -&gt; T
+    ensures result == (if a + b &gt; T.MAX { T.MAX } else if a + b &lt; T.MIN { T.MIN } else { a + b })</code></pre>
+<p class="marks"><span class="src">std/num.kl:193</span></p>
+</section>
+<section class="entry" id="saturating_sub">
+<h3><code>saturating_sub</code></h3>
+<pre class="decl"><code class="language-keel">pub fn saturating_sub&lt;T: Int&gt;(a: T, b: T) -&gt; T
+    ensures result == (if a - b &gt; T.MAX { T.MAX } else if a - b &lt; T.MIN { T.MIN } else { a - b })</code></pre>
+<p class="marks"><span class="src">std/num.kl:200</span></p>
+</section>
+<section class="entry" id="saturating_mul">
+<h3><code>saturating_mul</code></h3>
+<pre class="decl"><code class="language-keel">pub fn saturating_mul&lt;T: Int&gt;(a: T, b: T) -&gt; T
+    ensures result == (if a * b &gt; T.MAX { T.MAX } else if a * b &lt; T.MIN { T.MIN } else { a * b })</code></pre>
+<p class="marks"><span class="src">std/num.kl:207</span></p>
+</section>
+<section class="entry" id="trunc">
+<h3><code>trunc</code></h3>
+<pre class="decl"><code class="language-keel">pub fn trunc&lt;T: Int, U: Int&gt;(x: U) -&gt; T
+    ensures (result - x) % (T.MAX - T.MIN + 1) == 0</code></pre>
+<p class="marks"><span class="src">std/num.kl:227</span></p>
+<p>x modulo 2^bits of T, read in T (two's complement): the narrowing <code>as</code> refuses.</p>
+</section>
+<section class="entry" id="pow2">
+<h3><code>pow2</code></h3>
+<pre class="decl"><code class="language-keel">pub fn pow2(n: u32) -&gt; u64
+    requires n &lt; 64
+    ensures result == two_to(n)</code></pre>
+<p class="marks"><span class="src">std/num.kl:239</span></p>
+</section>
+<section class="entry" id="is_pow2">
+<h3><code>is_pow2</code></h3>
+<pre class="decl"><code class="language-keel">pub fn is_pow2(x: u64) -&gt; bool
+    ensures result == power_of_two(x)</code></pre>
+<p class="marks"><span class="src">std/num.kl:258</span></p>
+</section>
+<section class="entry" id="align_up">
+<h3><code>align_up</code></h3>
+<pre class="decl"><code class="language-keel">pub fn align_up(x: usize, a: usize) -&gt; usize
+    requires a &gt; 0 &amp;&amp; x + a - 1 &lt;= usize.MAX
+    ensures result &gt;= x &amp;&amp; result % a == 0 &amp;&amp; result - x &lt; a</code></pre>
+<p class="marks"><span class="src">std/num.kl:274</span></p>
+<p>The first multiple of a at or after x.</p>
+</section>
+<section class="entry" id="leading_zeros">
+<h3><code>leading_zeros</code></h3>
+<pre class="decl"><code class="language-keel">pub fn leading_zeros&lt;T: Int&gt;(x: T) -&gt; u32
+    ensures result == bit_len(T.MAX - T.MIN) - bit_len(pattern(x))</code></pre>
+<p class="marks"><span class="src">std/num.kl:308</span></p>
+</section>
+<section class="entry" id="trailing_zeros">
+<h3><code>trailing_zeros</code></h3>
+<pre class="decl"><code class="language-keel">pub fn trailing_zeros&lt;T: Int&gt;(x: T) -&gt; u32
+    ensures result == (if x == 0 { bit_len(T.MAX - T.MIN) } else { trailing(pattern(x)) })
+    ensures result &lt;= bit_len(T.MAX - T.MIN)</code></pre>
+<p class="marks"><span class="src">std/num.kl:329</span></p>
+</section>
+<section class="entry" id="count_ones">
+<h3><code>count_ones</code></h3>
+<pre class="decl"><code class="language-keel">pub fn count_ones&lt;T: Int&gt;(x: T) -&gt; u32
+    ensures result == ones(pattern(x))
+    ensures result &lt;= bit_len(T.MAX - T.MIN)</code></pre>
+<p class="marks"><span class="src">std/num.kl:353</span></p>
+</section>
+</main>
+</div>
+<footer>Generated by <code>keel doc</code> (keel-doc(1)) from the declarations, contracts and <code>///</code> comments</footer>
+</body></html>

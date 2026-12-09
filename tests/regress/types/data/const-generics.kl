@@ -1,0 +1,57 @@
+// keel-generics(7) Const parameters (KEEL-125): each refusal is T0001, once, with nothing after
+// it: a const parameter of another type than usize; an array length of arithmetic; a const
+// parameter as a type; a type for a const parameter and a length for a type parameter; a const
+// of another type than usize as an argument; a length that cannot be inferred; a number past
+// usize; and assigning to one (T0006). `ok` and its callers are accepted.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 34:24
+// EXPECT-CODE: T0001 @ 36:37
+// EXPECT-CODE: T0001 @ 38:31
+// EXPECT-CODE: T0006 @ 43:5
+// EXPECT-CODE: T0001 @ 49:16
+// EXPECT-CODE: T0001 @ 50:17
+// EXPECT-CODE: T0001 @ 51:16
+// EXPECT-CODE: T0001 @ 52:13
+// EXPECT-CODE: T0001 @ 53:16
+// EXPECT-CODE: T0001 @ 54:20
+const SMALL: u8 = 4
+const SIZE: usize = 4
+
+struct Buf<const N: usize> {
+    data: [u8; N]
+}
+
+struct Tag<const N: usize> {
+    v: u8
+}
+
+struct Pair<A, B> {
+    a: A
+    b: B
+}
+
+fn wrong_type<const K: u32>() -> u32 = 0
+
+fn plus_one<const N: usize>(a: [u8; N + 1]) -> usize = 0
+
+fn as_type<const N: usize>(x: N) -> usize = 0
+
+fn zero<const N: usize>() -> usize = N
+
+fn assign<const N: usize>() {
+    N = 3
+}
+
+fn ok<T: Copy, const N: usize>(a: &[T; N]) -> Buf<N> = Buf { data: [0; N] }
+
+fn main() {
+    let a: Buf<u8> = Buf { data: [0; 2] }
+    let b: Pair<64, u8> = Pair { a: 1, b: 2 }
+    let c: Buf<SMALL> = Buf { data: [0; 4] }
+    let d = zero()
+    let e: Tag<99999999999999999999> = Tag { v: 1 }
+    let f = zero::<u8>()
+    let g: Buf<SIZE> = ok(&[true, false, true, true])
+    let h = zero::<SIZE>()
+}

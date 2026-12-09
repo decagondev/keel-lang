@@ -1,0 +1,10 @@
+module 1:1-7:1
+  use std.io 2:1-2:11
+  fn main 4:1-6:2
+    body 4:11-6:2
+      block 4:11-6:2
+        tail 5:5-5:30
+          call 5:5-5:30
+            field println 5:5-5:15
+              name io 5:5-5:7
+            str "hello, keel" 5:16-5:29

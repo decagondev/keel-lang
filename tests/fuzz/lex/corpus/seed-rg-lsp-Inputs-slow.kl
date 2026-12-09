@@ -1,0 +1,49 @@
+lemma f0(x: int, y: int, z: int)
+    requires x > 0 && y > 0 && z > 0
+    ensures x * x * x + y * y * y != z * z * z
+{
+}
+
+lemma f1(x: int, y: int, z: int)
+    requires x > 1 && y > 0 && z > 0
+    ensures x * x * x + y * y * y != z * z * z
+{
+}
+
+lemma f2(x: int, y: int, z: int)
+    requires x > 2 && y > 0 && z > 0
+    ensures x * x * x + y * y * y != z * z * z
+{
+}
+
+lemma f3(x: int, y: int, z: int)
+    requires x > 3 && y > 0 && z > 0
+    ensures x * x * x + y * y * y != z * z * z
+{
+}
+
+lemma f4(x: int, y: int, z: int)
+    requires x > 4 && y > 0 && z > 0
+    ensures x * x * x + y * y * y != z * z * z
+{
+}
+
+lemma f5(x: int, y: int, z: int)
+    requires x > 5 && y > 0 && z > 0
+    ensures x * x * x + y * y * y != z * z * z
+{
+}
+
+lemma f6(x: int, y: int, z: int)
+    requires x > 6 && y > 0 && z > 0
+    ensures x * x * x + y * y * y != z * z * z
+{
+}
+
+lemma f7(x: int, y: int, z: int)
+    requires x > 7 && y > 0 && z > 0
+    ensures x * x * x + y * y * y != z * z * z
+{
+}
+
+fn main() {}

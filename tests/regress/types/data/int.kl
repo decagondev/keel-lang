@@ -1,0 +1,63 @@
+// The `Int` bound (keel-generics(7) BOUNDS, KEEL-091), each at its place: a type argument that is
+// not an integer type (bool, a struct, a struct that is Eq, Ord and Copy) or a parameter not bound
+// `Int` (with no bounds, or `Ord + Copy`, which `Int` brings but does not make); arithmetic and `T.MAX` on a
+// `T` without the bound (an `Ord` bound is not enough); a literal of a `T: Int` in compiled code
+// outside 0..127, or negative (any literal goes in a contract); and a literal larger than any
+// integer in a contract, which is refused, never wrapped (BUG-0044).
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 29:13
+// EXPECT-CODE: T0001 @ 30:13
+// EXPECT-CODE: T0001 @ 33:28
+// EXPECT-CODE: T0001 @ 35:45
+// EXPECT-CODE: T0001 @ 49:32
+// EXPECT-CODE: T0001 @ 51:42
+// EXPECT-CODE: T0004 @ 53:32
+// EXPECT-CODE: T0004 @ 53:40
+// EXPECT-CODE: T0001 @ 55:33
+// EXPECT-CODE: T0001 @ 57:41
+// EXPECT-CODE: T0001 @ 63:16
+fn add<T: Int>(a: T, b: T) -> T
+    requires a + b <= T.MAX && a + b >= -1000000
+= a + b
+
+struct P {
+    x: u8
+}
+
+fn not_int(p: P, b: bool) {
+    let x = add(b, b)
+    let y = add(p, p)
+}
+
+fn unbound<T>(a: T) -> T = add(a, a)
+
+fn ordered_only<T: Ord + Copy>(a: T) -> T = add(a, a)
+
+struct V {
+    n: u8
+}
+
+impl Eq for V {
+    fn eq(&self, other: &V) -> bool = self.n == other.n
+}
+
+impl Ord for V {
+    fn cmp(&self, other: &V) -> Ordering = self.n.cmp(&other.n)
+}
+
+fn ordered_struct(v: V) -> V = add(v, v)
+
+fn ordered<T: Ord>(a: T, b: T) -> bool = a + b > a
+
+fn limit<T: Ord>() -> bool = T.MAX > T.MIN
+
+fn big<T: Int>(a: T) -> T = a + 128
+
+fn negative<T: Int>(a: T) -> bool = a > -1
+
+fn fine<T: Int>(a: T) -> bool = a > 127 && a < T.MAX
+
+spec fn id(x: int) -> int = x
+
+law huge(): id(18446744073709551616) > 0

@@ -1,0 +1,19 @@
+# BUG-0033 (KEEL-060): a package named like the first word of a runtime name (`test`, `std`,
+# `panic`, `arr4`, ...) once mangled its functions into the runtime's: package `test`'s main was
+# `keel_test_main`, the test harness, and the C did not compile (exit 4; found by DRV-001). Its
+# names now carry a `_` (`keel_test__main`). Each builds, runs and tests; `std`'s `io_print` would
+# have met std.io's `keel_std_io_print`.
+# RUN: cd %t && for p in test std panic arr4; do %{keel} new $p > /dev/null && (cd $p && %{keel} run && %{keel} test; echo "rc=$?"); done; printf 'fn io_print() {}\nfn main() {\n    io_print()\n}\n' > std/src/main.kl && cd std && %{keel} run; echo "rc=$?"
+# EXPECT-OUT: hello, test
+# EXPECT-OUT: 0 tests: 0 passed, 0 failed
+# EXPECT-OUT: rc=0
+# EXPECT-OUT: hello, std
+# EXPECT-OUT: 0 tests: 0 passed, 0 failed
+# EXPECT-OUT: rc=0
+# EXPECT-OUT: hello, panic
+# EXPECT-OUT: 0 tests: 0 passed, 0 failed
+# EXPECT-OUT: rc=0
+# EXPECT-OUT: hello, arr4
+# EXPECT-OUT: 0 tests: 0 passed, 0 failed
+# EXPECT-OUT: rc=0
+# EXPECT-OUT: rc=0

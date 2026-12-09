@@ -1,0 +1,86 @@
+// must_fail: what std.slice's contracts do not say must not prove (std.slice(3), KEEL-092). Each
+// trap is wrong: a sort thought to leave the slice as it was, or strictly increasing; a binary
+// search on a slice not known sorted; a reverse thought to change nothing; a swap past the end;
+// a fill thought to keep an element; a copy between slices of different lengths; contains
+// thought true of what is not there; and a sort of jobs thought to order them by id, when
+// their order is by priority.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 35:13
+// EXPECT-CODE: V0002 @ 42:13
+// EXPECT-CODE: V0001 @ 50:42
+// EXPECT-CODE: V0002 @ 54:13
+// EXPECT-CODE: V0001 @ 60:5
+// EXPECT-CODE: V0002 @ 65:13
+// EXPECT-CODE: V0001 @ 71:5
+// EXPECT-CODE: V0002 @ 75:13
+// EXPECT-CODE: V0002 @ 80:13
+use std.slice
+
+struct Job {
+    priority: u8,
+    id: u32,
+}
+
+impl Eq for Job {
+    fn eq(&self, other: &Job) -> bool = self.priority == other.priority
+}
+
+impl Ord for Job {
+    fn cmp(&self, other: &Job) -> Ordering = self.priority.cmp(&other.priority)
+}
+
+fn unchanged(a: &mut [u32])
+    requires a.len == 2
+    ensures a[0] == old(a[0])
+{
+    slice.sort(a)
+}
+
+fn strictly(a: &mut [u32])
+    requires a.len == 2
+    ensures a[0] < a[1]
+{
+    reveal slice.sorted
+    reveal slice.le
+    slice.sort(a)
+    assert slice.le(a[0], a[1])
+}
+
+fn unsorted(a: &[u32], x: u32) -> bool = slice.binary_search(a, &x) == None
+
+fn same(a: &mut [u32])
+    requires a.len == 2
+    ensures a[0] == old(a[0])
+{
+    slice.reverse(a)
+}
+
+fn past_the_end(a: &mut [u32]) {
+    slice.swap(a, 0, a.len)
+}
+
+fn kept(a: &mut [u32])
+    requires a.len == 1
+    ensures a[0] == old(a[0])
+{
+    slice.fill(a, 5)
+}
+
+fn lengths(a: &mut [u32], b: &[u32]) {
+    slice.copy_from(a, b)
+}
+
+fn there(a: &[u32]) -> bool
+    ensures result
+= slice.contains(a, &3)
+
+fn by_id(j: &mut [Job])
+    requires j.len >= 2
+    ensures j[0].id <= j[1].id
+{
+    reveal slice.sorted
+    reveal slice.le
+    slice.sort(j)
+    assert slice.le(j[0], j[1])
+}

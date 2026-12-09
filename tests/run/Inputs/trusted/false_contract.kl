@@ -1,0 +1,14 @@
+use std.io
+
+// A trusted fn whose `ensures` is false: proven callers rely on it, and --paranoid's bounds check
+// is what stops the program (KEEL-059's acceptance, closed by KEEL-080).
+trusted fn index_of(n: usize) -> usize
+    ensures result < n
+= n
+
+fn main() {
+    let a = [1u32, 2, 3]
+    io.println("before")
+    let i = index_of(3)
+    io.println_u64(a[i] as u64)
+}

@@ -1,0 +1,43 @@
+// Trusted code is still ownership-checked (keel-trusted(7), KEEL-080): only proofs are skipped.
+// A value used after it moved, inside a trusted fn and inside a trusted block (O0001), and a
+// conflicting borrow in a trusted fn (O0002). A raw pointer made from a borrow keeps no borrow:
+// `p` below does not stop `x` being written after it.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0001 @ 22:10
+// EXPECT-CODE: O0001 @ 28:14
+// EXPECT-CODE: O0002 @ 36:18
+struct N {
+    v: u8,
+}
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+fn keep(n: N) {}
+
+trusted fn moved_twice(n: N) {
+    keep(n)
+    keep(n)
+}
+
+fn in_a_block(n: N) {
+    trusted {
+        keep(n)
+        keep(n)
+    }
+}
+
+fn take(a: &mut u8, b: &mut u8) {}
+
+trusted fn aliased() {
+    var y: u8 = 1
+    take(&mut y, &mut y)
+}
+
+trusted fn no_borrow_kept(x: &mut u8) -> *mut u8 {
+    let p = x as *mut u8
+    *x = 3
+    p
+}

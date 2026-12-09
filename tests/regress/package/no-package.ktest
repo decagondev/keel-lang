@@ -1,0 +1,6 @@
+# keel.toml(5) FINDING THE PACKAGE: no file and no keel.toml here or above is D0003, exit 2.
+# RUN: mkdir -p empty && cd empty && %{keel} --diag=json build; echo "exit $?"
+# EXPECT-OUT: {"schema":1,"keel":"0.0.0"}
+# EXPECT-OUT: {"code":"D0003","severity":"error","message":"no keel.toml in this directory or any parent","labels":[],"notes":[],"help":"give a .kl file, or create a package with `keel new`"}
+# EXPECT-OUT: {"summary":{"errors":1,"warnings":0,"notes":0}}
+# EXPECT-OUT: exit 2

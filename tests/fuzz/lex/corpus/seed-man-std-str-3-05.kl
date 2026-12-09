@@ -1,0 +1,1 @@
+pub spec fn is_boundary(s: str, i: int) -> bool = i == s.len || (0 <= i && i < s.len && !is_cont(s[i]))

@@ -1,0 +1,8 @@
+// must_fail V0013: a law whose claim is false (KEEL-041), with a counterexample (x = -1). The other
+// ways a law fails: laws.kl.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0013 @ 8:31
+spec fn double(x: int) -> int = x + x
+
+law double_is_square(x: int): double(x) == x * x

@@ -1,0 +1,7 @@
+pub fn insert<A: Alloc>(&mut self, a: &mut A, k: K, v: V) -> Result<Option<V>, AllocError>
+    ensures match result {
+        Ok(Some(old_v)) => old(self.view()).contains(k) && old_v == old(self.view())[k] &&
+            self.view() == old(self.view()).insert(k, v)
+        Ok(None) => !old(self.view()).contains(k) && self.view() == old(self.view()).insert(k, v)
+        Err(_) => self.view() == old(self.view())
+    }

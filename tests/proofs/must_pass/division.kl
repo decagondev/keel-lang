@@ -1,0 +1,15 @@
+// must_pass: division and remainder, guarded (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn div_round_up(a: u32, b: u32) -> u32
+    requires b > 0
+    requires a <= u32.MAX - b
+= (a + b - 1) / b
+
+fn is_even(n: u64) -> bool
+    ensures result <==> n % 2 == 0
+= n % 2 == 0
+
+fn safe_div(a: i32, b: i32) -> i32
+    requires b != 0
+    requires !(a == i32.MIN && b == -1)
+= a / b

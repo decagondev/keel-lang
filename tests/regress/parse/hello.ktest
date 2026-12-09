@@ -1,0 +1,3 @@
+# Golden: the syntax tree of examples/hello.kl (acceptance, KEEL-012). READ it after --update.
+# RUN: %{keel} -C %S/../../.. check --dump-ast examples/hello.kl
+# EXPECT-OUT-FILE: golden/hello.txt

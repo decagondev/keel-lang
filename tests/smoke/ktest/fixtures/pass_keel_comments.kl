@@ -1,0 +1,5 @@
+// Keel-style comments carry directives too, and an empty EXPECT-OUT means an empty line.
+// RUN: printf 'x\n\n'
+// EXPECT-OUT: x
+// EXPECT-OUT:
+fn main() {}

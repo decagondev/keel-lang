@@ -1,0 +1,59 @@
+// must_fail: what a loop must not let the prover believe (V0008 at each assert). A variable the
+// loop assigns is forgotten, even if the last iteration would have restored it; a `break` adds
+// only what held at the break; an assignment in a nested loop or a branch still counts; and after
+// a loop the condition is false only on the normal exit.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 22:5
+// EXPECT-CODE: V0008 @ 34:5
+// EXPECT-CODE: V0008 @ 46:5
+// EXPECT-CODE: V0008 @ 58:5
+fn forgets(n: u32) {
+    var x: u32 = 5
+    var i: u32 = 0
+    while i < n
+        invariant i <= n
+        decreases n - i
+    {
+        x = 0
+        i += 1
+        x = 5
+    }
+    assert x == 5
+}
+
+fn break_state(n: u32) {
+    var i: u32 = 0
+    while i < n
+        invariant i <= n
+        decreases n - i
+    {
+        if i == 3 { break }
+        i += 1
+    }
+    assert i == n
+}
+
+fn nested_assign(n: u32)
+    requires n > 3
+{
+    var x: u32 = 1
+    for i in 0..n {
+        for j in 0..n {
+            if j == 2 { x = 0 }
+        }
+    }
+    assert x == 1
+}
+
+fn exit_condition(n: u32) {
+    var i: u32 = 0
+    while i < n
+        invariant i <= n
+        decreases n - i
+    {
+        if i == 5 { break }
+        i += 1
+    }
+    assert i >= n
+}

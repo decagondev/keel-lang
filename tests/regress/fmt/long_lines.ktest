@@ -1,0 +1,9 @@
+# Golden: keel-fmt(1) rule 18 (KEEL-100). A parameter list, an argument list and an array literal
+# that do not fit put one element per line; a chain of `&&` and `||` breaks after the loosest
+# operator; an end-of-line comment stays at the end of the last line; a line with nothing to break
+# (a long string) stays as it is; a comma inside `<...>` does not split a parameter; a fn whose body
+# does not fit puts it on the next line; a line that fits without its end-of-line comment is not
+# broken; one with no list or chain to break puts its body on the next line, as it is. READ it
+# after --update.
+# RUN: cp %S/Inputs/long_lines.kl l.kl && %{keel} fmt l.kl && cat l.kl
+# EXPECT-OUT-FILE: golden/long_lines.txt

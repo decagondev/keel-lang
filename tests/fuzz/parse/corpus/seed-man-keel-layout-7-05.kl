@@ -1,0 +1,5 @@
+@naked
+trusted fn spin() {
+    asm("1: pause")
+    asm("jmp 1b")
+}

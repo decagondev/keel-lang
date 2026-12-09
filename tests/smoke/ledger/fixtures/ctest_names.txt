@@ -1,0 +1,6 @@
+fix/FIX-001: a law with a ledger row
+fix/FIX-002: another one
+fix/Interner: owns its copy of the text
+smoke_check_one
+core_no_exceptions_rtti_keel_support
+regress/area/case.ktest

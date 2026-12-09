@@ -1,0 +1,22 @@
+// run: every std.io(3) function that writes to stdout, with the extremes of u64 and i64.
+// io.eprintln writes to stderr: tests/smoke/run/eprintln.ktest.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: a-b
+// EXPECT-OUT: 018446744073709551615
+// EXPECT-OUT: -9223372036854775808 9223372036854775807
+// EXPECT-OUT: 7
+// EXPECT-OUT: -7
+use std.io
+
+fn main() {
+    io.print("a")
+    io.print("-")
+    io.println("b")
+    io.print_u64(0u64)
+    io.println_u64(18446744073709551615u64)
+    io.print_i64(-9223372036854775808i64)
+    io.print(" ")
+    io.println_i64(9223372036854775807i64)
+    io.println_u64(7u64)
+    io.println_i64(-7i64)
+}

@@ -1,0 +1,10 @@
+# Golden: the C keel writes for structs, enums and match (KEEL-057): a struct typedef, an enum as a
+# tag and a union of payload structs, a compound literal for each value, a field assignment, enum
+# `==` through its static inline function, and a match as an if-chain on a copy of the subject,
+# with bindings, a guard, a goto to the end, and an unguarded last arm as the untested default,
+# with no keel_unreachable() after it (BUG-0070). Option and
+# Result methods are not emitted: none is called. READ it after --update.
+# RUN: cp %S/Inputs/shapes.kl %t/shapes.kl
+# RUN: %{keel} -C %t build --emit c shapes.kl
+# RUN: cat %t/.keel/build/c/shapes.c
+# EXPECT-OUT-FILE: golden/shapes.txt

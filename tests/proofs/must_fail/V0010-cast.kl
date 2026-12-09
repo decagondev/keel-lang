@@ -1,0 +1,10 @@
+// must_fail V0010: narrowing casts that may lose the value; widening ones are fine.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0010 @ 6:27
+// EXPECT-CODE: V0010 @ 8:26
+fn narrow(x: u32) -> u8 = x as u8
+
+fn sign(x: i32) -> u32 = x as u32
+
+fn widen(x: u8) -> u32 = x as u32

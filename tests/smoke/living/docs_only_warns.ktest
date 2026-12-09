@@ -1,0 +1,4 @@
+# LIVING-001: doc-only changes without an entry warn but do not fail.
+# RUN: sh %S/scenario.sh %t/r doc
+# RUN: cd %t/r && %{python} %S/../../../tools/ci/check_living_docs.py --base main
+# EXPECT-OUT: warning: living/DEVLOG.md needs a new entry with a dated heading ('## YYYY-MM-DD: what') and a '**Learned:**' line: this change touches 1 doc file(s), e.g. docs/a.md

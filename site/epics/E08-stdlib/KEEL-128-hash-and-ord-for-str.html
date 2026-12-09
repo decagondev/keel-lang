@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-128: Hash and Ord for str · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E08</h4><a href="../../epics/E08-stdlib/KEEL-090-std-core-std-option-std-result.html">KEEL-090: std.core, std.option, std.result</a><a href="../../epics/E08-stdlib/KEEL-091-std-num-and-std-mem.html">KEEL-091: std.num and std.mem</a><a href="../../epics/E08-stdlib/KEEL-092-std-slice-verified-algorithms.html">KEEL-092: std.slice verified algorithms</a><a href="../../epics/E08-stdlib/KEEL-093-std-str-utf-8-views-and-parsing.html">KEEL-093: std.str: UTF-8 views and parsing</a><a href="../../epics/E08-stdlib/KEEL-094-std-io-minimal-print-println.html">KEEL-094: std.io minimal: print/println</a><a href="../../epics/E08-stdlib/KEEL-095-std-map-verified-hashmap.html">KEEL-095: std.map: verified HashMap</a><a href="../../epics/E08-stdlib/KEEL-096-std-spec-seq-set-map-lemma-library.html">KEEL-096: std.spec: seq, set, map lemma library</a><a href="../../epics/E08-stdlib/KEEL-127-std-io-in-keel.html">KEEL-127: std.io in Keel, and standard input</a><a class="current" href="../../epics/E08-stdlib/KEEL-128-hash-and-ord-for-str.html">KEEL-128: Hash and Ord for str</a><a href="../../epics/E08-stdlib/KEEL-130-std-process.html">KEEL-130: std.process: commands and the environment</a><a href="../../epics/E08-stdlib/KEEL-132-map-with-owned-values.html">KEEL-132: HashMap with owned values</a><a href="../../epics/E08-stdlib/KEEL-134-laws-proven-by-lemmas.html">KEEL-134: Laws proven by lemmas, and Ord for str</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E08-stdlib</div><h1 id="keel-128-hash-and-ord-for-str">KEEL-128: Hash and Ord for str</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E08: Standard Library</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W7 Self-Hosting</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S7.2 Self-host the front end</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-10.1: as a maintainer, I want the compiler written in Keel, so that we dogfood the language every day</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-095-std-map-verified-hashmap.html">KEEL-095</a>, <a href="../E10-self-hosting/KEEL-110-self-hosting-gap-audit.html">KEEL-110</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>Text as keys. Found by the self-hosting gap audit (KEEL-110, docs/architecture/13-bootstrap.md section 6).</p>
+<p>A <code>str</code> is a reference, so no struct, <code>Vec</code> or map may hold one (keel-ownership(7) rule 4): <code>HashMap&lt;str, V&gt;</code> and <code>[str]</code> stored are O0005 by design, and stay so (the project lead's decision, 2026-11-29: no language change). Instead:</p>
+<ul>
+<li><code>Hash</code> and <code>Eq</code> for <code>str</code>, for comparing and hashing views;</li>
+<li>std.intern(3): an <code>Interner</code> that owns its text, in one buffer, and gives each distinct text a <code>u32</code> id; and <code>StrMap&lt;V&gt;</code>, an interner with a value per id. Both are looked up by <code>str</code>. Sorting text sorts ids or owned buffers.</li>
+</ul>
+<p><code>Ord</code> for <code>str</code> moves to <a href="KEEL-134-laws-proven-by-lemmas.html">KEEL-134</a>: its transitivity law needs induction, which a law's per-impl proof cannot do today.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>std.intern(3), new. std.map(3): <code>str</code> in the list of Hash types, and <code>fnv</code>. std.str(3): <code>==</code> on str, <code>impl Eq for str</code>. keel-proving(7) QUANTIFIERS: equal values are one value; built values inside a quantifier; BUG-0074's workaround.</p>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] A hash of a str usable in specs: <code>fnv</code>, a spec fold over the bytes, and <code>text_hash</code>, a loop proven equal to it</li>
+<li>[x] <code>same</code> as <code>==</code> on str, proven by the identity law</li>
+<li>[x] <code>Eq</code> for str, in std.str (str's home module)</li>
+<li>[x] std.intern: <code>Interner</code> (intern, get, text, len) and <code>StrMap&lt;V&gt;</code> (insert, get, len), proven</li>
+<li>[x] The interner pattern in a must_pass test, and a run test on every compiler</li>
+<li>[x] <code>Ord</code> for str: moved to KEEL-134</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> and <code>living/CHANGELOG.md</code></li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li><code>Interner</code> and <code>StrMap&lt;u32&gt;</code> prove and run, under ASan and UBSan too</li>
+<li>Interning a text twice gives one id, provably (<code>unique</code>), and <code>get</code> of an absent text is <code>None</code>, provably</li>
+<li><code>HashMap&lt;str, u32&gt;</code> stays O0005, with a test</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li><code>proofs/must_pass/intern.kl</code>: a client reasons about both types through their models</li>
+<li><code>run/intern.kl</code>: 2,000 names, a word count, on every compiler, level and sanitizer</li>
+<li><code>proofs/must_fail/equal-values-soundness.kl</code>: the prover change cannot prove false</li>
+<li>Regression tests for BUG-0075 and BUG-0076</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<p>Done 2026-11-29.</p>
+<p><strong>std.intern.</strong> <code>Interner</code> keeps all its text in one <code>StrBuf</code>, a span per id (where, its hash, a link), and a <code>HashMap&lt;u64, u32&gt;</code> from a hash to the newest id with it. Each id links to the previous id with its hash, so <code>get</code> walks one chain down, and the invariant says no id with that hash is skipped: <code>None</code> is proven to mean no id has the text. No text is there twice (<code>unique</code>). <code>StrMap&lt;V&gt;</code> adds a value per id. About 400 lines, no trusted code; 798 obligations in the must_pass test, stable under 3 seeds.</p>
+<p><strong>The prover (vc.cpp).</strong> Three changes, each needed and each general:</p>
+<ul>
+<li>Two <code>seq</code>s or <code>map</code>s compared with <code>==</code> are one value from there on, as structs already were (BUG-0046): <code>f(a) == f(b)</code> follows. Facts outside a seq's range or a map's keys are no longer stated, so two equal values cannot be told apart (<code>equal-values-soundness.kl</code>).</li>
+<li>A built value inside a quantifier (<code>s[i..j]</code>, <code>s.push(x)</code>, <code>s + t</code>) has its facts there, for every value of the binders, triggered by the term.</li>
+<li>A map's values have their type's range.</li>
+</ul>
+<p><strong>Bugs.</strong> BUG-0074 (open, S3): a contract that calls <code>is_ok()</code> gives the caller nothing until the code calls it too. BUG-0075 (S2, fixed): a match in tail position on a call that returns an owning enum used an undeclared drop flag. BUG-0076 (S2, fixed): <code>==</code> on two strs didn't compile.</p>
+<p><strong>Mutations.</strong> 22 of 24 caught: I1, I2 and I4 to I12 in std.intern and std.map, E1 (an <code>eq</code> that is always true), V1 to V3 and V5 to V7 in the prover, C1 and C2 in cgen and the runtime, D1 in drops, T1 in types. V4 and V8 are equivalent: each drops one guard (insert's values off the keys, <code>update</code>'s frame off the range), and with the other guards in place no fact pins a value there, so nothing distinguishes two equal values. V3 and V5, the guards that do matter, are caught by <code>equal-values-soundness.kl</code>. A first run's survivors were fixed: the client test now uses <code>Hash</code> on <code>str</code> and <code>StrMap.get</code>, and the <code>leads</code> lemma, which the prover already knew, was removed.</p><p class="srcline">Source: <code>epics/E08-stdlib/KEEL-128-hash-and-ord-for-str.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

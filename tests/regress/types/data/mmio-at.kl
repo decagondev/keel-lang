@@ -1,0 +1,45 @@
+// std.mmio(3) `at` (KEEL-085): the register block must have a C layout. `at` asks align_of of its
+// type argument, so an instance at one without is T0001, at the program's call, however many
+// generic calls lie between (keel-layout(7) STATIC CHECKS); a C-layout block is accepted.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 25:5
+// EXPECT-CODE: T0001 @ 41:5
+use std.mmio
+use std.mmio.{Reg}
+
+struct NotC {
+    a: u32,
+}
+
+struct AlsoNotC {
+    b: u64,
+}
+
+@repr(C)
+struct Block {
+    a: Reg<u32>,
+}
+
+fn not_c() -> &NotC {
+    mmio.at(0x1000)
+}
+
+fn block() -> &Block {
+    mmio.at(0x1000)
+}
+
+/// A generic wrapper of the program's: the instance at AlsoNotC is reported where code that is not
+/// generic asks for it, in `wrapped`, not inside `device`.
+fn device<R>(addr: usize) -> &R
+    requires addr != 0 && addr % 8 == 0
+{
+    mmio.at(addr)
+}
+
+fn wrapped() -> &AlsoNotC {
+    device(0x2000)
+}
+
+fn main() {
+}

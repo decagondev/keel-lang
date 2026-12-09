@@ -1,0 +1,432 @@
+// std.intern (KEEL-128, std.intern(3)): text interned to small ids, and maps keyed by text. A
+// `str` is a reference, so no container may hold one (keel-ownership(7) rule 4): these own their
+// text, all of it in one buffer, and hand out ids and borrowed views.
+//
+// Text i is buf[spans[i].lo..spans[i].hi], and spans[i].hash is its hash. `heads` maps a hash to
+// the newest id with that hash, and spans[i].prev is one more than the id before i with i's hash,
+// or 0 for none: no id with that hash lies between them. So a lookup walks one chain down, and at
+// its end has seen every id whose text could be the one it looks for.
+use std.alloc.{Alloc, AllocError}
+use std.vec.{Vec}
+use std.map.{HashMap, fnv, text_hash}
+use std.str.{StrBuf}
+
+/// Where text i is, its hash, and the chain link.
+struct Span {
+    lo: usize
+    hi: usize
+    hash: u64
+    prev: u32
+}
+
+/// Text i of buffer b.
+spec fn text_at(b: seq<u8>, sp: seq<Span>, i: int) -> seq<u8> = b[sp[i].lo..sp[i].hi]
+
+/// A character boundary of b: its end, or a byte that is not a continuation byte (0x80 to 0xBF).
+spec fn bound(b: seq<u8>, i: int) -> bool =
+    i == b.len || (0 <= i && i < b.len && !(b[i] >= 0x80 && b[i] < 0xC0))
+
+/// Every span lies in the buffer, between character boundaries, with its text's hash.
+spec fn placed(b: seq<u8>, sp: seq<Span>) -> bool = forall i in 0..sp.len: sp[i].lo <= sp[i].hi &&
+    sp[i].hi <= b.len &&
+    bound(b, sp[i].lo) &&
+    bound(b, sp[i].hi) &&
+    sp[i].hash == fnv(text_at(b, sp, i), text_at(b, sp, i).len)
+
+/// Every link is to an earlier id with the same hash, or to none.
+spec fn linked(sp: seq<Span>) -> bool = forall i in 0..sp.len: sp[i].prev <= i &&
+    (sp[i].prev == 0 || sp[sp[i].prev - 1].hash == sp[i].hash)
+
+/// No id with i's hash lies between i and its link.
+spec fn gapless(sp: seq<Span>) -> bool =
+    forall i in 0..sp.len: forall j in 0..sp.len: sp[i].prev <= j && j < i ==>
+    sp[j].hash != sp[i].hash
+
+/// Each hash in use has a head: the newest id with that hash.
+spec fn headed(sp: seq<Span>, h: map<u64, u32>) -> bool =
+    (forall i in 0..sp.len: h.contains(sp[i].hash) && h[sp[i].hash] >= i) &&
+    (forall (k: u64): h.contains(k) ==> h[k] < sp.len && sp[h[k]].hash == k)
+
+/// No text twice.
+spec fn distinct(b: seq<u8>, sp: seq<Span>) -> bool =
+    forall i in 0..sp.len: forall j in 0..sp.len: i < j ==> text_at(b, sp, i) != text_at(b, sp, j)
+
+/// The interner's invariant.
+spec fn chained(b: seq<u8>, sp: seq<Span>, h: map<u64, u32>) -> bool = sp.len < 4294967295 &&
+    placed(b, sp) &&
+    linked(sp) &&
+    gapless(sp) &&
+    headed(sp, h) &&
+    distinct(b, sp)
+
+// ---- Lemmas: each fact the functions use, and why the invariant survives a new text
+
+/// Where text i is, and its hash.
+lemma span_at(b: seq<u8>, sp: seq<Span>, i: int)
+    requires placed(b, sp) && 0 <= i && i < sp.len
+    ensures sp[i].lo <= sp[i].hi && sp[i].hi <= b.len && bound(b, sp[i].lo) && bound(b, sp[i].hi)
+    ensures sp[i].hash == fnv(text_at(b, sp, i), text_at(b, sp, i).len)
+{}
+
+/// The head of hash k: the newest id with it; with none, no id has it.
+lemma head_of(sp: seq<Span>, h: map<u64, u32>, k: u64)
+    requires headed(sp, h)
+    ensures h.contains(k) ==>
+        h[k] < sp.len && sp[h[k]].hash == k && (forall j in 0..sp.len: j > h[k] ==> sp[j].hash != k)
+    ensures !h.contains(k) ==> (forall j in 0..sp.len: sp[j].hash != k)
+{}
+
+/// Id i's link, and the ids it skips: none has i's hash.
+lemma link_of(sp: seq<Span>, i: int)
+    requires linked(sp) && gapless(sp) && 0 <= i && i < sp.len
+    ensures sp[i].prev <= i && (sp[i].prev == 0 || sp[sp[i].prev - 1].hash == sp[i].hash)
+    ensures forall j in 0..sp.len: sp[i].prev <= j && j < i ==> sp[j].hash != sp[i].hash
+{}
+
+/// A text equal to t has t's hash: so every id with another hash has another text.
+lemma others(b: seq<u8>, sp: seq<Span>, t: seq<u8>)
+    requires placed(b, sp)
+    ensures forall i in 0..sp.len: sp[i].hash != fnv(t, t.len) ==> text_at(b, sp, i) != t
+{}
+
+/// Bytes after the buffer's end, beginning with a character, change no text and keep the invariant.
+lemma padded(b: seq<u8>, t: seq<u8>, sp: seq<Span>, h: map<u64, u32>)
+    requires chained(b, sp, h) && (t.len == 0 || t[0] < 0x80 || t[0] >= 0xC0)
+    ensures chained(b + t, sp, h)
+    ensures forall i in 0..sp.len: text_at(b + t, sp, i) == text_at(b, sp, i)
+{
+    kept(b, t, sp)
+    padded_placed(b, t, sp)
+    padded_distinct(b, b + t, sp)
+}
+
+lemma kept(b: seq<u8>, t: seq<u8>, sp: seq<Span>)
+    requires placed(b, sp)
+    ensures forall i in 0..sp.len: text_at(b + t, sp, i) == text_at(b, sp, i)
+{}
+
+lemma padded_placed(b: seq<u8>, t: seq<u8>, sp: seq<Span>)
+    requires placed(b, sp) && (t.len == 0 || t[0] < 0x80 || t[0] >= 0xC0)
+    requires forall i in 0..sp.len: text_at(b + t, sp, i) == text_at(b, sp, i)
+    ensures placed(b + t, sp)
+{}
+
+lemma padded_distinct(b: seq<u8>, c: seq<u8>, sp: seq<Span>)
+    requires distinct(b, sp)
+    requires forall i in 0..sp.len: text_at(c, sp, i) == text_at(b, sp, i)
+    ensures distinct(c, sp)
+{}
+
+/// A text no id had is still new after padding.
+lemma unseen(b: seq<u8>, c: seq<u8>, sp: seq<Span>, t: seq<u8>, u: seq<u8>)
+    requires forall i in 0..sp.len: text_at(b, sp, i) != t
+    requires forall i in 0..sp.len: text_at(c, sp, i) == text_at(b, sp, i)
+    requires u == t
+    ensures forall i in 0..sp.len: text_at(c, sp, i) != u
+{}
+
+/// The old texts, with a new span at the end.
+lemma pushed(b: seq<u8>, sp: seq<Span>, x: Span)
+    ensures forall i in 0..sp.len: text_at(b, sp.push(x), i) == text_at(b, sp, i)
+    ensures text_at(b, sp.push(x), sp.len) == b[x.lo..x.hi]
+{}
+
+/// A new text at the buffer's end, with its hash, link and head, keeps the invariant.
+lemma added(b: seq<u8>, sp: seq<Span>, h: map<u64, u32>, x: Span)
+    requires chained(b, sp, h) && sp.len + 1 < 4294967295
+    requires x.lo <= x.hi && x.hi == b.len && bound(b, x.lo)
+    requires x.hash == fnv(b[x.lo..x.hi], b[x.lo..x.hi].len)
+    requires forall i in 0..sp.len: text_at(b, sp, i) != b[x.lo..x.hi]
+    requires (h.contains(x.hash) && x.prev == h[x.hash] + 1) || (!h.contains(x.hash) && x.prev == 0)
+    ensures chained(b, sp.push(x), h.insert(x.hash, sp.len))
+{
+    pushed(b, sp, x)
+    head_of(sp, h, x.hash)
+    added_placed(b, sp, x)
+    added_linked(sp, h, x)
+    added_headed(sp, h, x)
+    added_distinct(b, sp, sp.push(x), b[x.lo..x.hi])
+}
+
+lemma added_placed(b: seq<u8>, sp: seq<Span>, x: Span)
+    requires placed(b, sp) && x.lo <= x.hi && x.hi == b.len && bound(b, x.lo)
+    requires x.hash == fnv(b[x.lo..x.hi], b[x.lo..x.hi].len)
+    requires forall i in 0..sp.len: text_at(b, sp.push(x), i) == text_at(b, sp, i)
+    requires text_at(b, sp.push(x), sp.len) == b[x.lo..x.hi]
+    ensures placed(b, sp.push(x))
+{}
+
+lemma added_linked(sp: seq<Span>, h: map<u64, u32>, x: Span)
+    requires linked(sp) && gapless(sp)
+    requires h.contains(x.hash) ==>
+        h[x.hash] < sp.len &&
+            sp[h[x.hash]].hash == x.hash &&
+            (forall j in 0..sp.len: j > h[x.hash] ==> sp[j].hash != x.hash)
+    requires !h.contains(x.hash) ==> (forall j in 0..sp.len: sp[j].hash != x.hash)
+    requires (h.contains(x.hash) && x.prev == h[x.hash] + 1) || (!h.contains(x.hash) && x.prev == 0)
+    ensures linked(sp.push(x)) && gapless(sp.push(x))
+{}
+
+lemma added_headed(sp: seq<Span>, h: map<u64, u32>, x: Span)
+    requires headed(sp, h)
+    ensures headed(sp.push(x), h.insert(x.hash, sp.len))
+{}
+
+lemma added_distinct(b: seq<u8>, sp: seq<Span>, c: seq<Span>, u: seq<u8>)
+    requires distinct(b, sp) && c.len == sp.len + 1
+    requires forall i in 0..sp.len: text_at(b, sp, i) != u
+    requires forall i in 0..sp.len: text_at(b, c, i) == text_at(b, sp, i)
+    requires text_at(b, c, sp.len) == u
+    ensures distinct(b, c)
+{}
+
+pub struct Interner {
+    buf: StrBuf
+    spans: Vec<Span>
+    heads: HashMap<u64, u32>
+} invariant chained(buf.view(), spans.view(), heads.view())
+
+impl Interner {
+    /// How many texts it holds.
+    pub spec fn count(&self) -> int = self.spans.view().len
+
+    /// Text i, as bytes.
+    pub spec fn name(&self, i: int) -> seq<u8> = text_at(self.buf.view(), self.spans.view(), i)
+
+    /// An empty interner.
+    pub fn new<A: Alloc>(a: &mut A) -> Result<Interner, AllocError>
+        ensures match result {
+            Ok(t) => t.count() == 0
+            Err(_) => true
+        }
+    {
+        let made: Result<HashMap<u64, u32>, AllocError> = HashMap.new(a)
+        match made {
+            Ok(h) => Ok(Interner { buf: StrBuf.new(), spans: Vec.new(), heads: h })
+            Err(e) => Err(e)
+        }
+    }
+
+    /// How many texts it holds.
+    pub fn len(&self) -> usize
+        ensures result == self.count()
+    = self.spans.len()
+
+    /// The text of id, borrowed from the interner.
+    pub fn text(&self, id: u32) -> str
+        requires id < self.count()
+        ensures seq.of(result) == self.name(id)
+    {
+        let sp = *self.spans.get(id as usize)
+        span_at(self.buf.view(), self.spans.view(), id)
+        let all = self.buf.as_str()
+        all[sp.lo..sp.hi]
+    }
+
+    /// s's id, or None if it has none. Never allocates.
+    pub fn get(&self, s: str) -> Option<u32>
+        ensures match result {
+            Some(id) => id < self.count() && self.name(id) == seq.of(s)
+            None => forall i in 0..self.count(): self.name(i) != seq.of(s)
+        }
+    {
+        let h = text_hash(s)
+        head_of(self.spans.view(), self.heads.view(), h)
+        others(self.buf.view(), self.spans.view(), seq.of(s))
+        var cur: u32 = match self.heads.get(h) {
+            Some(id) => *id + 1
+            None => { return None }
+        }
+        while cur != 0
+            invariant cur <= self.count()
+            invariant cur == 0 || self.spans.view()[cur - 1].hash == h
+            invariant forall j in 0..self.count(): j >= cur && self.spans.view()[j].hash == h ==>
+                self.name(j) != seq.of(s)
+            decreases cur
+        {
+            let at = cur - 1
+            link_of(self.spans.view(), at)
+            if self.text(at) == s { return Some(at) }
+            cur = self.spans.get(at as usize).prev
+        }
+        None
+    }
+
+    /// s's id, giving it the next one if it has none. On failure, nothing changes.
+    pub fn intern<A: Alloc>(&mut self, a: &mut A, s: str) -> Result<u32, AllocError>
+        ensures match result {
+            Ok(id) => id < self.count() &&
+                self.name(id) == seq.of(s) &&
+                (
+                    (
+                        self.count() == old(self.count()) &&
+                            (forall i in 0..self.count(): self.name(i) == old(self.name(i)))
+                    ) ||
+                        (
+                            id == old(self.count()) &&
+                                self.count() == old(self.count()) + 1 &&
+                                (
+                                    forall i in 0..old(
+                                        self.count()
+                                    ): self.name(i) == old(self.name(i))
+                                )
+                        )
+                )
+            Err(_) => self.count() == old(self.count()) &&
+                (forall i in 0..self.count(): self.name(i) == old(self.name(i)))
+        }
+    {
+        match self.get(s) {
+            Some(id) => { return Ok(id) }
+            None => {}
+        }
+        let n = self.spans.len()
+        if n >= 4294967294 { return Err(AllocError.OutOfMemory) }
+        let h = text_hash(s)
+        ghost let b = self.buf.view()
+        ghost let sp = self.spans.view()
+        ghost let hm = self.heads.view()
+        assert forall i in 0..sp.len @trigger(text_at(b, sp, i)): self.name(i) != seq.of(s)
+        assert forall i in 0..sp.len: text_at(b, sp, i) != seq.of(s)
+        head_of(sp, hm, h)
+        let link: u32 = match self.heads.get(h) {
+            Some(id) => *id + 1
+            None => 0
+        }
+        let lo = self.buf.len()
+        let wrote = self.buf.push_str(a, s)
+        let _ = wrote.is_ok() // the facts of push_str's contract (BUG-0074)
+        let _ = wrote.is_err()
+        match wrote {
+            Ok(_) => {}
+            Err(e) => { return Err(e) }
+        }
+        padded(b, seq.of(s), sp, hm)
+        let hi = self.buf.len()
+        assert self.buf.view()[lo..hi] == seq.of(s)
+        let x = Span { lo: lo, hi: hi, hash: h, prev: link }
+        let put = self.spans.push(a, x)
+        let _ = put.is_ok()
+        let _ = put.is_err()
+        match put {
+            Ok(_) => {}
+            Err(e) => { return Err(e) }
+        }
+        unseen(b, b + seq.of(s), sp, seq.of(s), (b + seq.of(s))[x.lo..x.hi])
+        added(b + seq.of(s), sp, hm, x)
+        match self.heads.insert(a, h, n as u32) {
+            Ok(_) => {
+                assert self.heads.view() == hm.insert(h, n)
+                assert chained(self.buf.view(), self.spans.view(), self.heads.view())
+                Ok(n as u32)
+            }
+            Err(e) => {
+                let _ = self.spans.pop()
+                assert self.spans.view() == sp
+                assert chained(self.buf.view(), self.spans.view(), self.heads.view())
+                Err(e)
+            }
+        }
+    }
+}
+
+/// No text twice: two ids, two texts. A client's proof of "the same name, the same id".
+pub lemma unique(t: &Interner, i: int, j: int)
+    requires 0 <= i && i < t.count() && 0 <= j && j < t.count() && i != j
+    ensures t.name(i) != t.name(j)
+{}
+
+/// Text keys, each with a value: an interner, and the value of each id.
+pub struct StrMap<V> {
+    names: Interner
+    vals: Vec<V>
+} invariant vals.view().len == names.spans.view().len
+
+impl<V: Copy> StrMap<V> {
+    /// How many keys it holds.
+    pub spec fn count(&self) -> int = self.names.count()
+
+    /// Key i, as bytes.
+    pub spec fn key(&self, i: int) -> seq<u8> = self.names.name(i)
+
+    /// The value of key i.
+    pub spec fn value(&self, i: int) -> V = self.vals.view()[i]
+
+    /// An empty map.
+    pub fn new<A: Alloc>(a: &mut A) -> Result<StrMap<V>, AllocError>
+        ensures match result {
+            Ok(m) => m.count() == 0
+            Err(_) => true
+        }
+    {
+        match Interner.new(a) {
+            Ok(t) => Ok(StrMap { names: t, vals: Vec.new() })
+            Err(e) => Err(e)
+        }
+    }
+
+    /// How many keys it holds.
+    pub fn len(&self) -> usize
+        ensures result == self.count()
+    = self.names.len()
+
+    /// The value of s, if s is a key.
+    pub fn get(&self, s: str) -> Option<V>
+        ensures match result {
+            Some(v) => exists i in 0..self.count(): self.key(i) == seq.of(s) && self.value(i) == v
+            None => forall i in 0..self.count(): self.key(i) != seq.of(s)
+        }
+    {
+        match self.names.get(s) {
+            Some(id) => {
+                let v = *self.vals.get(id as usize)
+                assert self.key(id) == seq.of(s) && self.value(id) == v // the witness
+                Some(v)
+            }
+            None => None
+        }
+    }
+
+    /// s mapped to v, and s's id: a new key goes at the end, and a key already there gets v.
+    /// The other keys keep their values. On failure, nothing changes.
+    pub fn insert<A: Alloc>(&mut self, a: &mut A, s: str, v: V) -> Result<u32, AllocError>
+        ensures match result {
+            Ok(id) => id < self.count() &&
+                self.key(id) == seq.of(s) &&
+                self.value(id) == v &&
+                (
+                    self.count() == old(self.count()) ||
+                        (id == old(self.count()) && self.count() == old(self.count()) + 1)
+                ) &&
+                (forall i in 0..old(self.count()): i != id ==> self.value(i) == old(self.value(i)))
+            Err(_) => self.count() == old(self.count()) &&
+                (forall i in 0..self.count(): self.value(i) == old(self.value(i)))
+        }
+        ensures forall i in 0..old(self.count()): self.key(i) == old(self.key(i))
+    {
+        let n = self.names.len()
+        ghost let before = self.vals.view()
+        let put = self.vals.push(a, v)
+        let _ = put.is_ok()
+        let _ = put.is_err()
+        match put {
+            Ok(_) => {}
+            Err(e) => { return Err(e) }
+        }
+        match self.names.intern(a, s) {
+            Ok(id) => {
+                if (id as usize) < n {
+                    let _ = self.vals.pop()
+                    assert self.vals.view() == before
+                    self.vals.set(id as usize, v)
+                }
+                Ok(id)
+            }
+            Err(e) => {
+                let _ = self.vals.pop()
+                assert self.vals.view() == before
+                Err(e)
+            }
+        }
+    }
+}

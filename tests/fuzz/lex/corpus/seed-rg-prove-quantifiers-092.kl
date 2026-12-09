@@ -1,0 +1,55 @@
+// What KEEL-092 taught the prover about quantifiers, each a proof that used to fail:
+// - a recursive spec function called inside a quantifier unfolds there, and its value at n - 1
+//   is the same as another call's at n - 1 (BUG-0046: each was its body, and they never met);
+// - a frame `b[k] == a[k]` on structs, said field by field, carries a spec function of the
+//   element from one to the other (struct equality bridges to one value, per compared pair);
+// - an `@trigger` the logic cannot match on (a `/`) falls back to the automatic one, rather
+//   than a query the solver rejects;
+// - `reveal f` of a generic spec function of another module reveals its instances.
+// RUN: %{keel} prove %s; echo "rc=$?"
+// EXPECT-OUT: proved 27 obligations
+// EXPECT-OUT: rc=0
+use std.slice
+
+spec fn count(a: &[u32], x: u32, n: int) -> nat
+    decreases n
+= if n <= 0 { 0 } else { count(a, x, n - 1) + (if a[n - 1] == x { 1 } else { 0 }) }
+
+lemma one_step(a: &[u32], n: int)
+    requires 0 < n && n <= a.len
+    ensures forall (x: u32): count(a, x, n) == count(a, x, n - 1) + (if a[n - 1] == x { 1 } else { 0 })
+{}
+
+struct P {
+    x: u8,
+    y: u8,
+}
+
+impl Eq for P {
+    fn eq(&self, other: &P) -> bool = self.x == other.x
+}
+
+impl Ord for P {
+    fn cmp(&self, other: &P) -> Ordering = self.x.cmp(&other.x)
+}
+
+// slice.le is opaque here: only the bridge from equal fields to one value carries it
+lemma framed(a: &[P], b: &[P], n: int, top: P)
+    requires a.len == b.len && 0 < n && n <= a.len
+    requires forall k in 0..n @trigger(b[k]): b[k] == a[k]
+    requires forall k in 0..n: slice.le(a[k], top)
+    ensures forall k in 0..n: slice.le(b[k], top)
+{}
+
+lemma halves(a: &[u32])
+    requires forall k in 0..a.len @trigger(a[k / 2]): a[k / 2] > 0
+    ensures a.len > 1 ==> a[0] > 0
+{}
+
+fn revealed(a: u32, b: u32) -> bool
+    requires a <= b
+    ensures slice.le(a, b)
+{
+    reveal slice.le
+    true
+}

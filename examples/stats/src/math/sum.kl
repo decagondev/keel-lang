@@ -1,0 +1,29 @@
+// math.sum: a sum over a slice, specified by a recursive spec fn whose body other modules see only
+// when they reveal it.
+
+/// The sum of the first n elements.
+pub spec fn total(a: &[u8], n: usize) -> nat
+    requires n <= a.len
+    decreases n
+= if n == 0 { 0 } else { total(a, n - 1) + a[n - 1] }
+
+/// A sum of up to four bytes is at most 255 per byte: a fact for every module that uses this one.
+pub law bounded(a: &[u8]): a.len <= 4 ==> total(a, a.len) <= 255 * a.len
+by {
+    reveal total with fuel 5
+}
+
+pub fn sum(a: &[u8]) -> u64
+    requires a.len <= 1000
+    ensures result == total(a, a.len)
+    ensures result <= 255 * a.len
+{
+    var t: u64 = 0
+    for i in 0..a.len
+        invariant t == total(a, i)
+        invariant t <= 255 * i
+    {
+        t += a[i] as u64
+    }
+    t
+}

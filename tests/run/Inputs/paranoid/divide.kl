@@ -1,0 +1,9 @@
+// paranoid: a zero divisor (V0009).
+use std.io
+
+fn div(a: u32, b: u32) -> u32 = a / b
+
+fn main() {
+    io.println_u64(div(7, 2) as u64)
+    io.println_u64(div(7, 0) as u64)
+}

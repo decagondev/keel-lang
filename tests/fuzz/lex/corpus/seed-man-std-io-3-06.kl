@@ -1,0 +1,2 @@
+pub fn read_line(buf: &mut [u8]) -> Result<usize, IoError>
+    ensures match result { Ok(n) => n <= buf.len, Err(_) => true }

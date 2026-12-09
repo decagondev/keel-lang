@@ -1,0 +1,14 @@
+// must_fail: a specification's slice of a str inside a character (KEEL-093). It is some str
+// nobody knows anything about, as an index out of bounds is some value: its bytes are not facts,
+// so it cannot contradict every str's UTF-8 validity, and `assert false` after it is not proven.
+// Without std.str the prover still knows a str never begins inside a character, which a slice
+// starting at 0xA9 would contradict.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 13:5
+fn split_e(s: str)
+    requires s.len == 2 && s[0] == 0xC3 && s[1] == 0xA9
+{
+    ghost let t = s[1..2]
+    assert false
+}

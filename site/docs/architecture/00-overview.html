@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture Overview · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="active" href="../../docs/README.html">Design</a><a class="" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Design</h4><a href="../../docs/00-problem-statement.html">Problem Statement</a><a href="../../docs/01-principles.html">Design Principles</a><a href="../../docs/03-prd.html">Product Requirements Document</a><a href="../../docs/04-testing-strategy.html">Testing Strategy</a><a href="../../docs/05-living-documents.html">Living Documents</a><a href="../../docs/06-engineering-standards.html">Engineering Standards</a><a href="../../docs/README.html">Design Documents</a></div><div class="group"><h4>Architecture</h4><a class="current" href="../../docs/architecture/00-overview.html">Architecture Overview</a><a href="../../docs/architecture/01-support-and-diagnostics.html">Support and Diagnostics</a><a href="../../docs/architecture/02-lexer.html">Lexer</a><a href="../../docs/architecture/03-parser-and-ast.html">Parser and AST</a><a href="../../docs/architecture/04-resolver.html">Name Resolution</a><a href="../../docs/architecture/05-type-checker.html">Type Checker and HIR</a><a href="../../docs/architecture/06-ownership.html">Ownership</a><a href="../../docs/architecture/07-verification.html">Verification Conditions</a><a href="../../docs/architecture/08-proof-engine.html">Proof Engine and Solvers</a><a href="../../docs/architecture/09-codegen.html">Erasure and Code Generation</a><a href="../../docs/architecture/10-driver.html">Driver, CLI and Projects</a><a href="../../docs/architecture/11-runtime-and-std.html">Runtime and Standard Library</a><a href="../../docs/architecture/12-tooling.html">Tooling</a><a href="../../docs/architecture/13-bootstrap.html">Bootstrap and Self-Hosting</a><a href="../../docs/architecture/14-systems-layer.html">Systems Layer</a></div><div class="group"><h4>Decisions</h4><a href="../../docs/adr/README.html">Architecture Decision Records</a><a href="../../docs/adr/0000-template.html">ADR Template</a><a href="../../docs/adr/0001-cpp20-stage0.html">ADR-0001: C++20 for the stage-0 compiler</a><a href="../../docs/adr/0002-z3-behind-isolver.html">ADR-0002: Z3 first, behind an ISolver interface</a><a href="../../docs/adr/0003-emit-c11-first.html">ADR-0003: Emit C11 as the first backend</a><a href="../../docs/adr/0004-second-class-references.html">ADR-0004: Ownership with second-class references</a><a href="../../docs/adr/0005-proofs-as-primary-tests.html">ADR-0005: Proofs as the primary test; smoke and regression tests forever</a><a href="../../docs/adr/0006-int-encoding.html">ADR-0006: Integers encoded as SMT Int; bit-vectors opt-in</a><a href="../../docs/adr/0007-braces-and-newlines.html">ADR-0007: Braces for blocks, newlines end statements</a><a href="../../docs/adr/0008-unknown-is-failure.html">ADR-0008: Solver unknown is a failure; no unproven builds</a><a href="../../docs/adr/0009-manual-first.html">ADR-0009: Manual-first development</a><a href="../../docs/adr/0010-no-exceptions-no-rtti.html">ADR-0010: No exceptions or RTTI in the compiler core</a><a href="../../docs/adr/0011-math-arithmetic-in-specs.html">ADR-0011: Arithmetic in specs is mathematical</a><a href="../../docs/adr/0012-z3-version-policy.html">ADR-0012: Z3 version policy: minimum 4.13, CI pinned to 4.13.x</a><a href="../../docs/adr/0013-ci-design.html">ADR-0013: CI design: one lane script, one required check</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / docs/architecture</div><h1 id="architecture-overview">Architecture Overview</h1>
+<p>The Keel toolchain is one C++20 binary, <code>keel</code>, built from small single-purpose libraries. Source goes through a classic front end, gets proven by an SMT solver, has its proof-only code removed, and is emitted as C11 that the system C compiler turns into a native binary.</p>
+<h2 id="1-system-context">1. System context</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    dev[&quot;Developer or AI agent&quot;] --&gt;|&quot;writes .kl source, laws&quot;| keel[&quot;keel toolchain&quot;]
+    editor[&quot;Editor (LSP client)&quot;] &lt;--&gt;|&quot;keel lsp&quot;| keel
+    keel --&gt;|&quot;SMT queries&quot;| z3[&quot;Z3 / cvc5&quot;]
+    keel --&gt;|&quot;C11 source&quot;| cc[&quot;System C compiler (clang / gcc)&quot;]
+    cc --&gt; bin[&quot;Native binary, library or kernel image&quot;]
+    keel --&gt;|&quot;human or JSON diagnostics&quot;| dev
+    ci[&quot;CI&quot;] --&gt;|&quot;keel check / prove / test&quot;| keel
+    qemu[&quot;QEMU / hardware&quot;] --&gt; bin
+</pre></div>
+<h2 id="2-the-pipeline">2. The pipeline</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart TD
+    src[&quot;Source files (.kl)&quot;] --&gt; lex[&quot;Lexer&quot;]
+    lex --&gt;|&quot;tokens&quot;| parse[&quot;Parser&quot;]
+    parse --&gt;|&quot;AST&quot;| resolve[&quot;Name resolver&quot;]
+    resolve --&gt;|&quot;resolved AST + module graph&quot;| types[&quot;Type checker&quot;]
+    types --&gt;|&quot;HIR (typed, desugared)&quot;| own[&quot;Ownership checker&quot;]
+    own --&gt;|&quot;HIR + move/borrow facts&quot;| vc[&quot;VC generator&quot;]
+    vc --&gt;|&quot;proof obligations&quot;| proof[&quot;Proof engine&quot;]
+    proof &lt;--&gt;|&quot;SMT-LIB / API&quot;| solver[&quot;ISolver: Z3&quot;]
+    proof --&gt;|&quot;all proven&quot;| erase[&quot;Ghost eraser&quot;]
+    erase --&gt;|&quot;exec-only HIR&quot;| cgen[&quot;C backend&quot;]
+    cgen --&gt;|&quot;C11&quot;| cc[&quot;cc&quot;]
+    cc --&gt; out[&quot;binary&quot;]
+    proof --&gt;|&quot;failures + counterexamples&quot;| diag[&quot;Diagnostics&quot;]
+    types --&gt; diag
+    own --&gt; diag
+    parse --&gt; diag
+    lex --&gt; diag
+</pre></div>
+<p>Every stage reports problems through <code>DiagSink</code> and keeps going where it safely can, so one run reports many errors. A stage that receives invalid input from the previous stage does not run. This is the "error barrier" between front end, proof and codegen.</p>
+<h2 id="3-libraries-and-dependencies">3. Libraries and dependencies</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart BT
+    support[&quot;support: arena, symbols, spans, Result&quot;]
+    diag[&quot;diag: DiagSink, codes, renderers&quot;]
+    lex[&quot;lex&quot;]
+    ast[&quot;ast&quot;]
+    parse[&quot;parse&quot;]
+    resolve[&quot;resolve&quot;]
+    hir[&quot;hir&quot;]
+    types[&quot;types&quot;]
+    own[&quot;own&quot;]
+    logic[&quot;logic: formula IR&quot;]
+    vc[&quot;vc&quot;]
+    smt[&quot;smt: ISolver, Z3Solver, SmtLibWriter&quot;]
+    proof[&quot;proof: scheduler, cache, cex&quot;]
+    erase[&quot;erase&quot;]
+    cgen[&quot;cgen&quot;]
+    fmt[&quot;fmt&quot;]
+    doc[&quot;doc: API pages&quot;]
+    lsp[&quot;lsp&quot;]
+    driver[&quot;driver: CLI, keel.toml, composition root&quot;]
+
+    diag --&gt; support
+    lex --&gt; diag
+    ast --&gt; support
+    parse --&gt; lex
+    parse --&gt; ast
+    resolve --&gt; ast
+    resolve --&gt; diag
+    hir --&gt; ast
+    types --&gt; resolve
+    types --&gt; hir
+    own --&gt; hir
+    own --&gt; diag
+    logic --&gt; support
+    vc --&gt; hir
+    vc --&gt; logic
+    smt --&gt; logic
+    proof --&gt; vc
+    proof --&gt; smt
+    proof --&gt; diag
+    erase --&gt; hir
+    cgen --&gt; hir
+    fmt --&gt; parse
+    doc --&gt; fmt
+    lsp --&gt; driver
+    driver --&gt; proof
+    driver --&gt; cgen
+    driver --&gt; erase
+    driver --&gt; own
+    driver --&gt; types
+    driver --&gt; fmt
+    driver --&gt; doc
+</pre></div>
+<p>Rules, all enforced by the build (KEEL-001):</p>
+<ul>
+<li><strong>The diagram is the build's dependency table.</strong> Every arrow above appears once in <code>cmake/KeelLayers.cmake</code>, and the two change together in the same PR. A library may link any library <strong>reachable</strong> from it in this graph, and nothing else. <code>keel_add_library()</code> fails at configure time otherwise.</li>
+<li>Arrows point <strong>down</strong> toward <code>support</code>. No cycles. <code>KEEL_LAYER_ORDER</code> lists libraries bottom to top, and every edge must point to an earlier entry, which proves the graph is acyclic (law LAYER-001).</li>
+<li><strong>A stage never includes a later stage's headers.</strong> Each library exposes exactly one include directory (<code>compiler/&lt;lib&gt;/include</code>). It reaches only the libraries that link it, so an upward <code>#include</code> fails to compile (law LAYER-002).</li>
+<li>Dependencies are <code>PRIVATE</code> unless the library's public header includes the dependency's header (<code>PUBLIC_DEPS</code>). Implementation details therefore do not leak upward.</li>
+<li>Only <code>driver</code> (and <code>lsp</code>, which reuses it) may name concrete implementations such as <code>Z3Solver</code> or <code>CBackend</code>. Everything else depends on interfaces (P10, dependency inversion).</li>
+<li><code>smt</code> knows nothing about Keel. It speaks the <code>logic</code> formula IR. This lets the solver layer be tested and swapped on its own.</li>
+</ul>
+<h2 id="4-intermediate-representations">4. Intermediate representations</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    T[&quot;Tokens: flat vector, spans&quot;] --&gt; A[&quot;AST: syntax tree, faithful to source&quot;]
+    A --&gt; H[&quot;HIR: typed, names resolved, sugar removed, ghost marked&quot;]
+    H --&gt; K[&quot;KIR: control-flow graph for ownership dataflow&quot;]
+    H --&gt; L[&quot;Logic IR: formulas, sorts, quantifiers&quot;]
+    L --&gt; S[&quot;SMT-LIB / Z3 AST&quot;]
+    H --&gt; C[&quot;C AST: minimal C11 tree, printed&quot;]
+</pre></div>
+<table>
+<thead>
+<tr>
+<th>IR</th>
+<th>Owner</th>
+<th>Purpose</th>
+<th>Lifetime</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tokens</td>
+<td><code>lex</code></td>
+<td>Stream with spans and trivia flags</td>
+<td>Per file</td>
+</tr>
+<tr>
+<td>AST</td>
+<td><code>ast</code></td>
+<td>Exact syntax, used by <code>fmt</code>, <code>lsp</code> and diagnostics</td>
+<td>Per module, arena</td>
+</tr>
+<tr>
+<td>HIR</td>
+<td><code>hir</code></td>
+<td>Typed tree: every expression has a <code>TypeId</code>, every name a <code>DefId</code>, <code>for</code> desugared to <code>while</code></td>
+<td>Per crate, arena</td>
+</tr>
+<tr>
+<td>KIR</td>
+<td><code>own</code></td>
+<td>Basic blocks plus places, used for liveness, moves and borrows</td>
+<td>Per function, transient</td>
+</tr>
+<tr>
+<td>Logic IR</td>
+<td><code>logic</code></td>
+<td>Solver-agnostic formulas</td>
+<td>Per obligation, transient</td>
+</tr>
+<tr>
+<td>C AST</td>
+<td><code>cgen</code></td>
+<td>Structured C that can be printed</td>
+<td>Per module, transient</td>
+</tr>
+</tbody>
+</table>
+<p>Why both HIR and KIR? Verification-condition generation works best on <strong>structured</strong> code (loops with invariants), while ownership analysis works best on a <strong>control-flow graph</strong>. Keeping HIR as the hub and deriving KIR only for ownership keeps each analysis simple (P3).</p>
+<h2 id="5-repository-layout">5. Repository layout</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart TD
+    root[&quot;keel/&quot;] --&gt; compiler[&quot;compiler/: C++20 sources, one dir per library&quot;]
+    root --&gt; std[&quot;std/: standard library written in Keel&quot;]
+    root --&gt; rt[&quot;rt/: freestanding C runtime shim, CBMC-verified&quot;]
+    root --&gt; tests[&quot;tests/: smoke, regress, unit, prop, fuzz, proofs&quot;]
+    root --&gt; manual[&quot;manual/: man pages, the spec&quot;]
+    root --&gt; docs[&quot;docs/: design, architecture, ADRs, PRD&quot;]
+    root --&gt; living[&quot;living/: devlog, bugs, risks, ledger&quot;]
+    root --&gt; epics[&quot;epics/: epics, tickets, subtasks&quot;]
+    root --&gt; examples[&quot;examples/: runnable programs&quot;]
+    root --&gt; cmake[&quot;cmake/: build modules and the layer table&quot;]
+    root --&gt; tools[&quot;tools/: site builder, scripts&quot;]
+    root --&gt; site[&quot;site/: generated HTML docs&quot;]
+</pre></div>
+<h2 id="6-a-keel-build-from-start-to-finish">6. A <code>keel build</code> from start to finish</h2>
+<div class="mermaid-wrap"><pre class="mermaid">sequenceDiagram
+    participant U as User
+    participant D as Driver
+    participant F as Front end
+    participant P as Proof engine
+    participant Z as Z3
+    participant B as C backend
+    participant C as cc
+    U-&gt;&gt;D: keel build
+    D-&gt;&gt;D: read keel.toml, find modules
+    D-&gt;&gt;F: lex, parse, resolve, typecheck, ownership
+    F--&gt;&gt;D: HIR or diagnostics
+    D-&gt;&gt;P: prove(HIR)
+    loop each obligation (parallel, cached)
+        P-&gt;&gt;P: cache lookup by hash
+        P-&gt;&gt;Z: check(not goal)
+        Z--&gt;&gt;P: unsat / sat + model / unknown
+    end
+    P--&gt;&gt;D: all proven, or failures with counterexamples
+    D-&gt;&gt;B: erase ghost, emit C
+    B--&gt;&gt;D: .c and .h files
+    D-&gt;&gt;C: cc -std=c11 -O2 ...
+    C--&gt;&gt;U: ./app
+</pre></div>
+<h2 id="7-concurrency-inside-the-compiler">7. Concurrency inside the compiler</h2>
+<p>The front end is single-threaded per crate. It is fast and simpler to reason about. <strong>The proof engine is the parallel part</strong>: obligations are independent, so a thread pool runs one solver context per worker. Results are deterministic because diagnostics are sorted by span before printing.</p>
+<h2 id="8-trusted-computing-base">8. Trusted computing base</h2>
+<p>What must be correct for "it compiled, so the laws hold" to be true:</p>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    subgraph TCB[&quot;Trusted computing base&quot;]
+        vcgen[&quot;VC generator&quot;]
+        enc[&quot;Logic encoding&quot;]
+        z3t[&quot;Z3&quot;]
+        cg[&quot;C backend&quot;]
+        ccc[&quot;C compiler&quot;]
+        rtt[&quot;rt/ shim&quot;]
+        tr[&quot;User trusted code&quot;]
+    end
+    subgraph Untrusted[&quot;Not trusted (bugs only cause rejections)&quot;]
+        lexu[&quot;Lexer / parser&quot;]
+        fmtu[&quot;fmt, lsp, doc&quot;]
+        cache[&quot;Proof cache (keyed by content hash)&quot;]
+    end
+</pre></div>
+<p>Mitigations for each TCB component are tracked in <code>living/RISKS.md</code>. They include a second solver (cvc5) cross-check, differential testing of the C backend, CBMC on <code>rt/</code>, and the long-term goal of proving the VC generator in Keel itself after self-hosting.</p>
+<h2 id="9-architecture-documents">9. Architecture documents</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Document</th>
+<th>Covers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>01</td>
+<td><a href="01-support-and-diagnostics.html">Support and diagnostics</a></td>
+<td>Arenas, symbols, spans, <code>Result</code>, <code>DiagSink</code>, codes</td>
+</tr>
+<tr>
+<td>02</td>
+<td><a href="02-lexer.html">Lexer</a></td>
+<td>Tokens, newline rule, state machine</td>
+</tr>
+<tr>
+<td>03</td>
+<td><a href="03-parser-and-ast.html">Parser and AST</a></td>
+<td>Recursive descent with Pratt expressions, recovery, AST nodes</td>
+</tr>
+<tr>
+<td>04</td>
+<td><a href="04-resolver.html">Name resolution</a></td>
+<td>Modules, scopes, <code>use</code>, <code>DefId</code></td>
+</tr>
+<tr>
+<td>05</td>
+<td><a href="05-type-checker.html">Type checker and HIR</a></td>
+<td>Types, inference, refinements, ghost/exec modes</td>
+</tr>
+<tr>
+<td>06</td>
+<td><a href="06-ownership.html">Ownership</a></td>
+<td>Moves, borrows, KIR, drop</td>
+</tr>
+<tr>
+<td>07</td>
+<td><a href="07-verification.html">Verification conditions</a></td>
+<td>WP calculus, encoding, loops, calls, <code>&amp;mut</code></td>
+</tr>
+<tr>
+<td>08</td>
+<td><a href="08-proof-engine.html">Proof engine and solvers</a></td>
+<td><code>ISolver</code>, scheduling, cache, counterexamples, stability</td>
+</tr>
+<tr>
+<td>09</td>
+<td><a href="09-codegen.html">Erasure and code generation</a></td>
+<td>Ghost erasure, C emission, <code>cc</code> invocation</td>
+</tr>
+<tr>
+<td>10</td>
+<td><a href="10-driver.html">Driver, CLI and projects</a></td>
+<td>Commands, <code>keel.toml</code>, composition root</td>
+</tr>
+<tr>
+<td>11</td>
+<td><a href="11-runtime-and-std.html">Runtime and std library</a></td>
+<td><code>rt/</code>, freestanding, std layering</td>
+</tr>
+<tr>
+<td>12</td>
+<td><a href="12-tooling.html">Tooling</a></td>
+<td>fmt, doc, LSP, JSON diagnostics, agent loop</td>
+</tr>
+<tr>
+<td>13</td>
+<td><a href="13-bootstrap.html">Bootstrap and self-hosting</a></td>
+<td>Stages 0 to 2, seed C</td>
+</tr>
+<tr>
+<td>14</td>
+<td><a href="14-systems-layer.html">Systems layer</a></td>
+<td>trusted, asm, MMIO, layout, freestanding, boot</td>
+</tr>
+</tbody>
+</table><p class="srcline">Source: <code>docs/architecture/00-overview.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#1-system-context">1. System context</a></li><li class="l2"><a href="#2-the-pipeline">2. The pipeline</a></li><li class="l2"><a href="#3-libraries-and-dependencies">3. Libraries and dependencies</a></li><li class="l2"><a href="#4-intermediate-representations">4. Intermediate representations</a></li><li class="l2"><a href="#5-repository-layout">5. Repository layout</a></li><li class="l2"><a href="#6-a-keel-build-from-start-to-finish">6. A keel build from start to finish</a></li><li class="l2"><a href="#7-concurrency-inside-the-compiler">7. Concurrency inside the compiler</a></li><li class="l2"><a href="#8-trusted-computing-base">8. Trusted computing base</a></li><li class="l2"><a href="#9-architecture-documents">9. Architecture documents</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-050: `keel` binary: --version, --help, subcommand dispatch · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E05</h4><a class="current" href="../../epics/E05-backend/KEEL-050-keel-binary-version-help-subcommand-dispatch.html">KEEL-050: `keel` binary: --version, --help, subcommand dispatch</a><a href="../../epics/E05-backend/KEEL-051-pass-pipeline-and-error-barrier.html">KEEL-051: Pass pipeline and error barrier</a><a href="../../epics/E05-backend/KEEL-052-ghost-eraser.html">KEEL-052: Ghost eraser</a><a href="../../epics/E05-backend/KEEL-053-c-backend-functions-integers-control-flow.html">KEEL-053: C backend: functions, integers, control flow</a><a href="../../epics/E05-backend/KEEL-054-cc-invocation-hosted-rt-shim-keel-build-run.html">KEEL-054: cc invocation, hosted rt shim, keel build/run</a><a href="../../epics/E05-backend/KEEL-055-keel-toml-keel-new-project-discovery.html">KEEL-055: keel.toml, keel new, project discovery</a><a href="../../epics/E05-backend/KEEL-056-c-backend-loops-arrays-slices.html">KEEL-056: C backend: loops, arrays, slices</a><a href="../../epics/E05-backend/KEEL-057-c-backend-structs-enums-match.html">KEEL-057: C backend: structs, enums, match</a><a href="../../epics/E05-backend/KEEL-058-differential-and-sanitizer-lanes-for-generated-c.html">KEEL-058: Differential and sanitizer lanes for generated C</a><a href="../../epics/E05-backend/KEEL-059-paranoid-build-mode.html">KEEL-059: --paranoid build mode</a><a href="../../epics/E05-backend/KEEL-060-keel-test-test-blocks.html">KEEL-060: keel test: test blocks</a><a href="../../epics/E05-backend/KEEL-061-benchmark-suite-vs-c.html">KEEL-061: Benchmark suite vs C</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E05-backend</div><h1 id="keel-050-keel-binary-version-help-subcommand-dispatch">KEEL-050: <code>keel</code> binary: --version, --help, subcommand dispatch</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E05 Code Generation, Driver and Runtime</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W0 Foundations</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S0.1 Buildable skeleton</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-05.3: as a CI engineer, I want stable exit codes and a project file, so that builds are scriptable</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="../E01-foundations/KEEL-001-repository-skeleton-and-cmake-presets.html">KEEL-001</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>The driver executable with git-style subcommand dispatch and stable exit codes; every subcommand except <code>--version</code>/<code>--help</code> initially prints <code>not yet implemented</code> and exits 2.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Write or update these man pages and get them reviewed <strong>before</strong> writing code (ADR-0009):</p>
+<ul>
+<li><a href="../../manual/keel.1.html">keel(1)</a></li>
+</ul>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] Write manual/keel.1.md first</li>
+<li>[x] Arg parser (hand-written, ~150 lines; no dependency)</li>
+<li>[x] Subcommand table</li>
+<li>[x] Exit codes per keel(1)</li>
+<li>[x] <code>keel check --dump-tokens</code> (keel-check(1)); then switch <code>tests/regress/lex/</code> from <code>%{lexdump}</code> to <code>%{keel} check --dump-tokens</code> and delete <code>tests/tools/lexdump.cpp</code> (KEEL-010); likewise <code>keel check --dump-ast</code> replaces <code>%{parsedump}</code> in <code>tests/regress/parse/</code> (KEEL-012)</li>
+<li>[x] Smoke test in tests/smoke/ (label <code>smoke</code>): this also closes KEEL-002's "CI runs <code>keel --version</code>" item, with no workflow change needed</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li><code>keel --version</code> prints <code>keel 0.0.0 (z3 X.Y.Z)</code></li>
+<li>Unknown subcommand exits 2 with a <code>did you mean</code></li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Smoke: version, help, unknown-command</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<ul>
+<li><strong>Manual first:</strong></li>
+<li>keel(1) gained <code>help</code>, options anywhere, the not-implemented and did-you-mean messages, and where invocation errors go</li>
+<li>keel-check(1) gained <code>--stop-after</code>, <code>--dump-hir</code>, what is available now, and the dump rules</li>
+<li><strong>Arg parser:</strong> hand-written, no dependency: global options anywhere, <code>--</code>, and each command judging its own options. Did-you-mean uses the keel-modules(7) rule.</li>
+<li><strong>Subcommand table:</strong> keel(1)'s 12 commands with their waves. <code>keel_cli_matches_manual</code> checks the table against keel(1) and each page's <strong>Available</strong> line.</li>
+<li><strong>Exit codes per keel(1):</strong></li>
+<li>0 success; 1 source errors; 3 a validator failure</li>
+<li>2 for an invocation problem (stderr only) or a project problem (a D diagnostic)</li>
+<li><strong><code>keel check</code>:</strong> implemented as far as the compiler goes (lex, parse, resolve, types, HIR validation), with <code>--dump-tokens</code>, <code>--dump-ast</code>, <code>--dump-hir</code> and <code>--stop-after</code>. The lexer, parser and HIR goldens and the manual smoke scripts run <code>keel</code>. <code>tests/tools/lexdump.cpp</code> is deleted, and <code>parsedump</code> and <code>checkdump</code> lost their duplicate dumps.</li>
+<li><strong>Smoke:</strong> version, help, unknown command and every unbuilt command (<code>keel_cli_matches_manual</code>). This closes KEEL-002's "CI runs <code>keel --version</code>".</li>
+<li><strong>Acceptance:</strong></li>
+<li><code>keel --version</code> prints <code>keel 0.0.0 (z3 4.13.4)</code> here</li>
+<li><code>keel chek</code> exits 2 with "did you mean <code>check</code>?"</li>
+<li><strong>Laws:</strong> DRV-001 (exit codes and where an exit 2 is explained) and DRV-002 (suggestions). Both pass at 100k.</li>
+<li><strong>Mutations:</strong> 20, all caught.</li>
+<li><strong>BUG-0024, open since KEEL-022, is fixed:</strong> <code>forall (self): true</code> crashed <code>keel check</code>. Quantifier binders now refuse <code>self</code> (P0002). Its seed was caught by looping the law binary after it recurred in this ticket's clang run.</li>
+<li><strong>Not yet, each refused with exit 2 and its ticket or wave:</strong></li>
+<li>projects (KEEL-055) and several files (KEEL-025)</li>
+<li>SARIF (KEEL-104) and <code>--dump-kir</code> (the back end)</li>
+<li>the pass pipeline and <code>--time-passes</code> (KEEL-051)</li>
+</ul>
+<p>An internal compiler error that is an assertion still aborts rather than exiting 3; that belongs to KEEL-051's error barrier.</p><p class="srcline">Source: <code>epics/E05-backend/KEEL-050-keel-binary-version-help-subcommand-dispatch.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

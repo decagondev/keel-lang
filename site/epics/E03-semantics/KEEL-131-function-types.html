@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-131: Function types · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E03</h4><a href="../../epics/E03-semantics/KEEL-020-resolver-scopes-and-defids-single-module.html">KEEL-020: Resolver: scopes and DefIds (single module)</a><a href="../../epics/E03-semantics/KEEL-021-type-checker-core.html">KEEL-021: Type checker core</a><a href="../../epics/E03-semantics/KEEL-022-modes-exec-vs-spec-mathematical-arithmetic-in-sp.html">KEEL-022: Modes: exec vs spec, mathematical arithmetic in specs</a><a href="../../epics/E03-semantics/KEEL-023-hir-and-hir-validator.html">KEEL-023: HIR and HIR validator</a><a href="../../epics/E03-semantics/KEEL-024-types-arrays-slices-ranges-for-desugaring.html">KEEL-024: Types: arrays, slices, ranges, for-desugaring</a><a href="../../epics/E03-semantics/KEEL-025-modules-use-pub-multi-file-prelude.html">KEEL-025: Modules: use, pub, multi-file, prelude</a><a href="../../epics/E03-semantics/KEEL-026-types-structs-enums-match-refinements.html">KEEL-026: Types: structs, enums, match, refinements</a><a href="../../epics/E03-semantics/KEEL-027-generics-and-monomorphization.html">KEEL-027: Generics and monomorphization</a><a href="../../epics/E03-semantics/KEEL-028-traits-with-laws.html">KEEL-028: Traits with laws</a><a href="../../epics/E03-semantics/KEEL-125-const-generic-parameters.html">KEEL-125: Const generic parameters</a><a href="../../epics/E03-semantics/KEEL-129-recursive-types-through-box-and-vec.html">KEEL-129: Recursive types through Box and Vec</a><a class="current" href="../../epics/E03-semantics/KEEL-131-function-types.html">KEEL-131: Function types</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E03-semantics</div><h1 id="keel-131-function-types">KEEL-131: Function types</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E03: Semantic Analysis</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W7 Self-Hosting</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S7.3 Self-host the back end</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-10.1: as a maintainer, I want the compiler written in Keel, so that we dogfood the language every day</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="../E10-self-hosting/KEEL-110-self-hosting-gap-audit.html">KEEL-110</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Todo</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p><code>fn(A) -&gt; B</code> as a type: function values, passed and called. std.sync(3) already documents one, and Z3's error handler is a C callback. Found by the self-hosting gap audit (KEEL-110, docs/architecture/13-bootstrap.md section 6).</p>
+<h2 id="manual-first">Manual first</h2>
+<p>keel-types(7) and keel-functions(7): function types.</p>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[ ] Parse <code>fn(T, ...) -&gt; R</code> as a type (P0002 today)</li>
+<li>[ ] A named function as a value; calls through a value, with the callee's contract unknown unless given</li>
+<li>[ ] <code>extern "C"</code> callbacks: a Keel fn exported as a C function pointer</li>
+<li>[ ] No closures: captured state is passed explicitly</li>
+<li>[ ] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li><code>fn twice(f: fn(u32) -&gt; u32, x: u32) -&gt; u32</code> checks and runs</li>
+<li>A C library can call back into Keel</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Regression tests for every diagnostic and behaviour added</li>
+</ul><p class="srcline">Source: <code>epics/E03-semantics/KEEL-131-function-types.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

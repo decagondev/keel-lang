@@ -1,0 +1,24 @@
+// What a `>>`, `>=` or `>>=` closes (keel-syntax(7) TYPES, KEEL-126): never more levels than are
+// open, so with one level open `>>` and `>>=` are an error at that token, one message each; and a
+// split leaves no more than its rest, so `>=` where no `=` may follow is the caller's error there.
+// And no error where a plain `>` gives none: an empty list (`<>=` as `<>`; the checker's to
+// reject), or a newline before the `>=` (the rest of a token is on that token's line, so the `=`
+// is the `let`'s, as a `=` starting a line is).
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0002 @ 12:22
+// EXPECT-CODE: P0002 @ 14:22
+// EXPECT-CODE: P0002 @ 16:22
+fn two() -> Option<u8>>= None
+
+fn three(x: Option<u8>>) -> u8 = 1
+
+fn four(x: Option<u8>= None) -> u8 = 1
+
+fn empty() -> Option<>= None
+
+fn split_line() -> u8 {
+    let x: Option<u8
+>= Some(1)
+    1
+}

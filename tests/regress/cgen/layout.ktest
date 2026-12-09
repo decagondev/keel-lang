@@ -1,0 +1,8 @@
+# Golden: the C keel writes for layout attributes (KEEL-083, keel-layout(7)), from run/layout.kl:
+# packed and aligned typedefs, a _Static_assert of Keel's size and alignment after each @repr(C)
+# typedef, a @section const as a used static object, size_of as a literal, and @repr(C) structs
+# by value across an extern and an export. READ it after --update.
+# RUN: cp %S/../../run/layout.kl %t/layout.kl
+# RUN: %{keel} -C %t build --emit c layout.kl
+# RUN: cat %t/.keel/build/c/layout.c
+# EXPECT-OUT-FILE: golden/layout.txt

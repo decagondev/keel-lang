@@ -1,0 +1,4 @@
+{"schema":1,"keel":"0.0.0"}
+{"code":"V0003","severity":"error","message":"m","file":"f.kl","line":4,"col":5,"end_line":4,"end_col":10,"labels":[],"notes":[]}
+{"code":"W0001","severity":"warning","message":"w","file":"f.kl","line":7,"col":1,"end_line":7,"end_col":2,"labels":[],"notes":[]}
+{"summary":{"errors":1,"warnings":1,"notes":0}}

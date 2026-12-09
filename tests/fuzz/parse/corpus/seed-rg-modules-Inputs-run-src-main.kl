@@ -1,0 +1,14 @@
+use std.io
+use util.num
+use other.{nine}
+
+fn helper() -> u32
+    ensures result == 1
+= 1
+
+fn main() {
+    let a = num.clamp(70, 10)
+    assert a <= 10
+    assert num.five() + nine() + helper() == 15
+    io.println("three helpers, one program")
+}

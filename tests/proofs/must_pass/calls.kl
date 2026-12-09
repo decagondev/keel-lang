@@ -1,0 +1,17 @@
+// must_pass: calls are proven by the callee's contract alone, never its body.
+// RUN: %{keel} prove --diag=json %s
+fn double(x: u32) -> u32
+    requires x <= 1000
+    ensures result == 2 * x
+= x + x
+
+fn quad(x: u32) -> u32
+    requires x <= 500
+    ensures result == 4 * x
+= double(double(x))
+
+fn opaque_body(x: u8) -> u8
+    ensures result >= x
+= x
+
+fn uses_contract(x: u8) -> u16 = opaque_body(x) as u16 + 1

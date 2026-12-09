@@ -1,0 +1,7 @@
+fn g(s: str, n: u32) -> u32 = n
+
+fn main() {
+    let x: u32 = 7
+    let y = g("😀é", x)
+    let z = y
+}

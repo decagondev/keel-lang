@@ -1,0 +1,55 @@
+// run: if, early return, calls and blocks, in Keel's order of evaluation: left to right, the right
+// side of && and || only when it decides.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: first
+// EXPECT-OUT: second
+// EXPECT-OUT: 3
+// EXPECT-OUT: checked
+// EXPECT-OUT: 1
+// EXPECT-OUT: 9
+// EXPECT-OUT: big
+// EXPECT-OUT: 2
+// EXPECT-OUT: 5
+use std.io
+
+const LIMIT: u32 = 100
+
+fn say(s: str, v: u32) -> u32
+    ensures result == v
+{
+    io.println(s)
+    v
+}
+
+fn check(b: bool) -> bool {
+    io.println("checked")
+    b
+}
+
+fn max(a: u64, b: u64) -> u64 {
+    if a >= b { return a }
+    b
+}
+
+fn classify(x: u32) -> u32 {
+    let k: u32 = if x > LIMIT {
+        io.println("big")
+        2
+    } else { 1 }
+    k
+}
+
+fn main() {
+    let total = say("first", 1) + say("second", 2)
+    io.println_u64(total as u64)
+    let a = false && check(true)
+    let b = true && check(true)
+    io.println_u64(if a { 0 } else { 1 })
+    io.println_u64(max(4, 9))
+    io.println_u64(if b { classify(500) as u64 } else { 0 })
+    io.println_u64({
+        let x: u64 = 2
+        let y: u64 = 3
+        x + y
+    })
+}

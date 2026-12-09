@@ -1,0 +1,8 @@
+# KEEL-081: C calls a Keel export (keel-trusted(7) EXTERN C). keel emits the C, a C file is
+# compiled and linked beside it, and its calls go through `k_half`'s wrapper: those that keep the
+# `requires` return what the proof says (5 + 10 + 15), the one that breaks it stops the program
+# with exit status 101, and the panic names the export. -Werror -pedantic hold on both sides.
+# RUN: %{keel} build --emit c %S/Inputs/extern/caller.kl >/dev/null && cc -std=c11 -Wall -Wextra -Werror -pedantic .keel/build/c/caller.c .keel/build/c/keel_rt.c %S/Inputs/extern/c_main.c -o caller && ./caller 2>err.txt; echo "exit $?"; sed 's| at .*/| at |' err.txt
+# EXPECT-OUT: c saw 30
+# EXPECT-OUT: exit 101
+# EXPECT-OUT: panic: requires of k_half broken by its C caller at caller.kl:7:14

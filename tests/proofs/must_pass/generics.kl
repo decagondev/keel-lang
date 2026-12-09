@@ -1,0 +1,142 @@
+// must_pass: generic code of your own (keel-generics(7), KEEL-027): each generic is proven for
+// each type it is used at, a caller knows its contract, and `?` proves as the `match` it is
+// (keel-control(7) THE ? OPERATOR): the early return establishes the `ensures`, and what follows
+// knows the value was `Ok` or `Some`.
+// RUN: %{keel} prove --diag=json %s
+fn swap<T: Copy>(a: &mut T, b: &mut T)
+    ensures *a == old(*b) && *b == old(*a)
+{
+    let t = *a
+    *a = *b
+    *b = t
+}
+
+fn max<T: Ord>(a: T, b: T) -> T
+    ensures result >= a && result >= b && (result == a || result == b)
+= if a >= b { a } else { b }
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+impl<A, B> Pair<A, B> {
+    fn flip(self) -> Pair<B, A>
+        ensures result.first == self.second && result.second == self.first
+    = Pair { first: self.second, second: self.first }
+}
+
+enum Maybe<T> { Just(T), Nothing }
+
+impl<T> Maybe<T> {
+    fn or(self, d: T) -> T
+        ensures match self {
+            Just(v) => result == v
+            Nothing => result == d
+        }
+    = match self {
+        Just(v) => v
+        Nothing => d
+    }
+}
+
+fn swapped_u8() -> u8
+    ensures result == 21
+{
+    var a: u8 = 1
+    var b: u8 = 2
+    swap(&mut a, &mut b)
+    10 * a + b // a == 2, b == 1
+}
+
+fn swapped_i64(x: i64, y: i64) -> i64
+    requires x >= 0 && x <= 100 && y >= 0 && y <= 100
+    ensures result == y - x
+{
+    var a: i64 = x
+    var b: i64 = y
+    swap(&mut a, &mut b)
+    a - b // y - x
+}
+
+fn largest(a: u32, b: u32, c: u32) -> u32
+    ensures result >= a && result >= b && result >= c
+= max(max(a, b), c)
+
+fn flipped(p: Pair<u8, bool>) -> bool
+    ensures result == p.second
+= p.flip().first
+
+fn or_default(m: Maybe<u32>) -> u32
+    ensures m == Maybe.Nothing ==> result == 9
+= m.or(9)
+
+fn half(n: u32) -> Option<u32>
+    ensures match result {
+        Some(h) => h * 2 == n
+        None => n % 2 == 1
+    }
+= if n % 2 == 0 { Some(n / 2) } else { None }
+
+fn quarter(n: u32) -> Option<u32>
+    ensures match result {
+        Some(q) => q * 4 == n
+        None => n % 4 != 0
+    }
+{
+    let h = half(n)? // returns None: n is odd, so n % 4 != 0
+    half(h) // here h * 2 == n
+}
+
+fn digit(c: u8) -> Result<u32, u8>
+    ensures match result {
+        Ok(v) => v <= 9 && v == (c - 48) as u32
+        Err(e) => e == c && (c < 48 || c > 57) // only for what is not a digit
+    }
+= if c >= 48 && c <= 57 { Ok((c - 48) as u32) } else { Err(c) }
+
+fn two_digits(a: u8, b: u8) -> Result<u32, u8>
+    ensures match result {
+        Ok(v) => v <= 99 && v == 10 * ((a - 48) as u32) + (b - 48) as u32
+        Err(e) => e == a || e == b
+    }
+{
+    let x = digit(a)? // the Err(e) of `a` goes back as it is
+    let y = digit(b)?
+    Ok(x * 10 + y) // both digits: no overflow
+}
+
+fn written_out(a: u8) -> Result<u32, u8>
+    ensures match result {
+        Ok(v) => v <= 9
+        Err(e) => e == a
+    }
+{
+    let x = match digit(a) { // what `?` stands for, written out (BUG-0038)
+        Ok(v) => v
+        Err(e) => { return Err(e) }
+    }
+    Ok(x)
+}
+
+fn zero() -> u32
+    ensures result == 0 // digit's contract says '0' is a digit
+= match digit(48) {
+    Ok(v) => v
+    Err(_) => unreachable()
+}
+
+fn nine() -> u32
+    ensures result == 9 // and '9'
+= match digit(57) {
+    Ok(v) => v
+    Err(_) => unreachable()
+}
+
+fn table_at(a: u8, b: u8) -> u8 {
+    let t: [u8; 100] = [7; 100]
+    match two_digits(a, b) {
+        Ok(v) => t[v as usize] // in bounds: v <= 99
+        Err(_) => 0
+    }
+}

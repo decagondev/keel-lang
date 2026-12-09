@@ -1,0 +1,12 @@
+# keel-doc(1) EXIT STATUS (KEEL-101): a syntax error is reported and nothing is written (1); no
+# keel.toml (D0003), an unknown option, --std with a path, two paths, and an output directory
+# that cannot be made are 2; --open without a browser prints the index's path.
+# RUN: printf 'pub fn f( = 1\n' > bad.kl && %{keel} doc bad.kl -o out > /dev/null 2>&1; echo "syntax: $? $(ls out 2>/dev/null | wc -l)"; %{keel} doc > /dev/null 2>&1; echo "no package: $?"; %{keel} doc --all > /dev/null 2>&1; echo "option: $?"; %{keel} doc --std bad.kl > /dev/null 2>&1; echo "std and path: $?"; printf 'pub fn g() {}\n' > ok.kl && %{keel} doc ok.kl ok.kl > /dev/null 2>&1; echo "two: $?"; touch afile && %{keel} doc ok.kl -o afile/sub > /dev/null 2>&1; echo "unwritable: $?"; PATH=/nonexistent %{keel} doc --open ok.kl -o shown; echo "open: $?"
+# EXPECT-OUT: syntax: 1 0
+# EXPECT-OUT: no package: 2
+# EXPECT-OUT: option: 2
+# EXPECT-OUT: std and path: 2
+# EXPECT-OUT: two: 2
+# EXPECT-OUT: unwritable: 2
+# EXPECT-OUT: shown/index.html
+# EXPECT-OUT: open: 0

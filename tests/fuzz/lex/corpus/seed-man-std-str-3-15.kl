@@ -1,0 +1,9 @@
+pub lemma ascii(s: str, i: int)
+    requires 0 <= i && i < s.len && s[i] < 0x80
+    ensures is_boundary(s, i) && is_boundary(s, i + 1)
+pub lemma sliced(s: str, i: int, j: int)
+    requires 0 <= i && i <= j && j <= s.len && is_boundary(s, i) && is_boundary(s, j)
+    ensures utf8(seq.of(s)[i..j])
+pub lemma prefix_at_most(s: str, i: int)
+    requires 0 <= i && i <= s.len
+    ensures is_decimal(s) ==> decimal_value(s) >= decimal_prefix(s, i)

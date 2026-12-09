@@ -1,0 +1,3 @@
+# Golden: the canonical form of examples/ring.kl (W3). READ it after --update.
+# RUN: %{parsedump} --print %S/../../../examples/ring.kl
+# EXPECT-OUT-FILE: golden/ring.txt

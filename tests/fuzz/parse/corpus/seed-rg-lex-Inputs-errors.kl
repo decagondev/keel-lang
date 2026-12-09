@@ -1,0 +1,4 @@
+let price = 0X1F
+let name = "unterminated
+let tab = b'\u{9}'
+let big = 300u8 # comment

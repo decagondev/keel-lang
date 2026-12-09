@@ -1,0 +1,5 @@
+# keel-diagnostics(5) SARIF (KEEL-104), keel check and prove on files: a type error, a proof failure
+# with its counterexample and labels, a label in std (KEELSTD), a clean build (no results, exit 0),
+# and a file outside the root, named by its absolute URI; the exit statuses are --diag=json's.
+# RUN: printf 'fn main() {\n    let x: bool = 1\n}\n' > t.kl && printf 'fn add(a: u32, b: u32) -> u32 = a + b\n\nfn main() {\n    let s = add(1, 2)\n}\n' > v.kl && printf 'use std.num.{two_to_pos}\n\nfn main() {}\n' > s.kl && printf 'fn main() {}\n' > ok.kl && mkdir sub && for c in "check t.kl" "prove v.kl" "check s.kl" "build ok.kl -o ok.bin" "-C sub check ../t.kl"; do echo "== keel $c"; %{keel} $c --diag=sarif | %{python} %S/sarif_outline.py; echo "exit $(%{keel} $c --diag=sarif > /dev/null 2>&1; echo $?) (json: $(%{keel} $c --diag=json > /dev/null 2>&1; echo $?))"; done
+# EXPECT-OUT-FILE: golden/sarif-check.txt

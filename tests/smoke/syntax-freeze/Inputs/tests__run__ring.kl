@@ -1,0 +1,106 @@
+// run: KEEL-057's acceptance. The ring buffer of examples/ring.kl, driven by a main: a struct with
+// an array field and an invariant, methods on &self and &mut self, Option<u32> returned and
+// matched, and the head wrapping around the end of the buffer.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: empty
+// EXPECT-OUT: 1
+// EXPECT-OUT: 2
+// EXPECT-OUT: 3
+// EXPECT-OUT: none
+// EXPECT-OUT: full after 4
+// EXPECT-OUT: 1
+// EXPECT-OUT: wrapped
+// EXPECT-OUT: 4996
+use std.io
+
+pub const CAP: usize = 4
+
+pub struct Ring {
+    buf: [u32; CAP]
+    head: usize
+    len: usize
+} invariant head < CAP && len <= CAP
+
+pub fn new() -> Ring = Ring { buf: [0; CAP], head: 0, len: 0 }
+
+impl Ring {
+    pub fn is_empty(&self) -> bool = self.len == 0
+
+    pub fn is_full(&self) -> bool = self.len == CAP
+
+    pub fn back(&self) -> usize
+        ensures result < CAP
+    = (self.head + self.len) % CAP
+
+    pub fn push(&mut self, x: u32) -> bool
+        ensures result == (old(self.len) < CAP)
+        ensures result ==> self.len == old(self.len) + 1
+        ensures !result ==> self.len == old(self.len)
+    {
+        if self.len == CAP { return false }
+        self.buf[self.back()] = x
+        self.len += 1
+        true
+    }
+
+    pub fn pop(&mut self) -> Option<u32>
+        ensures (result == None) == (old(self.len) == 0)
+        ensures result != None ==> self.len == old(self.len) - 1
+    {
+        if self.len == 0 { return None }
+        let x = self.buf[self.head]
+        self.head = (self.head + 1) % CAP
+        self.len -= 1
+        Some(x)
+    }
+}
+
+fn show(v: Option<u32>) {
+    match v {
+        Some(x) => io.println_u64(x as u64)
+        None => io.println("none")
+    }
+}
+
+fn main() {
+    var r = new()
+    if r.is_empty() { io.println("empty") }
+    let a = r.push(1)
+    let b = r.push(2)
+    let c = r.push(3)
+    show(r.pop())
+    show(r.pop())
+    show(r.pop())
+    show(r.pop())
+    var n: u32 = 0
+    while n < 10
+        invariant n <= 10
+        decreases 10 - n
+    {
+        if !r.push(n) { break }
+        n += 1
+    }
+    if r.is_full() {
+        io.print("full after ")
+        io.println_u64(n as u64)
+    }
+    let first = r.pop()
+    let second = r.pop()
+    show(second)
+    if r.head == 1 && a && b && c { io.println("wrapped") }
+    var total: u64 = 0
+    var i: u64 = 0
+    while i < 1000
+        invariant i <= 1000 && total <= 5 * i
+        decreases 1000 - i
+    {
+        let p = r.push(5)
+        match r.pop() {
+            Some(x) if x <= 5 => { total += x as u64 }
+            _ => {}
+        }
+        i += 1
+    }
+    if first == Some(0) { total += 1 }
+    io.println_u64(total)
+}

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-audit(1) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a class="current" href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-AUDIT(1)</span><span>Keel Manual</span><span>KEEL-AUDIT(1)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-audit1">keel-audit(1)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-audit: list everything that is assumed rather than proven</p>
+<p><strong>Available:</strong> W5</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-sh">keel audit [--json] [--max-trusted &lt;percent&gt;] [file.kl | package-dir]
+keel audit --std [--json] [--max-trusted &lt;percent&gt;]
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p><code>keel audit</code> checks the program, as keel-check(1) does, then lists every part of it that the prover takes on trust. Reviewers read this list; everything else is machine-checked.</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>What</th>
+<th>Lines counted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>trusted fn</code></td>
+<td>a <code>trusted fn</code> or <code>trusted spec fn</code> (keel-trusted(7))</td>
+<td>its signature, contracts and body</td>
+</tr>
+<tr>
+<td><code>trusted block</code></td>
+<td>a <code>trusted { ... }</code> in a verified function</td>
+<td>the block</td>
+</tr>
+<tr>
+<td><code>assume</code></td>
+<td>an <code>assume P</code></td>
+<td>the statement</td>
+</tr>
+<tr>
+<td><code>extern fn</code></td>
+<td>an <code>extern "C" fn</code> declaration (keel-trusted(7) EXTERN C)</td>
+<td>the declaration</td>
+</tr>
+<tr>
+<td><code>device address</code></td>
+<td>a call of std.mmio(3)'s <code>at</code>: that the address is the device's</td>
+<td>the call's line</td>
+</tr>
+<tr>
+<td><code>trusted struct</code></td>
+<td>a type the compiler represents itself (std's <code>Vec</code>, <code>Box</code>, <code>Reg</code>)</td>
+<td>the declaration</td>
+</tr>
+</tbody>
+</table>
+<p>Each entry shows where it is, its kind, the function it is in or names, and its line count. Then comes the ratio: trusted lines out of code lines. A <strong>code line</strong> holds something other than whitespace and comments. A line inside two entries, such as an <code>assume</code> in a <code>trusted fn</code>, counts once.</p>
+<h3 id="the-program-and-std">The program and std</h3>
+<p>The program's own modules come first, with their ratio. Then come the std modules it uses (std(3)), with std's own ratio, so a program's ratio is not hidden by std's size, nor raised by it.</p>
+<p>A trusted std function with no body is <strong>compiler-written</strong>: keel writes its C itself, as it does for <code>Vec</code>, <code>Box</code>, std.mmio's <code>Reg</code> and <code>slice.swap</code>. Each one is listed, marked <code>compiler-written</code>, and its contract's lines count. The C is part of keel and is not counted in any ratio; the report states its size.</p>
+<p><code>--std</code> audits all of std, whatever the program uses. std's ratio is below 5%.</p>
+<h2 id="options">OPTIONS</h2>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--json</code></td>
+<td>Print the report as JSON, described below</td>
+</tr>
+<tr>
+<td><code>--max-trusted &lt;p&gt;</code></td>
+<td>After the report, exit 1 if the program's trusted lines are more than <code>p</code> percent of its code lines (std's, with <code>--std</code>). <code>p</code> is a number from 0 to 100, decimals allowed</td>
+</tr>
+<tr>
+<td><code>--std</code></td>
+<td>Audit all of std rather than a program</td>
+</tr>
+</tbody>
+</table>
+<p>Without a file or directory, <code>keel audit</code> audits the package around the current directory (keel-modules(7)).</p>
+<h2 id="output">OUTPUT</h2>
+<p>For examples/kernel/hello (keel-examples(7) TUTORIAL):</p>
+<pre><code class="language-text">src/main.kl:14  trusted fn  outb  3 lines
+src/main.kl:19  trusted fn  inb  5 lines
+
+hello-kernel: 8 of 74 code lines trusted (10.8%)
+std (std.core, std.option, std.result): 0 of 178 code lines trusted (0.0%)
+</code></pre>
+<p>Each entry is <code>file:line  kind  name  lines</code>, with <code>compiler-written</code> after it when it is. A std module with compiler-written functions adds a last line with the size of their C.</p>
+<p>With <code>--json</code>, one object on one line, shown wrapped here:</p>
+<pre><code class="language-json">{&quot;program&quot;: {&quot;name&quot;: &quot;hello-kernel&quot;,
+             &quot;items&quot;: [{&quot;kind&quot;: &quot;trusted fn&quot;, &quot;name&quot;: &quot;outb&quot;, &quot;file&quot;: &quot;src/main.kl&quot;, &quot;line&quot;: 14,
+                        &quot;lines&quot;: 3, &quot;compiler_written&quot;: false}, ...],
+             &quot;trusted_lines&quot;: 8, &quot;code_lines&quot;: 74, &quot;percent&quot;: 10.8},
+ &quot;std&quot;: {&quot;modules&quot;: [&quot;std.core&quot;, &quot;std.option&quot;, &quot;std.result&quot;], &quot;items&quot;: [],
+         &quot;trusted_lines&quot;: 0, &quot;code_lines&quot;: 178, &quot;percent&quot;: 0.0},
+ &quot;compiler_c_lines&quot;: 221}
+</code></pre>
+<p><code>percent</code> is rounded to one decimal; <code>--max-trusted</code> compares the exact ratio. With <code>--std</code>, <code>program</code> is absent.</p>
+<h2 id="examples">EXAMPLES</h2>
+<pre><code class="language-sh">keel audit                          # the package here
+keel audit --max-trusted 5          # and fail CI above 5%
+keel audit --std --json
+</code></pre>
+<h2 id="exit-status">EXIT STATUS</h2>
+<p><code>0</code> success · <code>1</code> errors in the source, or trusted lines above <code>--max-trusted</code> · <code>2</code> bad invocation or project · <code>3</code> internal compiler error.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-trusted.7.html">keel-trusted(7)</a>, <a href="std.mmio.3.html">std.mmio(3)</a>, <a href="keel-check.1.html">keel-check(1)</a>, <a href="std.3.html">std(3)</a></p><p class="srcline">Source: <code>manual/keel-audit.1.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l3"><a href="#the-program-and-std">The program and std</a></li><li class="l2"><a href="#options">OPTIONS</a></li><li class="l2"><a href="#output">OUTPUT</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#exit-status">EXIT STATUS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

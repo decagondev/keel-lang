@@ -1,0 +1,47 @@
+// must_fail: `&mut s.f` changes that field (KEEL-057): what was known of it before is gone, and a
+// call that breaks s's invariant through the field is V0012. One trap per function.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 35:5
+// EXPECT-CODE: V0012 @ 40:16
+// EXPECT-CODE: V0008 @ 46:5
+struct Point {
+    x: i32
+    y: i32
+}
+
+struct Span {
+    lo: Point
+    hi: Point
+} invariant lo.x <= hi.x
+
+fn bump(p: &mut Point)
+    requires p.y < 1000
+    ensures p.y == old(p.y) + 1 && p.x == old(p.x)
+{
+    p.y = p.y + 1
+}
+
+fn shift(p: &mut Point)
+    requires p.x > -1000
+    ensures p.x == old(p.x) - 1
+{
+    p.x = p.x - 1
+}
+
+fn stale() {
+    var s = Span { lo: Point { x: 0, y: 0 }, hi: Point { x: 5, y: 7 } }
+    bump(&mut s.hi)
+    assert s.hi.y == 7
+}
+
+fn broken() {
+    var s = Span { lo: Point { x: 0, y: 0 }, hi: Point { x: 0, y: 7 } }
+    shift(&mut s.hi) // hi.x becomes -1 < lo.x
+}
+
+fn indexed() {
+    var a = [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }]
+    bump(&mut a[0])
+    assert a[1].y == 4 // `&mut a[i]` still forgets all of a
+}

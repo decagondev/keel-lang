@@ -1,0 +1,21 @@
+// KIR for inline assembly (KEEL-082): an asm reads its ins and its inouts' places, then each out
+// and inout place is assigned: a local, a field, an element and `*p` of a `*mut`.
+struct Pair {
+    a: u64,
+    b: u64,
+}
+
+trusted fn add(a: u64, b: u64) -> u64 {
+    var x = a
+    asm("addq {1}, {0}", inout(reg) x, in(reg) b, clobber("cc"))
+    x
+}
+
+trusted fn places(v: u32) -> u64 {
+    var p = Pair { a: 0, b: 0 }
+    var arr: [u64; 2] = [0, 0]
+    var c: u64 = 0
+    let q = &mut c as *mut u64
+    asm("", out(reg) p.a, out(reg) arr[1], out("rax") *q, in("ecx") v)
+    p.a + arr[1]
+}

@@ -1,0 +1,13 @@
+# A riscv64 kernel for qemu's virt machine (tests/boot, KEEL-084).
+[package]
+name = "virt"
+version = "0.1.0"
+keel = "0.0"
+
+[build]
+target = "freestanding-riscv64"
+linker_script = "link.ld"
+boot = "boot.S"
+
+[deps]
+std = { builtin = true }

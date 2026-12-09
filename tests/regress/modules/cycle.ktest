@@ -1,0 +1,7 @@
+# Import cycles are N0004, once per cycle, at the `use` that closes it, with the cycle in the
+# message; a module that uses itself is a cycle of one (keel-modules(7), KEEL-025).
+# RUN: cd %S/Inputs/cycle && %{keel} check 2>&1 | grep -E '^(error|warning)|-->'
+# EXPECT-OUT: error[N0004]: `use a` makes an import cycle: a -> b -> c -> a
+# EXPECT-OUT:  --> src/c.kl:1:5
+# EXPECT-OUT: error[N0004]: `use selfish` makes an import cycle: selfish -> selfish
+# EXPECT-OUT:  --> src/selfish.kl:1:5

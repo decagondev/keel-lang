@@ -1,0 +1,6 @@
+# Golden: KIR (KEEL-070, keel-check(1) --dump-kir) for each kind of control flow and place: an
+# early return, a field assignment through &mut and `+=` reading its place once, a `for` with
+# `continue` (its step runs first), && in a guard, a match tested arm by arm, payloads bound from
+# the variant, storage ending on every exit, and a test block. READ it after --update.
+# RUN: %{keel} check --dump-kir %S/Inputs/flow.kl
+# EXPECT-OUT-FILE: golden/flow.txt

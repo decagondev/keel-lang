@@ -1,0 +1,13 @@
+// BUG-0024: a quantifier's binders are `name: type` (keel-spec(7)). `self` is a method's
+// parameter, not a binder: one P0002 each, and nothing after the parser crashes on a binder with no
+// type. Every stage runs here (no --stop-after), so the resolver and checker see what is left.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0002 @ 9:31
+// EXPECT-CODE: P0002 @ 11:31
+
+spec fn a() -> bool = forall (self): true
+
+spec fn b() -> bool = exists (&self, x: int): x > 0
+
+spec fn c() -> bool = forall (x: int): x == x

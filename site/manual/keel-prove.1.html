@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-prove(1) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a class="current" href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-PROVE(1)</span><span>Keel Manual</span><span>KEEL-PROVE(1)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-prove1">keel-prove(1)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-prove: prove every obligation in a package or file</p>
+<p><strong>Available:</strong> W1 (<code>-j</code>, the cache, <code>--explain</code>, <code>--timings</code> and <code>--smt-out</code> from W2; <code>--stability</code> and <code>--cross</code> from W6, KEEL-043)</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-sh">keel prove [options] [path]
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>Runs keel-check(1), then generates and discharges all proof obligations with the SMT solver. A solver timeout or <code>unknown</code> is an error (V0011).</p>
+<p><strong>The proof cache.</strong> Proven obligations are remembered in <code>.keel/cache/proofs/</code>, in the current directory (or the <code>-C</code> directory), so a second run proves only what changed.</p>
+<ul>
+<li><strong>Key:</strong> each entry is named by a hash of the obligation's query, normalized so that renaming variables does not change it, together with keel's version and the solver's name and version. Editing a function's body therefore re-proves only that function. Editing its contract re-proves its callers too, whose obligations include it. A new keel or Z3 version starts afresh: a cache is trusted only by the keel that wrote it.</li>
+<li><strong>Only proofs are cached.</strong> A failure, a timeout or an unsupported construct is tried again on every run, so a stale error is never shown. The timeout is not part of the key: what was proven stays proven.</li>
+<li><strong>The directory</strong> holds one empty file per proof. It is safe to delete, and safe to share between machines with the same solver version.</li>
+<li><code>--no-cache</code> neither reads nor writes it.</li>
+</ul>
+<p>A program with errors from keel-check(1) is not proved: those errors are reported and nothing more. Each obligation that fails is one diagnostic (keel-errors(7) <code>V</code> codes), pointing at what was not proven, with a counterexample when the solver found one. <code>keel prove</code> succeeds (exit <code>0</code>) only when every obligation of every function is proven.</p>
+<p><strong>What it proves.</strong></p>
+<ul>
+<li><strong>W1:</strong> straight-line code and <code>if</code>: <code>let</code>, <code>var</code>, assignment, <code>return</code>, blocks, calls (by their contracts), <code>spec fn</code> calls, lemmas, <code>assert</code>, and every machine operation's safety obligation.</li>
+<li><strong>W2:</strong> loops (<code>while</code>, <code>for</code>, invariants, termination), arrays and slices (bounds, slicing, element writes) and quantifiers (keel-contracts(7) VERIFICATION).</li>
+</ul>
+<p>What it cannot handle yet is reported, never skipped: <code>match</code> and struct fields (W3), <code>law</code>s and <code>test</code> blocks (W3), writing through a <code>&amp;mut</code> parameter (W4) and indexing a <code>str</code> (W6) are each a V0011 that names the construct and its wave. The options marked below arrive with their waves.</p>
+<p><strong>Scheduling.</strong> Obligations are independent. <code>-j &lt;n&gt;</code> proves <code>n</code> at a time, each worker with its own solver, smallest first, so most results arrive quickly. The output does not depend on <code>-j</code> or on timing: diagnostics come in source order, and <code>--fail-fast</code> reports the first failing obligation <em>in source order</em> (every obligation before it proven, every one after it skipped), however the workers happened to finish.</p>
+<h2 id="options">OPTIONS</h2>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--diag=human|json|sarif</code></td>
+<td>Diagnostic format (default human; json emits one object per line; sarif one SARIF 2.1.0 log). See keel-diagnostics(5)</td>
+</tr>
+<tr>
+<td><code>-q, --quiet</code></td>
+<td>Only print errors</td>
+</tr>
+<tr>
+<td><code>--color=auto|always|never</code></td>
+<td>Colour output</td>
+</tr>
+<tr>
+<td><code>--fail-fast</code></td>
+<td>Stop at the first failure, in source order (good for agents)</td>
+</tr>
+<tr>
+<td><code>--timeout &lt;ms&gt;</code></td>
+<td>Default per-obligation timeout, 2000 when not given (keel.toml: proof.timeout_ms)</td>
+</tr>
+<tr>
+<td><code>-j &lt;n&gt;</code>, <code>-j&lt;n&gt;</code></td>
+<td>Parallel solver workers, <code>n &gt;= 1</code> (default: the number of cores; keel.toml: proof.jobs)</td>
+</tr>
+<tr>
+<td><code>--explain &lt;fn&gt;</code></td>
+<td>After proving, list every obligation of function <code>fn</code>: its code, place, status, goal, and what was known there (EXPLAIN below). Not with <code>--diag=sarif</code></td>
+</tr>
+<tr>
+<td><code>--timings</code></td>
+<td>After proving, print the totals, the cache's share and the 10 slowest obligations on stderr (TIMINGS below)</td>
+</tr>
+<tr>
+<td><code>--smt-out &lt;dir&gt;</code></td>
+<td>Also write each obligation's query to <code>&lt;dir&gt;</code> as a standalone <code>.smt2</code> file that any SMT-LIB solver can replay (SMT OUTPUT below)</td>
+</tr>
+<tr>
+<td><code>--no-cache</code></td>
+<td>Do not read or write the proof cache</td>
+</tr>
+<tr>
+<td><code>--stability &lt;n&gt;</code></td>
+<td>Prove every obligation again under <code>n</code> more solver seeds, 1 to 64, without the cache: one whose verdict is not the same every time is W0100, a warning (STABILITY below)</td>
+</tr>
+<tr>
+<td><code>--cross &lt;solver&gt;</code></td>
+<td>Also prove every obligation with <code>&lt;solver&gt;</code>, <code>z3</code> or <code>cvc5</code>, and compare: a proof one solver refutes is an internal error (CROSS-CHECKING below)</td>
+</tr>
+</tbody>
+</table>
+<p>Every keel-check(1) option is accepted too. An option marked with a wave is refused until then (exit <code>2</code>, naming the wave).</p>
+<h2 id="explain">EXPLAIN</h2>
+<p><code>--explain f</code> prints, on stdout after the usual output (the diagnostics, then <code>proved N obligations</code>), one block per obligation of <code>f</code>, in source order:</p>
+<pre><code class="language-text">fn sum_to: 9 obligations
+1. V0005 sum.kl:9:5 proven
+   goal:    i@1 == %t@1 || %t@1 &lt;= i@1 &amp;&amp; i@1 &lt;= %t@2
+   knowing: (nothing beyond the types)
+2. V0005 sum.kl:10:19 proven
+   goal:    total@1 == i@1 * (i@1 - 1) / 2
+   knowing: i@1 == %t@1 || %t@1 &lt;= i@1 &amp;&amp; i@1 &lt;= %t@2
+...
+</code></pre>
+<p>(examples/sum.kl: the <code>for</code> loop's automatic invariant, then the user's, each on entry. <code>%t@1</code> and <code>%t@2</code> are the range's two ends, evaluated once.)</p>
+<ul>
+<li><strong>Status:</strong> <code>proven</code>, <code>proven (cached)</code>, <code>failed</code> (a counterexample exists), <code>unknown</code> (the solver gave up), <code>not supported yet</code>, or <code>not tried</code> (after <code>--fail-fast</code> stopped).</li>
+<li><strong>The goal and what is known</strong> are written in Keel syntax over the prover's variables: <code>x@2</code> is <code>x</code> after its second assignment, <code>%t@1</code> a value with no source name. <code>div</code> and <code>mod</code>, when they appear, are Euclidean (Keel's <code>/</code> and <code>%</code> print as themselves). "Knowing" lists what the path assumes there: <code>requires</code>, branch conditions, loop invariants, and what was proven before it. It leaves out definitions (that <code>i@1</code> is the value it was given) and the facts every value has (a <code>u8</code> is between 0 and 255).</li>
+<li><strong>An unsupported construct</strong> has no goal: its <code>why:</code> line says what is missing and which wave brings it.</li>
+<li>A function with no obligations says so. A name that is not a function in the file is an error (exit <code>2</code>).</li>
+</ul>
+<p>With <code>--diag=json</code>, each obligation is one JSON object per line instead, after the diagnostics stream: <code>{"function", "index", "code", "line", "column", "status", "goal", "knowing": [...]}</code>. The tests pin both forms: <code>tests/regress/prove/explain.ktest</code>.</p>
+<h2 id="timings">TIMINGS</h2>
+<p><code>--timings</code> prints, on stderr:</p>
+<pre><code class="language-text">timings: 87 obligations, 255 ms of solving on 4 workers, 0 from the cache
+  8 ms  V0008 arrays.kl:159:5 in per_i_values
+  8 ms  V0002 arrays.kl:134:13 in all_small
+  4 ms  V0006 arrays.kl:52:19 in search
+  ...
+</code></pre>
+<p>The first line gives the total solving time, summed over the workers (<code>-j</code>, or keel.toml <code>proof.jobs</code>, or one per core), and the cache's share. Then come the 10 slowest obligations that were solved, slowest first. A cached obligation takes no time. Times vary from run to run; nothing else does.</p>
+<h2 id="smt-output">SMT OUTPUT</h2>
+<p><code>--smt-out dir</code> writes one file per obligation that has a query (an unsupported construct has none): <code>dir/&lt;n&gt;-&lt;function&gt;-&lt;code&gt;.smt2</code>, numbered in source order. Each file is a self-contained SMT-LIB 2 script, the same one keel solves. It sets keel's timeout, asserts the assumptions and the negated goal, and ends with <code>(check-sat)</code>. So <code>z3 dir/0001-add-V0003.smt2</code> answers <code>unsat</code> for a proven obligation, <code>sat</code> for a failed one, and <code>unknown</code> (or <code>timeout</code>) where keel said V0011. Comment lines at the top say which obligation it is, and what keel concluded (<code>; keel: unsat (proven)</code>). <code>tests/smt-replay/</code> replays every file of the proof corpus with the <code>z3</code> binary and checks that it agrees. The directory is created if needed. Files from an earlier run are overwritten, not removed.</p>
+<h2 id="stability">STABILITY</h2>
+<p>A proof that holds under one solver seed and fails under another is <strong>flaky</strong>: a change anywhere, even a renamed variable, can break it. <code>--stability n</code> finds them.</p>
+<p>After the usual proving (under seed 0), every obligation that has a query is proven again under seeds 1 to <code>n</code>, with the same timeout. An obligation whose verdict is not the same under every seed is reported as W0100, at its place:</p>
+<pre><code class="language-text">warning[W0100]: flaky proof
+ --&gt; src/main.kl:7:13
+  |
+7 |     ensures result * result &lt;= n
+  |             ^^^^^^^^^^^^^^^^^^^^ proven under 3 of 6 seeds
+  = note: proven under seeds 0, 2, 5; not proven under 1 (unknown), 3 (timeout), 4 (timeout)
+  = help: treat it as V0011: split the function, add `assert` steps or a lemma until it is stable
+</code></pre>
+<ul>
+<li><strong>It is a warning:</strong> the exit status is what the first run decided. The nightly lane fails on any W0100.</li>
+<li><strong>The cache is neither read nor written,</strong> so every seed really runs, and a flaky proof is not remembered as a proof.</li>
+<li><strong>The time is <code>n + 1</code> times a run without the cache.</strong></li>
+<li><strong>Each seed is that solver's own:</strong> Z3's <code>random_seed</code>, cvc5's <code>seed</code>.</li>
+</ul>
+<h2 id="cross-checking">CROSS-CHECKING</h2>
+<p>The solver is keel's largest trusted component. <code>--cross cvc5</code> checks its answers with a second solver of a different design: every obligation that has a query is proven by both, and their verdicts are compared.</p>
+<table>
+<thead>
+<tr>
+<th>keel's solver</th>
+<th>the other</th>
+<th>What keel does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>proven</td>
+<td>proven</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td>refuted (a counterexample)</td>
+<td>refuted</td>
+<td>nothing: the diagnostic is the first solver's</td>
+</tr>
+<tr>
+<td>proven</td>
+<td>refuted, or the other way round</td>
+<td><strong>internal compiler error,</strong> exit 3: a solver is wrong, or keel's translation is</td>
+</tr>
+<tr>
+<td>either</td>
+<td>unknown or timeout</td>
+<td>counted in the summary</td>
+</tr>
+</tbody>
+</table>
+<p>A disagreement prints both verdicts, the obligation's place and code, and its query in SMT-LIB, so it can be replayed:</p>
+<pre><code class="language-text">keel: internal compiler error: z3 and cvc5 disagree on V0003 at src/main.kl:4:5
+z3: proven; cvc5: refuted, with a = 4294967295, b = 1
+(set-logic ALL) ...
+</code></pre>
+<p>It is a bug to report: record it in living/BUGS_AND_MITIGATIONS.md. After proving, <code>keel prove --cross</code> prints one line on stderr:</p>
+<pre><code class="language-text">cross-checked 41 obligations with cvc5 1.3.1: 41 agree, 0 undecided by cvc5, 0 undecided by z3
+</code></pre>
+<p>The cache is not read with <code>--cross</code>, so both solvers see every obligation. Proofs are still written to it. The other solver can be <code>z3</code> too, when keel's is cvc5 (keel.toml(5) <code>proof.solver</code>).</p>
+<p>cvc5 is optional: a keel built without it (<code>keel --version</code> does not name it) refuses <code>--cross cvc5</code> (exit 2), and reports <code>proof.solver = "cvc5"</code> as D0001. <code>--cross</code> naming keel's own solver is refused too (exit 2).</p>
+<h2 id="examples">EXAMPLES</h2>
+<pre><code class="language-sh">keel prove src/add.kl
+keel prove --diag=json --fail-fast src/add.kl
+keel prove -j1 src/add.kl                    # one at a time: the same output, slower
+keel prove --explain find src/search.kl
+keel prove --timings --smt-out /tmp/q src/search.kl &amp;&amp; z3 /tmp/q/0003-find-V0004.smt2
+keel prove --stability 5 --cross cvc5            # what the nightly lane runs
+</code></pre>
+<h2 id="exit-status">EXIT STATUS</h2>
+<p><code>0</code> success · <code>1</code> errors in the source · <code>2</code> bad invocation or project · <code>3</code> internal compiler error · <code>4</code> C compiler failed on generated code (a Keel bug).</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-proving.7.html">keel-proving(7)</a>, <a href="keel-errors.7.html">keel-errors(7)</a>, <a href="keel-diagnostics.5.html">keel-diagnostics(5)</a></p><p class="srcline">Source: <code>manual/keel-prove.1.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#options">OPTIONS</a></li><li class="l2"><a href="#explain">EXPLAIN</a></li><li class="l2"><a href="#timings">TIMINGS</a></li><li class="l2"><a href="#smt-output">SMT OUTPUT</a></li><li class="l2"><a href="#stability">STABILITY</a></li><li class="l2"><a href="#cross-checking">CROSS-CHECKING</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#exit-status">EXIT STATUS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

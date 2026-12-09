@@ -1,0 +1,13 @@
+# An x86_64 freestanding package linked into an ELF (tests/run/freestanding-elf.ktest, KEEL-084).
+[package]
+name = "kern"
+version = "0.1.0"
+keel = "0.0"
+
+[build]
+target = "freestanding-x86_64"
+linker_script = "kern.ld"
+boot = "start.S"
+
+[deps]
+std = { builtin = true }

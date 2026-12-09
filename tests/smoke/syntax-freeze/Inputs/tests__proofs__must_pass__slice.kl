@@ -1,0 +1,64 @@
+// must_pass: std.slice proven and used (std.slice(3), KEEL-092), at integer types; slice-structs.kl
+// has a struct ordered by one field and a struct with a Drop that only the compiler's swap can move
+// (two files, so that each fits the proof lanes' time limits under ASan). Callers prove from the contracts alone: a sorted slice's first element
+// is at most its last; a sort keeps every element, as many times; a search after a sort finds what
+// compares Equal or proves nothing does; reversing twice gives the slice back; a copy is equal
+// element by element.
+// RUN: %{keel} prove --diag=json %s
+use std.slice
+
+fn ends(a: &mut [u32]) -> bool
+    requires a.len > 0
+    ensures result
+{
+    reveal slice.sorted
+    reveal slice.le
+    slice.sort(a)
+    assert slice.le(a[0], a[a.len - 1])
+    a[0] <= a[a.len - 1]
+}
+
+fn keeps(a: &mut [i64], x: i64)
+    ensures slice.count(a, x, a.len) == old(slice.count(a, x, a.len))
+{
+    reveal slice.is_permutation
+    slice.insertion_sort(a)
+}
+
+fn find(a: &mut [u32], x: u32) -> bool
+    ensures result == (exists i in 0..a.len: a[i] == x)
+{
+    reveal slice.sorted
+    slice.sort(a)
+    match slice.binary_search(a, &x) {
+        Some(i) => true
+        None => false
+    }
+}
+
+fn twice(a: &mut [u8])
+    ensures forall i in 0..a.len: a[i] == old(a[i])
+{
+    slice.reverse(a)
+    slice.reverse(a)
+}
+
+fn copied(dst: &mut [u16], src: &[u16])
+    requires dst.len == src.len && dst.len > 2
+    ensures dst[2] == src[2]
+{
+    slice.copy_from(dst, src)
+}
+
+fn swapped(a: &mut [u32])
+    requires a.len == 3
+    ensures a[0] == old(a[2]) && a[1] == old(a[1]) && a[2] == old(a[0])
+{
+    slice.swap(a, 0, 2)
+}
+
+fn filled(a: &mut [u32])
+    ensures forall i in 0..a.len: a[i] == 0
+{
+    slice.fill(a, 0)
+}

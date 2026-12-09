@@ -1,0 +1,5 @@
+# KEEL-044 (VC-002): a survivor triaged as weak still counts against the score, so it can fail the
+# run (1 of 3 survives: 66.7%), and passes once the bar is below that.
+# RUN: %{python} %S/../../../tools/mutate/keel_mutate.py --keel %{keel} --triage %S/Inputs/weak.txt %S/Inputs/tiny.kl > out.txt; test $? -eq 1 && grep -q "killed 2 of 3" out.txt
+# RUN: %{python} %S/../../../tools/mutate/keel_mutate.py --keel %{keel} --triage %S/Inputs/weak.txt --min-score 60 %S/Inputs/tiny.kl > /dev/null; echo "rc=$?"
+# EXPECT-OUT: rc=0

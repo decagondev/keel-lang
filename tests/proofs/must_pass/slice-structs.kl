@@ -1,0 +1,51 @@
+// must_pass: std.slice proven at struct types (std.slice(3), KEEL-092): a struct ordered by one
+// field, whose sorted slice is sorted by that field, and a struct with a Drop, which only the
+// compiler's swap can move, sorted both ways, reversed and searched. slice.kl has the integers.
+// RUN: %{keel} prove --diag=json %s
+use std.slice
+
+struct Job {
+    priority: u8
+    id: u32
+}
+
+impl Eq for Job {
+    fn eq(&self, other: &Job) -> bool = self.priority == other.priority
+}
+
+impl Ord for Job {
+    fn cmp(&self, other: &Job) -> Ordering = self.priority.cmp(&other.priority)
+}
+
+struct Ticket {
+    n: u32
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {}
+}
+
+impl Eq for Ticket {
+    fn eq(&self, other: &Ticket) -> bool = self.n == other.n
+}
+
+impl Ord for Ticket {
+    fn cmp(&self, other: &Ticket) -> Ordering = self.n.cmp(&other.n)
+}
+
+fn by_priority(j: &mut [Job])
+    requires j.len >= 2
+    ensures j[0].priority <= j[1].priority
+{
+    reveal slice.sorted
+    reveal slice.le
+    slice.sort(j)
+    assert slice.le(j[0], j[1])
+}
+
+fn tickets(t: &mut [Ticket], x: &Ticket) -> bool {
+    slice.sort(t)
+    slice.insertion_sort(t)
+    slice.reverse(t)
+    slice.contains(t, x)
+}

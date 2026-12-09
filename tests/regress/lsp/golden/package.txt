@@ -1,0 +1,52 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> open pkg/src/main.kl
+> proof pkg/src/main.kl
+  main line 3: empty
+> definition pkg/src/main.kl "one()"
+  <dir>/pkg/src/util/nums.kl 1:8-1:11
+> rename pkg/src/main.kl "one()" uno
+  <dir>/pkg/src/main.kl: 1:16-1:19 uno, 4:13-4:16 uno
+  <dir>/pkg/src/util/nums.kl: 1:8-1:11 uno
+> rename pkg/src/main.kl "{one}"+1 uno
+  <dir>/pkg/src/main.kl: 1:16-1:19 uno, 4:13-4:16 uno
+  <dir>/pkg/src/util/nums.kl: 1:8-1:11 uno
+> diags
+> write pkg/src/util/nums.kl "pub fn one() -> u32 = true\n"
+> replace pkg/src/main.kl "let x" "let xx"
+> diags
+  <dir>/pkg/src/util/nums.kl: 1
+    1:23-1:27 T0001 1 expected `u32`, found `bool`
+> replace pkg/src/main.kl "use util.nums.{one}" "use util.nums.{one, two}"
+> diags
+  <dir>/pkg/src/main.kl: 1
+    1:21-1:24 N0001 1 no `two` in module `util.nums`
+  <dir>/pkg/src/util/nums.kl: 1
+    1:23-1:27 T0001 1 expected `u32`, found `bool`
+> open pkg/loose.kl
+> definition pkg/loose.kl "main"
+  <dir>/pkg/loose.kl 1:4-1:8
+> write pkg/keel.toml "[package]\nnam = 1\n"
+> replace pkg/src/main.kl "let xx" "let x"
+> diags
+  <dir>/pkg/src/main.kl: 1
+    1:1-1:1 D0001 1 <dir>/pkg/keel.toml:1:1: [package] has no `name`
+      help: add `name = "..."`
+  <dir>/pkg/src/util/nums.kl: 0
+> write pkg/keel.toml "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\n"
+> write pkg/src/util/nums.kl "pub fn one() -> u32 = 1\n"
+> replace pkg/src/main.kl "let x" "let xx"
+> diags
+  <dir>/pkg/src/main.kl: 1
+    1:21-1:24 N0001 1 no `two` in module `util.nums`
+  <dir>/pkg/src/util/nums.kl: 0
+> proof pkg/src/main.kl
+  main line 3: blocked
+> close pkg/src/main.kl
+> diags
+  <dir>/pkg/src/main.kl: 0
+  <dir>/pkg/src/util/nums.kl: 0
+> shutdown
+  null
+  exit 0
+proofs in pkg/.keel/cache/proofs

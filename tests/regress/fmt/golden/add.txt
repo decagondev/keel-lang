@@ -1,0 +1,14 @@
+// examples/add.kl: the first proof. `keel prove` shows the addition cannot overflow, because the
+// caller must promise that the sum fits.
+use std.io
+
+/// Adds two numbers whose sum is known to fit.
+fn add(a: u64, b: u64) -> u64
+    requires a + b <= u64.MAX
+    ensures result == a + b
+= a + b
+
+fn main() {
+    let sum = add(40, 2)
+    io.println_u64(sum)
+}

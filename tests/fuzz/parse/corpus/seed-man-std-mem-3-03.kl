@@ -1,0 +1,2 @@
+pub fn replace<T>(dst: &mut T, v: T) -> T
+    ensures result == old(*dst) && *dst == v

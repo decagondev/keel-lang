@@ -1,0 +1,265 @@
+// run: structs, enums and match in C (KEEL-057): literals, fields read and written through &mut,
+// structs passed and returned by value, nested structs, arrays of structs, enums with payloads,
+// the prelude's Option and Result methods, enum ==, and match on enums, structs, integers
+// (literals and ranges at the type's ends), bool, with guards, bindings and `_`, as a value, and
+// with `break` and `continue` in its arms.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 7
+// EXPECT-OUT: 30
+// EXPECT-OUT: 12
+// EXPECT-OUT: circle 5
+// EXPECT-OUT: rect 6
+// EXPECT-OUT: dot
+// EXPECT-OUT: some
+// EXPECT-OUT: 9
+// EXPECT-OUT: 0
+// EXPECT-OUT: err 3
+// EXPECT-OUT: eq
+// EXPECT-OUT: ne
+// EXPECT-OUT: origin
+// EXPECT-OUT: on x
+// EXPECT-OUT: elsewhere
+// EXPECT-OUT: min
+// EXPECT-OUT: low
+// EXPECT-OUT: high
+// EXPECT-OUT: max
+// EXPECT-OUT: zero
+// EXPECT-OUT: small
+// EXPECT-OUT: top
+// EXPECT-OUT: yes
+// EXPECT-OUT: 1
+// EXPECT-OUT: 3
+// EXPECT-OUT: 5
+// EXPECT-OUT: stop
+// EXPECT-OUT: 2
+// EXPECT-OUT: 13
+// EXPECT-OUT: high
+// EXPECT-OUT: other
+// EXPECT-OUT: teen
+// EXPECT-OUT: nine
+// EXPECT-OUT: some other
+// EXPECT-OUT: 5000000000
+// EXPECT-OUT: 6000000000
+// EXPECT-OUT: unit ok
+// EXPECT-OUT: 4
+use std.io
+
+struct Point {
+    x: i32
+    y: i32
+}
+
+struct Segment {
+    from: Point
+    to: Point
+}
+
+enum Shape { Circle(u32), Rect(u32, u32), Dot }
+
+type Small = u8 where self < 10
+
+type Big = u64 where self > 4000000000
+
+struct Holder {
+    b: Big
+}
+
+// Field names C reserves, or the runtime's headers define: each gets a `_` in C.
+struct Cfg {
+    default: Small
+    stdout: u8
+    int: bool
+}
+
+enum Op { Add(u32), Halt }
+
+fn moved(p: Point, dx: i32) -> Point
+    requires p.x <= 1000 && dx <= 1000 && p.x >= -1000 && dx >= -1000
+    ensures result.x == p.x + dx
+= Point { x: p.x + dx, y: p.y }
+
+fn bump(p: &mut Point)
+    requires p.y < 1000
+    ensures p.y == old(p.y) + 1 && p.x == old(p.x)
+{
+    p.y = p.y + 1
+}
+
+fn size(s: Shape) -> u32
+    requires match s {
+        Rect(w, h) => w <= 1000 && h <= 1000
+        _ => true
+    }
+= match s {
+    Circle(r) => r
+    Rect(w, h) => w * h
+    Dot => 0
+}
+
+fn describe(s: Shape) {
+    match s {
+        Circle(r) => {
+            io.print("circle ")
+            io.println_u64(r as u64)
+        }
+        Rect(w, h) if w <= 100 && h <= 100 => {
+            io.print("rect ")
+            io.println_u64((w * h) as u64)
+        }
+        Rect(_, _) => io.println("big rect")
+        Dot => io.println("dot")
+    }
+}
+
+fn where_is(p: Point) {
+    match p {
+        Point { x: 0, y: 0 } => io.println("origin")
+        Point { x: _, y: 0 } => io.println("on x")
+        _ => io.println("elsewhere")
+    }
+}
+
+fn band(v: i8) {
+    let name = match v {
+        -128 => "min"
+        -127..0 => "low"
+        0..=126 => "high"
+        127 => "max"
+    }
+    io.println(name)
+}
+
+fn ubyte(v: u8) {
+    match v {
+        0 => io.println("zero")
+        1..=254 => io.println("small")
+        255..=255 => io.println("top")
+    }
+}
+
+struct Empty {}
+
+fn nothing() {}
+
+fn status(fail: bool) -> Result<(), u8> = if fail { Err(4) } else { Ok(nothing()) }
+
+fn report(r: Result<(), u8>) {
+    match r {
+        Ok(_) => io.println("unit ok")
+        Err(e) => io.println_u64(e as u64)
+    }
+}
+
+fn age(v: u32) {
+    match v {
+        13..=19 => io.println("teen")
+        _ => io.println("other")
+    }
+}
+
+fn which(o: Option<u32>) {
+    match o {
+        Some(0) => io.println("zero")
+        Some(9) => io.println("nine")
+        Some(_) => io.println("some other")
+        None => io.println("none")
+    }
+}
+
+fn main() {
+    let p = Point { x: 3, y: 4 }
+    let q = moved(p, 4)
+    io.println_i64(q.x as i64)
+
+    var s = Segment { from: p, to: Point { x: 10, y: 20 } }
+    bump(&mut s.to)
+    s.from.x = 9
+    io.println_i64((s.to.y + s.to.x - 1) as i64)
+
+    var pts = [Point { x: 1, y: 2 }, Point { x: 5, y: 6 }]
+    pts[1].y = 7
+    io.println_i64((pts[0].x + pts[1].x + pts[1].y - 1) as i64)
+
+    describe(Shape.Circle(5))
+    describe(Shape.Rect(2, 3))
+    describe(Shape.Dot)
+    if size(Shape.Rect(2, 3)) != 6 { io.println("wrong") }
+
+    let o: Option<u32> = Some(9)
+    if o.is_some() { io.println("some") }
+    io.println_u64(o.unwrap_or(1) as u64)
+    let n: Option<u32> = None
+    io.println_u64(n.unwrap_or(0) as u64)
+    let three: u8 = 3
+    let r: Result<u32, u8> = n.ok_or(three)
+    match r {
+        Ok(v) => io.println_u64(v as u64)
+        Err(e) => {
+            io.print("err ")
+            io.println_u64(e as u64)
+        }
+    }
+    let n2: Option<Option<u32>> = Some(None)
+    if Some(o) == Some(Some(9)) { io.println("eq") }
+    if n2 != Some(Some(0)) && Op.Add(1) != Op.Halt { io.println("ne") }
+
+    where_is(Point { x: 0, y: 0 })
+    where_is(Point { x: 5, y: 0 })
+    where_is(q)
+
+    band(-128)
+    band(-5)
+    band(4)
+    band(127)
+    ubyte(0)
+    ubyte(17)
+    ubyte(255)
+
+    let flag = true
+    match flag {
+        true => io.println("yes")
+        false => io.println("no")
+    }
+
+    let prog = [Op.Add(1), Op.Add(2), Op.Add(2), Op.Halt, Op.Add(7)]
+    var acc: u32 = 0
+    var i: usize = 0
+    while i < 5
+        invariant i <= 5 && acc <= 5 * (i as u32)
+        decreases 5 - i
+    {
+        let op = prog[i]
+        i += 1
+        match op {
+            Add(k) if k <= 2 => {
+                acc += k
+                io.println_u64(acc as u64)
+                continue
+            }
+            Add(_) => {}
+            Halt => {
+                io.println("stop")
+                break
+            }
+        }
+    }
+    io.println_u64(i as u64 - 2)
+
+    let small: Small = 4
+    var cfg = Cfg { default: small, stdout: 9, int: true }
+    cfg.stdout = cfg.stdout - 1
+    if cfg.int { io.println_u64((cfg.default + cfg.stdout + 1) as u64) }
+    band(126)
+    age(5)
+    age(19)
+    which(Some(9))
+    which(Some(4))
+    let big: Big = 5000000000
+    io.println_u64(big)
+    let h = Holder { b: 6000000000 }
+    io.println_u64(h.b)
+    let empty = Empty {}
+    let again = empty
+    report(status(false))
+    report(status(true))
+}

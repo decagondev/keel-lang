@@ -1,0 +1,13 @@
+fn clamp(x: u32, hi: u32) -> u32
+    requires hi > 0
+    ensures result <= hi
+{
+    if x > hi { return hi }
+    x
+}
+
+fn half(a: &[u32], i: usize) -> u32
+    requires i < a.len
+= a[i] / 2
+
+fn none() {}

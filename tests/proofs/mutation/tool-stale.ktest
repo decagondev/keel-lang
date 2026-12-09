@@ -1,0 +1,4 @@
+# KEEL-044 (VC-002): a triage entry for a mutant that no longer survives fails the run, so the
+# triage file cannot go stale.
+# RUN: %{python} %S/../../../tools/mutate/keel_mutate.py --keel %{keel} --triage %S/Inputs/stale.txt %S/Inputs/tiny.kl > /dev/null 2>&1; echo "rc=$?"
+# EXPECT-OUT: rc=1

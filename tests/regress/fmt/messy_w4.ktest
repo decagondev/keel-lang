@@ -1,0 +1,4 @@
+# Golden: keel-fmt(1) LAYOUT on generic code and `?` (KEEL-027): type parameters and bounds,
+# generic structs, enums and impls, `::<...>` and `?`. READ it after --update.
+# RUN: %{parsedump} --print %S/Inputs/messy_w4.kl
+# EXPECT-OUT-FILE: golden/messy_w4.txt

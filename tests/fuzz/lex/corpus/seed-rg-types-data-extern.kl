@@ -1,0 +1,133 @@
+// keel-trusted(7) EXTERN C's rules (KEEL-081), each at its place, all T0001. An extern: an ABI
+// other than "C", a body, type parameters, `decreases`, and signature types C cannot take (a
+// reference, an array, a str, a struct, a reference returned, and a pointer to a struct). An
+// attribute keel-layout(7) lists but a later ticket implements, and one it does not list. `@export`
+// on a const, an extern, a spec fn, a method or a generic; without a name or with a number; a name
+// that is not a C identifier, a C keyword, `main`, or starts with `_` or `keel_`; a name exported
+// twice; a reference parameter; an extern inside an impl. `fine` and `ok` are accepted: pointers to
+// pointers, `usize`, `bool`, and a `requires` the export can check at run time.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 45:8
+// EXPECT-CODE: T0001 @ 47:37
+// EXPECT-CODE: T0001 @ 51:15
+// EXPECT-CODE: T0001 @ 54:5
+// EXPECT-CODE: T0001 @ 56:25
+// EXPECT-CODE: T0001 @ 56:33
+// EXPECT-CODE: T0001 @ 56:45
+// EXPECT-CODE: T0001 @ 56:53
+// EXPECT-CODE: T0001 @ 56:62
+// EXPECT-CODE: T0001 @ 60:1
+// EXPECT-CODE: T0001 @ 63:1
+// EXPECT-CODE: T0001 @ 66:33
+// EXPECT-CODE: T0001 @ 68:1
+// EXPECT-CODE: T0001 @ 71:1
+// EXPECT-CODE: T0001 @ 74:1
+// EXPECT-CODE: T0001 @ 78:5
+// EXPECT-CODE: T0001 @ 81:19
+// EXPECT-CODE: T0001 @ 84:1
+// EXPECT-CODE: T0001 @ 87:1
+// EXPECT-CODE: T0001 @ 91:1
+// EXPECT-CODE: T0001 @ 95:9
+// EXPECT-CODE: T0001 @ 99:9
+// EXPECT-CODE: T0001 @ 103:9
+// EXPECT-CODE: T0001 @ 107:9
+// EXPECT-CODE: T0001 @ 111:9
+// EXPECT-CODE: T0001 @ 115:9
+// EXPECT-CODE: T0001 @ 123:9
+// EXPECT-CODE: T0001 @ 128:20
+
+struct Pair {
+    a: u32,
+    b: u32,
+}
+
+extern "Rust" fn rusty(x: i32) -> i32
+
+extern "C" fn bodied(x: i32) -> i32 {
+    x
+}
+
+extern "C" fn generic<T>(x: i32) -> i32
+
+extern "C" fn looping(x: i32) -> i32
+    decreases x
+
+extern "C" fn by_ref(r: &u8, a: [u8; 4], s: str, p: Pair) -> &u8
+
+extern "C" fn fine(p: *mut *u8, n: usize, b: bool) -> *u8
+
+@inline
+fn hinted() -> u32 = 1
+
+@frobnicate(1)
+fn odd() -> u32 = 1
+
+extern "C" fn struct_pointer(p: *Pair) -> i32
+
+@export("k_const")
+const K: u32 = 3
+
+@export("k_extern")
+extern "C" fn twice_declared(x: i32) -> i32
+
+@export("k_spec")
+spec fn spec_one() -> u32 = 1
+
+impl Pair {
+    @export("k_method")
+    fn sum(self) -> u32 = 0
+
+    extern "C" fn in_impl(x: i32) -> i32
+}
+
+@export("k_generic")
+fn ident<T>(x: T) -> T = x
+
+@export
+fn no_name() {
+}
+
+@export(1)
+fn number_name() {
+}
+
+@export("2x")
+fn digit() {
+}
+
+@export("int")
+fn keyword() {
+}
+
+@export("main")
+fn mainly() {
+}
+
+@export("_hidden")
+fn underscore() {
+}
+
+@export("keel_mine")
+fn reserved() {
+}
+
+@export("a-b")
+fn dashed() {
+}
+
+@export("k_twice")
+fn first() {
+}
+
+@export("k_twice")
+fn second() {
+}
+
+@export("k_ref")
+fn by_reference(r: &u32) -> u32 = *r
+
+@export("k_ok")
+fn ok(x: u32, p: *u8) -> u32
+    requires x < 10 && !(x == 3)
+= x

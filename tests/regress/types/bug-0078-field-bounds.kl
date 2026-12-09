@@ -1,0 +1,34 @@
+// BUG-0078: a struct's or enum's field written with another generic type, `Inner<K>`, was checked
+// against Inner's bounds without the outer type's own: `struct Outer<K: Tr> { i: Inner<K> }` was
+// T0001 although K is Tr. Now the outer type's bounds are in scope for its fields and payloads,
+// and a field whose parameter lacks the bound is still T0001.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 29:14
+// EXPECT-CODE: T0001 @ 32:28
+trait Tr {
+    fn f(&self) -> u64
+}
+
+struct Inner<K: Tr> {
+    k: K
+}
+
+struct Outer<K: Tr> {
+    i: Inner<K>
+}
+
+enum Either<K: Tr> { Left(Inner<K>), Right }
+
+struct Both<K: Tr, V> {
+    i: Inner<K>
+    v: V
+}
+
+struct Bad<K> {
+    i: Inner<K>
+}
+
+enum Worse<K> { Some(Inner<K>), None }
+
+fn main() {}

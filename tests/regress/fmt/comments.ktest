@@ -1,0 +1,7 @@
+# Golden: keel-fmt(1) rules 16 and 17 (KEEL-100). Each kind of place a comment may have: above
+# and at the end of items, contracts, fields, variants, impl members, statements, arms and loop
+# clauses; after an opening brace; before a closing one; at the start and end of the file. Blank
+# lines: several become one, one after `{` goes, one between a comment and its item stays.
+# READ it after --update.
+# RUN: cp %S/Inputs/comments.kl c.kl && %{keel} fmt c.kl && cat c.kl
+# EXPECT-OUT-FILE: golden/comments.txt

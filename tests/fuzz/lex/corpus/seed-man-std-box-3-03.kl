@@ -1,0 +1,1 @@
+pub spec fn view(&self) -> T

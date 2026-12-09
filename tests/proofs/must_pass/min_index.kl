@@ -1,0 +1,18 @@
+// must_pass: the index of a smallest element (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn min_index(a: &[i32]) -> usize
+    requires a.len > 0
+    ensures result < a.len
+    ensures forall i in 0..a.len: a[result] <= a[i]
+    ensures forall i in 0..result: a[i] > a[result]
+{
+    var m: usize = 0
+    for i in 1..a.len
+        invariant m < i
+        invariant forall j in 0..i: a[m] <= a[j]
+        invariant forall j in 0..m: a[j] > a[m]
+    {
+        if a[i] < a[m] { m = i }
+    }
+    m
+}

@@ -1,0 +1,13 @@
+// must_pass: reversing a local array (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn reverse(src: [u8; 6]) -> [u8; 6]
+    ensures forall i in 0..6usize: result[i] == src[5 - i]
+{
+    var a = [0u8; 6]
+    for i in 0..6usize
+        invariant forall j in 0..i: a[j] == src[5 - j]
+    {
+        a[i] = src[5 - i]
+    }
+    a
+}

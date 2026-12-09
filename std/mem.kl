@@ -1,0 +1,25 @@
+// std.mem: moving values around behind `&mut` (std.mem(3), KEEL-091). Each function is generic
+// and proven, with nothing trusted: a value moves out of `*a` because the next statement puts one
+// back (keel-ownership(7) MOVES), so no place is ever seen empty.
+
+/// The values behind `a` and `b`, exchanged.
+pub fn swap<T>(a: &mut T, b: &mut T)
+    ensures *a == old(*b) && *b == old(*a)
+{
+    let t = *a
+    *a = *b
+    *b = t
+}
+
+/// `v` behind `dst`, and what was there before.
+pub fn replace<T>(dst: &mut T, v: T) -> T
+    ensures result == old(*dst) && *dst == v
+{
+    let before = *dst
+    *dst = v
+    before
+}
+
+/// Takes `x` and lets it go: it is dropped now, not at the end of its scope (keel-ownership(7)
+/// DROP).
+pub fn drop<T>(x: T) {}

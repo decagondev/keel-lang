@@ -1,0 +1,5 @@
+# keel-lsp(1) What it compiles (KEEL-102): a package's other modules read from disk, with their
+# diagnostics published; a file outside src/ alone; a bad keel.toml on the open file; closing;
+# proofs kept in the package's disk cache.
+# RUN: %{keel} new pkg > /dev/null && mkdir -p pkg/src/util && printf 'pub fn one() -> u32 = 1\n\npub fn inc(x: u32) -> u32\n    requires x < 10\n= x + 1\n' > pkg/src/util/nums.kl && printf 'use util.nums.{one}\n\nfn main() {\n    let x = one()\n}\n' > pkg/src/main.kl && printf 'fn main() {}\n' > pkg/loose.kl && %{python} %S/client.py %{keel} %S/Inputs/package.lsp && test -n "$(find pkg/.keel/cache/proofs -type f)" && echo "proofs in pkg/.keel/cache/proofs"
+# EXPECT-OUT-FILE: golden/package.txt

@@ -1,0 +1,128 @@
+// keelc's newline rule (KEEL-111, keel-lexical(7) NEWLINES): which newlines end a statement, the
+// C++ lexer's statement_breaks and DelimTracker (compiler/lex/src/lex.cpp).
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use token.{Kind, Token, is_item_keyword, leaves_line_open, continues_previous}
+
+/// An open delimiter.
+pub enum Delim { Paren, Bracket, Brace }
+
+fn is_round_or_square(d: Delim) -> bool = match d {
+    Delim.Brace => false
+    _ => true
+}
+
+fn same_delim(x: Delim, y: Delim) -> bool = match x {
+    Delim.Paren => match y {
+        Delim.Paren => true
+        _ => false
+    }
+    Delim.Bracket => match y {
+        Delim.Bracket => true
+        _ => false
+    }
+    Delim.Brace => match y {
+        Delim.Brace => true
+        _ => false
+    }
+}
+
+fn opener(k: Kind) -> Option<Delim> = match k {
+    Kind.LParen => Some(Delim.Paren)
+    Kind.LBracket => Some(Delim.Bracket)
+    Kind.LBrace => Some(Delim.Brace)
+    _ => None
+}
+
+fn closer(k: Kind) -> Option<Delim> = match k {
+    Kind.RParen => Some(Delim.Paren)
+    Kind.RBracket => Some(Delim.Bracket)
+    Kind.RBrace => Some(Delim.Brace)
+    _ => None
+}
+
+/// The open delimiters. A closer pops back to its matching opener if one is open, and is
+/// otherwise ignored, so unbalanced input never derails the rule.
+pub struct Delims {
+    open: Vec<Delim>
+    pub failed: bool
+}
+
+impl Delims {
+    pub fn new() -> Delims = Delims { open: Vec.new(), failed: false }
+
+    pub fn clear(&mut self) {
+        var n = self.open.len()
+        while n > 0
+            decreases n
+        {
+            let _ = self.open.pop()
+            n = n - 1
+        }
+    }
+
+    pub fn step(&mut self, a: &mut SysAlloc, k: Kind) {
+        match opener(k) {
+            Some(d) => {
+                let r = self.open.push(a, d)
+                if !r.is_ok() { self.failed = true }
+            }
+            None => match closer(k) {
+                Some(d) => {
+                    var j = self.open.len() // the innermost match, from the top
+                    var found = false
+                    while j > 0 && !found
+                        invariant j <= self.open.len()
+                        decreases j
+                    {
+                        j = j - 1
+                        if same_delim(*self.open.get(j), d) { found = true }
+                    }
+                    if found {
+                        var n = self.open.len()
+                        while n > j
+                            decreases n
+                        {
+                            let _ = self.open.pop()
+                            n = n - 1
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// Is the innermost open delimiter a `(` or `[`? (newline rule 2)
+    pub fn inside_parens(&self) -> bool {
+        let n = self.open.len()
+        if n == 0 { return false }
+        is_round_or_square(*self.open.get(n - 1))
+    }
+}
+
+/// breaks[i]: a statement ends between tokens i - 1 and i (never for i == 0). Into `breaks`.
+pub fn statement_breaks(a: &mut SysAlloc, tokens: &Vec<Token>, breaks: &mut Vec<bool>) -> bool {
+    var delims = Delims.new()
+    var ok = true
+    for i in 0..tokens.len() {
+        let t = *tokens.get(i)
+        let item_line = t.nl_before && is_item_keyword(t.kind)
+        if item_line {
+            delims.clear() // items always start fresh
+        }
+        var b = false
+        if i > 0 && t.nl_before {
+            // ... even after an operator: `x: Option<u8>` ends with `>`, then `fn` starts an item.
+            let prev = *tokens.get(i - 1)
+            let continues = leaves_line_open(prev.kind) ||
+                delims.inside_parens() ||
+                continues_previous(t.kind)
+            b = item_line || !continues
+        }
+        let r = breaks.push(a, b)
+        if !r.is_ok() { ok = false }
+        delims.step(a, t.kind)
+    }
+    ok && !delims.failed
+}

@@ -1,0 +1,167 @@
+// run: generic code of your own (KEEL-027, keel-generics(7)): generic functions with and without
+// bounds, at several types; generic structs and enums, with methods; type arguments inferred
+// from arguments, receivers, what is expected and struct literals, and written with `::<>`;
+// generics calling generics; a reference as a type argument; and `?` on Option and Result.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 2 1
+// EXPECT-OUT: 9 200
+// EXPECT-OUT: 7 -3 9
+// EXPECT-OUT: 5 1
+// EXPECT-OUT: just 4
+// EXPECT-OUT: nothing
+// EXPECT-OUT: 3
+// EXPECT-OUT: 8
+// EXPECT-OUT: 11
+// EXPECT-OUT: 6
+// EXPECT-OUT: none
+// EXPECT-OUT: ok 42
+// EXPECT-OUT: err 7
+// EXPECT-OUT: done
+use std.io
+
+fn swap<T: Copy>(a: &mut T, b: &mut T) {
+    let t = *a
+    *a = *b
+    *b = t
+}
+
+fn max<T: Ord>(a: T, b: T) -> T = if a >= b { a } else { b }
+
+fn same<T: Eq>(a: T, b: T) -> bool = a == b
+
+fn id<T>(x: T) -> T = x
+
+fn largest_of_three<T: Ord>(a: T, b: T, c: T) -> T = max(max(a, b), c)
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+impl<A, B> Pair<A, B> {
+    fn left(&self) -> &A = &self.first
+
+    fn flip(self) -> Pair<B, A> = Pair { first: self.second, second: self.first }
+}
+
+enum Maybe<T> { Just(T), Nothing }
+
+impl<T> Maybe<T> {
+    fn or(self, d: T) -> T = match self {
+        Just(v) => v
+        Nothing => d
+    }
+}
+
+fn nothing<T>() -> Maybe<T> = Nothing
+
+fn bump(r: &mut u32)
+    requires *r < 100
+{
+    *r = *r + 1
+}
+
+fn twice<T: Copy>(x: T) -> Pair<T, T> = Pair { first: x, second: x }
+
+fn half(n: u32) -> Option<u32> = if n % 2 == 0 { Some(n / 2) } else { None }
+
+fn quarter(n: u32) -> Option<u32> {
+    let h = half(n)?
+    half(h)
+}
+
+fn digit(c: u8) -> Result<u32, u8>
+    ensures match result {
+        Ok(v) => v <= 9
+        Err(_) => true
+    }
+= if c >= 48 && c <= 57 { Ok((c - 48) as u32) } else { Err(c) }
+
+fn two_digits(a: u8, b: u8) -> Result<u32, u8> {
+    let x = digit(a)?
+    let y = digit(b)?
+    Ok(x * 10 + y)
+}
+
+fn show(m: Maybe<u32>) {
+    match m {
+        Just(v) => {
+            io.print("just ")
+            io.println_u64(v as u64)
+        }
+        Nothing => io.println("nothing")
+    }
+}
+
+fn main() {
+    var a: u32 = 1
+    var b: u32 = 2
+    swap(&mut a, &mut b)
+    io.print_u64(a as u64)
+    io.print(" ")
+    io.println_u64(b as u64)
+
+    var c: u8 = 200
+    var d: u8 = 9
+    swap(&mut c, &mut d)
+    io.print_u64(c as u64)
+    io.print(" ")
+    io.println_u64(d as u64)
+
+    io.print_i64(max(7i64, -3))
+    io.print(" ")
+    io.print_i64(id(-3i32) as i64)
+    io.print(" ")
+    io.println_u64((largest_of_three(4u32, 9, 2)) as u64)
+
+    let p = Pair { first: 5u32, second: true }
+    let q = p.flip()
+    io.print_u64((*p.left()) as u64)
+    io.print(" ")
+    io.println_u64(if q.first && same(q.second, 5) { 1 } else { 0 })
+
+    show(Just(4))
+    show(nothing::<u32>())
+    let m: Maybe<u32> = nothing()
+    io.println_u64((m.or(3)) as u64)
+
+    var n: u32 = 7
+    let r = Maybe.Just(&mut n) // a reference as a type argument
+    match r {
+        Just(x) => bump(x)
+        Nothing => {}
+    }
+    io.println_u64(n as u64)
+    let t = twice(11u32)
+    io.println_u64((t.second) as u64)
+
+    match quarter(24) {
+        Some(v) => io.println_u64(v as u64)
+        None => io.println("none")
+    }
+    match quarter(6) {
+        Some(v) => io.println_u64(v as u64)
+        None => io.println("none")
+    }
+    match two_digits(52, 50) {
+        Ok(v) => {
+            io.print("ok ")
+            io.println_u64(v as u64)
+        }
+        Err(e) => {
+            io.print("err ")
+            io.println_u64(e as u64)
+        }
+    }
+    match two_digits(52, 7) {
+        Ok(v) => {
+            io.print("ok ")
+            io.println_u64(v as u64)
+        }
+        Err(e) => {
+            io.print("err ")
+            io.println_u64(e as u64)
+        }
+    }
+    io.println("done")
+}

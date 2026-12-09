@@ -1,0 +1,30 @@
+// must_pass: `+% -% *%` in contracts, asserts and ghost code wrap at their operands' machine type,
+// as in code (keel-arith(7) WRAPPING ARITHMETIC; BUG-0057: they were mathematical there, so
+// `assert(w +% 10 == 260)` proved for a u8 and the true `== 4` did not).
+// RUN: %{keel} prove --diag=json %s
+fn next(x: u8) -> u8
+    ensures result == x +% 1
+= x +% 1
+
+fn back(x: i8) -> i8
+    ensures result == x -% 1
+    ensures x == -128 ==> result == 127
+= x -% 1
+
+fn twice(x: u16) -> u16
+    ensures result == x *% 2
+= x *% 2
+
+fn main() {
+    let w: u8 = 250
+    assert(w +% 10 == 4)
+    assert(10 +% w == 4)
+    let s: i8 = 127
+    assert(s +% 1 == -128)
+    let m: u32 = 4294967295
+    assert(m *% 2 == 4294967294)
+    ghost let g: u8 = w +% 6
+    assert(g == 0)
+    assert(next(255) == 0)
+    assert(twice(40000) == 14464)
+}

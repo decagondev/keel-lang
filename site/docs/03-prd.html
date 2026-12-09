@@ -1,0 +1,1043 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product Requirements Document · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="active" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Design</h4><a href="../docs/00-problem-statement.html">Problem Statement</a><a href="../docs/01-principles.html">Design Principles</a><a class="current" href="../docs/03-prd.html">Product Requirements Document</a><a href="../docs/04-testing-strategy.html">Testing Strategy</a><a href="../docs/05-living-documents.html">Living Documents</a><a href="../docs/06-engineering-standards.html">Engineering Standards</a><a href="../docs/README.html">Design Documents</a></div><div class="group"><h4>Architecture</h4><a href="../docs/architecture/00-overview.html">Architecture Overview</a><a href="../docs/architecture/01-support-and-diagnostics.html">Support and Diagnostics</a><a href="../docs/architecture/02-lexer.html">Lexer</a><a href="../docs/architecture/03-parser-and-ast.html">Parser and AST</a><a href="../docs/architecture/04-resolver.html">Name Resolution</a><a href="../docs/architecture/05-type-checker.html">Type Checker and HIR</a><a href="../docs/architecture/06-ownership.html">Ownership</a><a href="../docs/architecture/07-verification.html">Verification Conditions</a><a href="../docs/architecture/08-proof-engine.html">Proof Engine and Solvers</a><a href="../docs/architecture/09-codegen.html">Erasure and Code Generation</a><a href="../docs/architecture/10-driver.html">Driver, CLI and Projects</a><a href="../docs/architecture/11-runtime-and-std.html">Runtime and Standard Library</a><a href="../docs/architecture/12-tooling.html">Tooling</a><a href="../docs/architecture/13-bootstrap.html">Bootstrap and Self-Hosting</a><a href="../docs/architecture/14-systems-layer.html">Systems Layer</a></div><div class="group"><h4>Decisions</h4><a href="../docs/adr/README.html">Architecture Decision Records</a><a href="../docs/adr/0000-template.html">ADR Template</a><a href="../docs/adr/0001-cpp20-stage0.html">ADR-0001: C++20 for the stage-0 compiler</a><a href="../docs/adr/0002-z3-behind-isolver.html">ADR-0002: Z3 first, behind an ISolver interface</a><a href="../docs/adr/0003-emit-c11-first.html">ADR-0003: Emit C11 as the first backend</a><a href="../docs/adr/0004-second-class-references.html">ADR-0004: Ownership with second-class references</a><a href="../docs/adr/0005-proofs-as-primary-tests.html">ADR-0005: Proofs as the primary test; smoke and regression tests forever</a><a href="../docs/adr/0006-int-encoding.html">ADR-0006: Integers encoded as SMT Int; bit-vectors opt-in</a><a href="../docs/adr/0007-braces-and-newlines.html">ADR-0007: Braces for blocks, newlines end statements</a><a href="../docs/adr/0008-unknown-is-failure.html">ADR-0008: Solver unknown is a failure; no unproven builds</a><a href="../docs/adr/0009-manual-first.html">ADR-0009: Manual-first development</a><a href="../docs/adr/0010-no-exceptions-no-rtti.html">ADR-0010: No exceptions or RTTI in the compiler core</a><a href="../docs/adr/0011-math-arithmetic-in-specs.html">ADR-0011: Arithmetic in specs is mathematical</a><a href="../docs/adr/0012-z3-version-policy.html">ADR-0012: Z3 version policy: minimum 4.13, CI pinned to 4.13.x</a><a href="../docs/adr/0013-ci-design.html">ADR-0013: CI design: one lane script, one required check</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../index.html">keel</a> / docs</div><h1 id="keel-product-requirements-document">Keel: Product Requirements Document</h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Version</strong></td>
+<td>0.1 (design baseline)</td>
+</tr>
+<tr>
+<td><strong>Date</strong></td>
+<td>2026-11-17</td>
+</tr>
+<tr>
+<td><strong>Owner</strong></td>
+<td>Project lead</td>
+</tr>
+<tr>
+<td><strong>Status</strong></td>
+<td>Approved for Wave 0</td>
+</tr>
+<tr>
+<td><strong>Related</strong></td>
+<td><a href="00-problem-statement.html">Problem Statement</a> · <a href="01-principles.html">Principles</a> · <a href="architecture/00-overview.html">Architecture</a> · <a href="04-testing-strategy.html">Testing Strategy</a> · <a href="../epics/README.html">Epics</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-summary">1. Summary</h2>
+<p>Keel is a proof-carrying systems programming language. Developers (and AI agents) write ordinary low-level code together with contracts and laws. The compiler proves them with an SMT solver, erases them, and emits fast, UB-free C. The first compiler is written in C++20, and proofs are integrated in <strong>Wave 1</strong>, the first slice that produces a binary. The compiler becomes self-hosting in Wave 7.</p>
+<h2 id="2-problem">2. Problem</h2>
+<p>See the <a href="00-problem-statement.html">Problem Statement</a>. In one line: systems code needs guarantees that tests cannot give and current verifiers make too expensive.</p>
+<h2 id="3-goals-and-non-goals">3. Goals and non-goals</h2>
+<p>Goals G1–G7 and the non-goals are defined in the <a href="00-problem-statement.html#5-goals">Problem Statement</a>. The PRD adds this <strong>prioritization rule</strong>: when schedule pressure forces a cut, cut features before cutting soundness, proof speed or docs.</p>
+<h2 id="4-personas">4. Personas</h2>
+<table>
+<thead>
+<tr>
+<th>Persona</th>
+<th>Primary jobs</th>
+<th>Most important features</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sam, systems developer</td>
+<td>CLI tools, daemons, libraries</td>
+<td><code>keel run</code>, std, contracts, fast proofs</td>
+</tr>
+<tr>
+<td>Oksana, OS engineer</td>
+<td>Drivers, kernels, firmware</td>
+<td>trusted layer, freestanding, MMIO, layout, effects</td>
+</tr>
+<tr>
+<td>Ada, AI agent</td>
+<td>Write code + proofs in a loop</td>
+<td>JSON diagnostics, counterexamples, <code>--explain</code>, agent guide</td>
+</tr>
+<tr>
+<td>Rui, auditor</td>
+<td>Decide whether to trust code</td>
+<td><code>keel audit</code>, laws, small trusted base</td>
+</tr>
+<tr>
+<td>Lin, contributor</td>
+<td>Extend the language</td>
+<td>Modular C++, manual-first, living docs, tickets</td>
+</tr>
+</tbody>
+</table>
+<h2 id="5-functional-requirements">5. Functional requirements</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+<th>Wave</th>
+<th>Epic</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FR-01</td>
+<td>Parse the full Keel grammar defined in <code>keel-syntax(7)</code> with one diagnostic per syntax error</td>
+<td>W1–W3</td>
+<td>E02</td>
+</tr>
+<tr>
+<td>FR-02</td>
+<td>Static types with local inference, no implicit conversions</td>
+<td>W1</td>
+<td>E03</td>
+</tr>
+<tr>
+<td>FR-03</td>
+<td><code>requires</code>/<code>ensures</code> proven modularly by SMT</td>
+<td>W1</td>
+<td>E04</td>
+</tr>
+<tr>
+<td>FR-04</td>
+<td>Absence of overflow, division by zero, out-of-bounds and bad casts proven in all non-trusted code</td>
+<td>W1–W2</td>
+<td>E04</td>
+</tr>
+<tr>
+<td>FR-05</td>
+<td>Counterexamples in source terms for every failed obligation</td>
+<td>W1</td>
+<td>E04</td>
+</tr>
+<tr>
+<td>FR-06</td>
+<td>Loops with invariants and termination measures. Automatic for <code>for</code></td>
+<td>W2</td>
+<td>E04</td>
+</tr>
+<tr>
+<td>FR-07</td>
+<td>Structs, enums, <code>match</code>, struct invariants, refinement types</td>
+<td>W3</td>
+<td>E03/E04</td>
+</tr>
+<tr>
+<td>FR-08</td>
+<td><code>spec fn</code>, <code>law</code>, <code>lemma</code>, ghost code, opacity and <code>reveal</code></td>
+<td>W3</td>
+<td>E04</td>
+</tr>
+<tr>
+<td>FR-09</td>
+<td>Ownership with moves, second-class borrows and drops. No lifetime annotations</td>
+<td>W4</td>
+<td>E06</td>
+</tr>
+<tr>
+<td>FR-10</td>
+<td>Generics and traits with laws</td>
+<td>W4</td>
+<td>E03</td>
+</tr>
+<tr>
+<td>FR-11</td>
+<td><code>trusted</code> code, raw pointers, <code>extern "C"</code>, inline asm, layout attributes</td>
+<td>W5</td>
+<td>E07</td>
+</tr>
+<tr>
+<td>FR-12</td>
+<td>Freestanding targets. A kernel boots in QEMU</td>
+<td>W5</td>
+<td>E07</td>
+</tr>
+<tr>
+<td>FR-13</td>
+<td>Emit readable, UB-free C11 with <code>#line</code> mapping</td>
+<td>W1+</td>
+<td>E05</td>
+</tr>
+<tr>
+<td>FR-14</td>
+<td>CLI: new, check, prove, build, run, test, fmt, doc, audit, explain, lsp</td>
+<td>W0–W6</td>
+<td>E05/E09</td>
+</tr>
+<tr>
+<td>FR-15</td>
+<td>Diagnostics in human, JSON and SARIF form with stable codes</td>
+<td>W0–W6</td>
+<td>E01/E09</td>
+</tr>
+<tr>
+<td>FR-16</td>
+<td>Proof cache, parallel proving, timings, <code>--explain</code>, <code>--smt-out</code></td>
+<td>W2</td>
+<td>E04</td>
+</tr>
+<tr>
+<td>FR-17</td>
+<td>Fully contracted std library: core, option, result, num, mem, slice, spec, alloc, box, vec, str, map, io, mmio</td>
+<td>W1–W6</td>
+<td>E08</td>
+</tr>
+<tr>
+<td>FR-18</td>
+<td>Self-hosting compiler with a C bootstrap seed</td>
+<td>W7</td>
+<td>E10</td>
+</tr>
+<tr>
+<td>FR-19</td>
+<td>Effects, atomics, locks and interrupt rules</td>
+<td>W8</td>
+<td>E11</td>
+</tr>
+</tbody>
+</table>
+<h2 id="6-non-functional-requirements">6. Non-functional requirements</h2>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+<th>Target</th>
+<th>Verified by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NFR-01 Soundness</td>
+<td>A green build means every obligation was proven. <code>unknown</code> is a failure</td>
+<td>Zero known unsoundness bugs open at release</td>
+<td>must_fail corpus, mutation testing, cross-solver checks</td>
+</tr>
+<tr>
+<td>NFR-02 Proof speed</td>
+<td>Interactive proof checking</td>
+<td>p50 &lt; 1 s/KLOC cold, &lt; 200 ms warm on examples</td>
+<td><code>--timings</code> in CI</td>
+</tr>
+<tr>
+<td>NFR-03 Proof stability</td>
+<td>No flaky obligations</td>
+<td>0 across 5 seeds nightly</td>
+<td><code>--stability 5</code></td>
+</tr>
+<tr>
+<td>NFR-04 Runtime performance</td>
+<td>Generated code competitive with C</td>
+<td>≤ 5% slower (W6)</td>
+<td><code>bench/</code></td>
+</tr>
+<tr>
+<td>NFR-05 Compile speed (front end)</td>
+<td>Large files stay snappy</td>
+<td>100 KLOC/s lex+parse+check</td>
+<td>benchmark in CI</td>
+</tr>
+<tr>
+<td>NFR-06 Portability</td>
+<td>Linux and macOS hosts. x86_64, aarch64, riscv64 targets</td>
+<td>CI matrix</td>
+<td>CI</td>
+</tr>
+<tr>
+<td>NFR-07 Determinism</td>
+<td>Same input gives the same output (diagnostics, C, binaries)</td>
+<td>Byte-identical</td>
+<td>Reproducibility job</td>
+</tr>
+<tr>
+<td>NFR-08 Learnability</td>
+<td>Manual length and onboarding</td>
+<td>Core manual ≤ 60 pages. First PR in week 1</td>
+<td>Survey</td>
+</tr>
+<tr>
+<td>NFR-09 Trusted base</td>
+<td>Size of trusted code in std/kernel</td>
+<td>&lt; 5% of lines</td>
+<td><code>keel audit</code></td>
+</tr>
+<tr>
+<td>NFR-10 Modularity</td>
+<td>No dependency cycles between libraries. Only <code>driver</code> names concrete types</td>
+<td>Enforced by CMake</td>
+<td>CI build</td>
+</tr>
+<tr>
+<td>NFR-11 Docs currency</td>
+<td>Every user-visible change ships with manual changes</td>
+<td>100% of PRs</td>
+<td>DoD checklist</td>
+</tr>
+</tbody>
+</table>
+<h2 id="7-delivery-model">7. Delivery model</h2>
+<ul>
+<li><strong>Manual first</strong> (ADR-0009): the man pages for a slice are written and reviewed before its code.</li>
+<li><strong>Laws first</strong>: each ticket lists its laws. They are written as tests before the implementation (TDD with properties). They are proofs where the language allows it.</li>
+<li><strong>Vertical slices</strong>: every slice ends with something demoable from the CLI.</li>
+<li><strong>Modular, SOLID code</strong>: each ticket stays inside one library where possible. Cross-library changes go through interfaces. See <a href="06-engineering-standards.html">Engineering Standards</a>.</li>
+<li><strong>Living documents</strong> are updated in the same PR (see <a href="05-living-documents.html">Living Documents</a>).</li>
+</ul>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    A[&quot;Pick ticket (lowest wave, slice)&quot;] --&gt; B[&quot;Write / update man page&quot;]
+    B --&gt; C[&quot;Review man page&quot;]
+    C --&gt; D[&quot;Write laws + regress tests (failing)&quot;]
+    D --&gt; E[&quot;Implement in one library&quot;]
+    E --&gt; F[&quot;keel prove / ctest green&quot;]
+    F --&gt; G[&quot;Update DEVLOG, LEDGER, CHANGELOG&quot;]
+    G --&gt; H[&quot;PR + review&quot;]
+    H --&gt; I[&quot;Merge, close ticket&quot;]
+</pre></div>
+<h2 id="8-epics">8. Epics</h2>
+<table>
+<thead>
+<tr>
+<th>Epic</th>
+<th>Goal</th>
+<th>Stories</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../epics/E01-foundations/README.html">E01 Foundations and Process</a></td>
+<td>A repository where doing the right thing is the easy thing: reproducible builds, CI, test harnesses, docs pipeline and living documents.</td>
+<td>4</td>
+<td>9</td>
+</tr>
+<tr>
+<td><a href="../epics/E02-front-end/README.html">E02 Front End: Lexer and Parser</a></td>
+<td>Turn Keel source into a faithful AST, with excellent errors and proven-by-fuzzing robustness.</td>
+<td>3</td>
+<td>10</td>
+</tr>
+<tr>
+<td><a href="../epics/E03-semantics/README.html">E03 Semantic Analysis</a></td>
+<td>Resolve names, check types and modes, and produce a validated HIR that later stages can trust.</td>
+<td>4</td>
+<td>9</td>
+</tr>
+<tr>
+<td><a href="../epics/E04-verification/README.html">E04 Verification Engine</a></td>
+<td>Generate sound verification conditions, discharge them quickly and predictably, and explain failures with counterexamples.</td>
+<td>5</td>
+<td>15</td>
+</tr>
+<tr>
+<td><a href="../epics/E05-backend/README.html">E05 Code Generation, Driver and Runtime</a></td>
+<td>Turn proven HIR into readable, UB-free C, drive the whole pipeline through a clean CLI, and run the result.</td>
+<td>4</td>
+<td>12</td>
+</tr>
+<tr>
+<td><a href="../epics/E06-ownership/README.html">E06 Ownership and Memory</a></td>
+<td>Memory safety without GC, using moves and second-class borrows, so verification can treat memory as values.</td>
+<td>3</td>
+<td>6</td>
+</tr>
+<tr>
+<td><a href="../epics/E07-systems/README.html">E07 Systems Layer</a></td>
+<td>Let Keel touch real hardware through a small, audited, trusted boundary and boot on bare metal.</td>
+<td>3</td>
+<td>9</td>
+</tr>
+<tr>
+<td><a href="../epics/E08-stdlib/README.html">E08 Standard Library</a></td>
+<td>A small, fully contracted, mostly proven standard library that shows off the language.</td>
+<td>3</td>
+<td>7</td>
+</tr>
+<tr>
+<td><a href="../epics/E09-tooling/README.html">E09 Developer Tooling</a></td>
+<td>Make Keel pleasant: formatter, docs, editor support, diagnostics for machines, and first-class agent support.</td>
+<td>4</td>
+<td>6</td>
+</tr>
+<tr>
+<td><a href="../epics/E10-self-hosting/README.html">E10 Self-Hosting</a></td>
+<td>Rewrite the compiler in Keel, reach a fixed point, retire C++, and begin proving the compiler itself.</td>
+<td>3</td>
+<td>8</td>
+</tr>
+<tr>
+<td><a href="../epics/E11-concurrency-kernel/README.html">E11 Concurrency, Effects and Kernel</a></td>
+<td>Extend proofs to interrupts and shared state, and demonstrate with a verified toy microkernel.</td>
+<td>3</td>
+<td>5</td>
+</tr>
+</tbody>
+</table>
+<h2 id="9-user-stories">9. User stories</h2>
+<h3 id="e01-foundations-and-process">E01: Foundations and Process</h3>
+<ul>
+<li><strong>US-01.1</strong>: As a <em>language contributor</em>, I want to clone and build with one command, so that I can start contributing in minutes. Delivered by: KEEL-001</li>
+<li><strong>US-01.2</strong>: As a <em>maintainer</em>, I want CI to run every test lane on every PR, so that regressions never reach main. Delivered by: KEEL-002, KEEL-005, KEEL-009, KEEL-008</li>
+<li><strong>US-01.3</strong>: As a <em>contributor</em>, I want laws for each component expressed as executable properties from day one, so that the move to proofs is mechanical later. Delivered by: KEEL-003, KEEL-006</li>
+<li><strong>US-01.4</strong>: As an <em>adopter</em>, I want a docs site built from the same markdown as the repo, so that the docs are always current. Delivered by: KEEL-007</li>
+</ul>
+<h3 id="e02-front-end-lexer-and-parser">E02: Front End: Lexer and Parser</h3>
+<ul>
+<li><strong>US-02.1</strong>: As a <em>Keel programmer</em>, I want clear syntax errors that point at the exact token, so that I fix typos instantly. Delivered by: KEEL-010, KEEL-015, KEEL-019</li>
+<li><strong>US-02.2</strong>: As an <em>AI agent</em>, I want a grammar with one obvious way to write each construct, so that my generated code parses first time. Delivered by: KEEL-011, KEEL-012, KEEL-013, KEEL-016, KEEL-017, KEEL-018</li>
+<li><strong>US-02.3</strong>: As a <em>tool author</em>, I want an AST that keeps comments and exact spans, so that fmt and LSP can be built on it. Delivered by: KEEL-014</li>
+</ul>
+<h3 id="e03-semantic-analysis">E03: Semantic Analysis</h3>
+<ul>
+<li><strong>US-03.1</strong>: As a <em>Keel programmer</em>, I want type errors that say what was expected and what was found, so that I understand mistakes immediately. Delivered by: KEEL-020, KEEL-021, KEEL-023, KEEL-024, KEEL-026</li>
+<li><strong>US-03.2</strong>: As a <em>Keel programmer</em>, I want spec arithmetic to be mathematical, so that my contracts read like maths. Delivered by: KEEL-022</li>
+<li><strong>US-03.3</strong>: As a <em>library author</em>, I want generics and traits with laws, so that I can write verified reusable code. Delivered by: KEEL-027, KEEL-028</li>
+<li><strong>US-03.4</strong>: As a <em>Keel programmer</em>, I want modules with explicit imports, so that I always know where a name comes from. Delivered by: KEEL-025</li>
+</ul>
+<h3 id="e04-verification-engine">E04: Verification Engine</h3>
+<ul>
+<li><strong>US-04.1</strong>: As a <em>Keel programmer</em>, I want my <code>requires</code>/<code>ensures</code> proven at compile time, so that if it compiles, the laws hold. Delivered by: KEEL-030, KEEL-031, KEEL-032, KEEL-036, KEEL-040, KEEL-041, KEEL-042</li>
+<li><strong>US-04.2</strong>: As a <em>Keel programmer</em>, I want overflow, bounds and division checked by proof, so that my code has no undefined behaviour and no run-time checks. Delivered by: KEEL-033, KEEL-037</li>
+<li><strong>US-04.3</strong>: As a <em>Keel programmer</em>, I want a counterexample when a proof fails, so that I see the input that breaks my code. Delivered by: KEEL-034</li>
+<li><strong>US-04.4</strong>: As an <em>AI agent</em>, I want fast, cached, deterministic proof results in JSON, so that I can iterate in a tight loop. Delivered by: KEEL-004, KEEL-035, KEEL-038, KEEL-039</li>
+<li><strong>US-04.5</strong>: As a <em>maintainer</em>, I want evidence that the prover is sound, so that users can trust a green build. Delivered by: KEEL-044, KEEL-043</li>
+</ul>
+<h3 id="e05-code-generation-driver-and-runtime">E05: Code Generation, Driver and Runtime</h3>
+<ul>
+<li><strong>US-05.1</strong>: As a <em>Keel programmer</em>, I want <code>keel run</code> to build and execute my program, so that I get a working binary in one step. Delivered by: KEEL-054</li>
+<li><strong>US-05.2</strong>: As a <em>Keel programmer</em>, I want readable generated C with #line mapping, so that I can debug with gdb/lldb. Delivered by: KEEL-052, KEEL-053, KEEL-056, KEEL-058, KEEL-057, KEEL-059, KEEL-061</li>
+<li><strong>US-05.3</strong>: As a <em>CI engineer</em>, I want stable exit codes and a project file, so that builds are scriptable. Delivered by: KEEL-050, KEEL-051, KEEL-055</li>
+<li><strong>US-05.4</strong>: As a <em>Keel programmer</em>, I want built-in test blocks, so that I have smoke tests next to my code. Delivered by: KEEL-060</li>
+</ul>
+<h3 id="e06-ownership-and-memory">E06: Ownership and Memory</h3>
+<ul>
+<li><strong>US-06.1</strong>: As a <em>Keel programmer</em>, I want use-after-move and aliasing errors at compile time, so that memory bugs never reach run time. Delivered by: KEEL-070, KEEL-071, KEEL-075</li>
+<li><strong>US-06.2</strong>: As a <em>Keel programmer</em>, I want no lifetime annotations, so that ownership stays simple. Delivered by: KEEL-072</li>
+<li><strong>US-06.3</strong>: As a <em>Keel programmer</em>, I want heap collections with explicit allocators, so that I control memory in kernels and tools alike. Delivered by: KEEL-073, KEEL-074</li>
+</ul>
+<h3 id="e07-systems-layer">E07: Systems Layer</h3>
+<ul>
+<li><strong>US-07.1</strong>: As an <em>OS engineer</em>, I want inline asm, MMIO and exact layouts, so that I can write drivers and kernels. Delivered by: KEEL-080, KEEL-081, KEEL-082, KEEL-083, KEEL-088, KEEL-085</li>
+<li><strong>US-07.2</strong>: As an <em>auditor</em>, I want a report of everything trusted, so that I know exactly what to review. Delivered by: KEEL-087</li>
+<li><strong>US-07.3</strong>: As an <em>OS engineer</em>, I want a freestanding target and a bootable example, so that I can start a kernel today. Delivered by: KEEL-084, KEEL-086</li>
+</ul>
+<h3 id="e08-standard-library">E08: Standard Library</h3>
+<ul>
+<li><strong>US-08.1</strong>: As a <em>Keel programmer</em>, I want every std function to carry a contract, so that I never read std source to know what it does. Delivered by: KEEL-090, KEEL-091</li>
+<li><strong>US-08.2</strong>: As a <em>Keel programmer</em>, I want verified collections and algorithms, so that my code inherits their guarantees. Delivered by: KEEL-096, KEEL-092, KEEL-095</li>
+<li><strong>US-08.3</strong>: As a <em>Keel programmer</em>, I want strings, parsing and I/O, so that I can write real CLI tools. Delivered by: KEEL-094, KEEL-093</li>
+</ul>
+<h3 id="e09-developer-tooling">E09: Developer Tooling</h3>
+<ul>
+<li><strong>US-09.1</strong>: As a <em>Keel programmer</em>, I want one canonical format, so that code reviews are about logic, not style. Delivered by: KEEL-100, KEEL-101</li>
+<li><strong>US-09.2</strong>: As a <em>Keel programmer</em>, I want live proof status in my editor, so that I see what's proven as I type. Delivered by: KEEL-102</li>
+<li><strong>US-09.3</strong>: As an <em>AI agent</em>, I want a guide and stable JSON output, so that I can write Keel and proofs autonomously. Delivered by: KEEL-104, KEEL-105</li>
+<li><strong>US-09.4</strong>: As a <em>Keel programmer</em>, I want <code>keel explain CODE</code>, so that every error teaches me something. Delivered by: KEEL-103</li>
+</ul>
+<h3 id="e10-self-hosting">E10: Self-Hosting</h3>
+<ul>
+<li><strong>US-10.1</strong>: As a <em>maintainer</em>, I want the compiler written in Keel, so that we dogfood the language every day. Delivered by: KEEL-110, KEEL-111, KEEL-112, KEEL-113, KEEL-114, KEEL-115</li>
+<li><strong>US-10.2</strong>: As a <em>packager</em>, I want a C bootstrap seed, so that Keel builds anywhere with just cc and Z3. Delivered by: KEEL-116</li>
+<li><strong>US-10.3</strong>: As an <em>user</em>, I want laws proven about the compiler, so that the trusted base keeps shrinking. Delivered by: KEEL-117</li>
+</ul>
+<h3 id="e11-concurrency-effects-and-kernel">E11: Concurrency, Effects and Kernel</h3>
+<ul>
+<li><strong>US-11.1</strong>: As an <em>OS engineer</em>, I want interrupt handlers that cannot block or allocate, so that a whole class of kernel bugs is a compile error. Delivered by: KEEL-120, KEEL-123</li>
+<li><strong>US-11.2</strong>: As an <em>OS engineer</em>, I want locks and atomics usable in proofs, so that concurrent kernel code is verified. Delivered by: KEEL-121, KEEL-122</li>
+<li><strong>US-11.3</strong>: As an <em>evaluator</em>, I want a verified microkernel example, so that I can see Keel's promise delivered end to end. Delivered by: KEEL-124</li>
+</ul>
+<h2 id="10-waves">10. Waves</h2>
+<p>A <strong>wave</strong> is a release-sized group of work with a clear exit gate. A <strong>slice</strong> is a thin, end-to-end, demoable increment inside a wave. Every slice crosses several epics and leaves the compiler able to do something new.</p>
+<table>
+<thead>
+<tr>
+<th>Wave</th>
+<th>Name</th>
+<th>Indicative length</th>
+<th>Goal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>W0</td>
+<td>Foundations</td>
+<td>2-3 weeks</td>
+<td>The repo builds, CI is green, <code>keel --version</code> runs, the test harness and docs site work, and the living docs are in use.</td>
+</tr>
+<tr>
+<td>W1</td>
+<td>Hello, Proof</td>
+<td>6-8 weeks</td>
+<td>The thinnest end-to-end slice: integer functions with <code>requires</code>/<code>ensures</code> are parsed, typed, <strong>proven with Z3</strong>, compiled to C and run.</td>
+</tr>
+<tr>
+<td>W2</td>
+<td>Loops and Arrays</td>
+<td>6 weeks</td>
+<td>Loops with invariants, arrays and slices with proven bounds, the proof cache, and the must-pass/must-fail corpora.</td>
+</tr>
+<tr>
+<td>W3</td>
+<td>Data and Laws</td>
+<td>8 weeks</td>
+<td>Structs, enums, <code>match</code>, invariants, refinement types, spec functions, laws, lemmas, ghost code, modules, and <code>keel test</code>.</td>
+</tr>
+<tr>
+<td>W4</td>
+<td>Ownership and Generics</td>
+<td>10 weeks</td>
+<td>Borrow checking with second-class references, moves and drops, <code>&amp;mut</code> in proofs, generics, traits with laws, allocators, Box and Vec.</td>
+</tr>
+<tr>
+<td>W5</td>
+<td>Systems Layer</td>
+<td>8 weeks</td>
+<td>Trusted code, FFI, inline asm, layout control, freestanding target, MMIO, <code>keel audit</code>, and a kernel that boots in QEMU.</td>
+</tr>
+<tr>
+<td>W6</td>
+<td>Tooling and Std</td>
+<td>8 weeks</td>
+<td>fmt, doc, LSP, SARIF, cvc5 cross-checking, proof stability, strings, HashMap and the agent kit, so the language is pleasant to use every day.</td>
+</tr>
+<tr>
+<td>W7</td>
+<td>Self-Hosting</td>
+<td>16+ weeks</td>
+<td>The compiler is rewritten in Keel, reaches a fixed point, ships a C bootstrap seed, and proves its first laws about itself.</td>
+</tr>
+<tr>
+<td>W8</td>
+<td>Concurrency and Kernel</td>
+<td>open-ended</td>
+<td>Effects, atomics, locks, interrupt rules, and a toy microkernel with a verified page allocator and scheduler.</td>
+</tr>
+</tbody>
+</table>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    W0[&quot;W0 Foundations&quot;]
+    W1[&quot;W1 Hello, Proof&quot;]
+    W2[&quot;W2 Loops and Arrays&quot;]
+    W3[&quot;W3 Data and Laws&quot;]
+    W4[&quot;W4 Ownership and Generics&quot;]
+    W5[&quot;W5 Systems Layer&quot;]
+    W6[&quot;W6 Tooling and Std&quot;]
+    W7[&quot;W7 Self-Hosting&quot;]
+    W8[&quot;W8 Concurrency and Kernel&quot;]
+    W0 --&gt; W1
+    W1 --&gt; W2
+    W2 --&gt; W3
+    W3 --&gt; W4
+    W4 --&gt; W5
+    W5 --&gt; W6
+    W6 --&gt; W7
+    W7 --&gt; W8
+</pre></div>
+<h3 id="wave-exit-gates-and-slices">Wave exit gates and slices</h3>
+<h4 id="w0-foundations">W0: Foundations</h4>
+<p>The repo builds, CI is green, <code>keel --version</code> runs, the test harness and docs site work, and the living docs are in use.</p>
+<p><strong>Exit gate:</strong></p>
+<ul>
+<li>[ ] <code>cmake --preset dev &amp;&amp; ctest</code> passes on gcc and clang</li>
+<li>[ ] CI runs build, unit, property, smoke and format lanes</li>
+<li>[ ] Site builds from markdown in CI</li>
+<li>[ ] First DEVLOG entries written</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Name</th>
+<th>Delivers</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S0.1</td>
+<td>Buildable skeleton</td>
+<td>Repo, CMake presets, CI and a <code>keel --version</code> binary</td>
+<td>KEEL-001, KEEL-002, KEEL-050</td>
+</tr>
+<tr>
+<td>S0.2</td>
+<td>Foundation libraries</td>
+<td>support/ and diag/ with laws as properties</td>
+<td>KEEL-003, KEEL-004</td>
+</tr>
+<tr>
+<td>S0.3</td>
+<td>Test harness</td>
+<td>ktest regress/smoke runner, doctest, RapidCheck, fuzz scaffolding</td>
+<td>KEEL-005, KEEL-006, KEEL-009</td>
+</tr>
+<tr>
+<td>S0.4</td>
+<td>Docs and process</td>
+<td>Site pipeline, manual example extraction, living-doc templates and DoD</td>
+<td>KEEL-007, KEEL-008</td>
+</tr>
+</tbody>
+</table>
+<h4 id="w1-hello-proof">W1: Hello, Proof</h4>
+<p>The thinnest end-to-end slice: integer functions with <code>requires</code>/<code>ensures</code> are parsed, typed, <strong>proven with Z3</strong>, compiled to C and run.</p>
+<p><strong>Exit gate:</strong></p>
+<ul>
+<li>[ ] <code>examples/add.kl</code> proves and runs</li>
+<li>[ ] Removing the <code>requires</code> from <code>add</code> yields V0003 with a counterexample</li>
+<li>[ ] <code>examples/hello.kl</code> prints</li>
+<li>[ ] Manual pages for every W1 feature merged before code</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Name</th>
+<th>Delivers</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S1.1</td>
+<td>Parse a function</td>
+<td>Lexer, newline rule, parser and Pratt expressions for the W1 subset, behind the pass pipeline</td>
+<td>KEEL-010, KEEL-011, KEEL-012, KEEL-013, KEEL-014, KEEL-051</td>
+</tr>
+<tr>
+<td>S1.2</td>
+<td>Type a function</td>
+<td>Resolver, type checker, HIR and validator for ints, bools, let/var, if and calls</td>
+<td>KEEL-015, KEEL-020, KEEL-021, KEEL-023</td>
+</tr>
+<tr>
+<td>S1.3</td>
+<td>Prove a contract</td>
+<td>logic IR, ISolver/Z3, WP for straight-line code: <code>add</code> proves</td>
+<td>KEEL-022, KEEL-030, KEEL-031, KEEL-032</td>
+</tr>
+<tr>
+<td>S1.4</td>
+<td>Prove safety</td>
+<td>Overflow/div/cast obligations and counterexamples</td>
+<td>KEEL-033, KEEL-034</td>
+</tr>
+<tr>
+<td>S1.5</td>
+<td>Run it</td>
+<td>Erase, emit C, cc, rt shim, io.println: hello and add run</td>
+<td>KEEL-052, KEEL-053, KEEL-054, KEEL-094</td>
+</tr>
+</tbody>
+</table>
+<h4 id="w2-loops-and-arrays">W2: Loops and Arrays</h4>
+<p>Loops with invariants, arrays and slices with proven bounds, the proof cache, and the must-pass/must-fail corpora.</p>
+<p><strong>Exit gate:</strong></p>
+<ul>
+<li>[ ] Binary search, max_of and array sum verified</li>
+<li>[ ] Warm-cache <code>keel prove</code> on examples &lt; 200 ms</li>
+<li>[ ] Mutation testing kills ≥ 95% of mutants</li>
+<li>[ ] Fuzzers for lexer and parser run nightly</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Name</th>
+<th>Delivers</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S2.1</td>
+<td>Loops and arrays compile</td>
+<td>Syntax, types and codegen for while/for/arrays/slices</td>
+<td>KEEL-016, KEEL-024, KEEL-056</td>
+</tr>
+<tr>
+<td>S2.2</td>
+<td>Loops and arrays prove</td>
+<td>Invariants, havoc, decreases, bounds, quantifiers</td>
+<td>KEEL-036, KEEL-037</td>
+</tr>
+<tr>
+<td>S2.3</td>
+<td>Fast, explainable proofs</td>
+<td>Proof engine, cache, --explain, --timings, keel explain</td>
+<td>KEEL-035, KEEL-038, KEEL-039, KEEL-103</td>
+</tr>
+<tr>
+<td>S2.4</td>
+<td>Trust the prover</td>
+<td>must_pass/must_fail corpora, mutation testing, fuzzing, differential C tests</td>
+<td>KEEL-019, KEEL-044, KEEL-058</td>
+</tr>
+<tr>
+<td>S2.5</td>
+<td>Projects</td>
+<td>keel.toml, keel new, discovery</td>
+<td>KEEL-055</td>
+</tr>
+</tbody>
+</table>
+<h4 id="w3-data-and-laws">W3: Data and Laws</h4>
+<p>Structs, enums, <code>match</code>, invariants, refinement types, spec functions, laws, lemmas, ghost code, modules, and <code>keel test</code>.</p>
+<p><strong>Exit gate:</strong></p>
+<ul>
+<li>[x] Ring buffer with struct invariant and laws verified</li>
+<li>[x] Multi-module packages build</li>
+<li>[x] std.core, std.option and std.result verified</li>
+<li>[x] <code>keel test</code> runs test blocks</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Name</th>
+<th>Delivers</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S3.1</td>
+<td>Data types</td>
+<td>struct/enum/match/refinement syntax and typing</td>
+<td>KEEL-017, KEEL-018, KEEL-026</td>
+</tr>
+<tr>
+<td>S3.2</td>
+<td>Specs and laws</td>
+<td>Datatype encoding, invariants, spec fn, laws, lemmas, ghost, std.spec</td>
+<td>KEEL-040, KEEL-041, KEEL-096</td>
+</tr>
+<tr>
+<td>S3.3</td>
+<td>Modules and core std</td>
+<td>use/pub/multi-file, std.core/option/result</td>
+<td>KEEL-025, KEEL-090</td>
+</tr>
+<tr>
+<td>S3.4</td>
+<td>Run data programs</td>
+<td>C codegen for data types, --paranoid, keel test</td>
+<td>KEEL-057, KEEL-059, KEEL-060</td>
+</tr>
+</tbody>
+</table>
+<h4 id="w4-ownership-and-generics">W4: Ownership and Generics</h4>
+<p>Borrow checking with second-class references, moves and drops, <code>&amp;mut</code> in proofs, generics, traits with laws, allocators, Box and Vec.</p>
+<p><strong>Exit gate:</strong></p>
+<ul>
+<li>[ ] Ownership regress suite (≥ 100 cases) passes</li>
+<li>[ ] Vec<T> verified against a seq<T> model</li>
+<li>[ ] Generic verified sort in std.slice</li>
+<li>[ ] Benchmarks within 10% of C</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Name</th>
+<th>Delivers</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S4.1</td>
+<td>Borrow checker</td>
+<td>KIR, moves, borrows, &amp;mut in proofs, validator</td>
+<td>KEEL-042, KEEL-070, KEEL-071, KEEL-072, KEEL-075</td>
+</tr>
+<tr>
+<td>S4.2</td>
+<td>Heap</td>
+<td>Drop, Alloc, Box, Vec</td>
+<td>KEEL-073, KEEL-074</td>
+</tr>
+<tr>
+<td>S4.3</td>
+<td>Generic code</td>
+<td>Generics, monomorphization, traits with laws</td>
+<td>KEEL-027, KEEL-028, KEEL-126</td>
+</tr>
+<tr>
+<td>S4.4</td>
+<td>Verified std algorithms</td>
+<td>std.num, std.mem, std.slice</td>
+<td>KEEL-091, KEEL-092</td>
+</tr>
+</tbody>
+</table>
+<h4 id="w5-systems-layer">W5: Systems Layer</h4>
+<p>Trusted code, FFI, inline asm, layout control, freestanding target, MMIO, <code>keel audit</code>, and a kernel that boots in QEMU.</p>
+<p><strong>Exit gate:</strong></p>
+<ul>
+<li>[ ] <code>examples/kernel/hello</code> boots in QEMU in CI and prints over serial</li>
+<li>[ ] rt/ verified with CBMC</li>
+<li>[ ] <code>keel audit</code> reports &lt; 5% trusted lines in std</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Name</th>
+<th>Delivers</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S5.1</td>
+<td>Trusted boundary</td>
+<td>trusted fn/blocks, raw pointers, extern C</td>
+<td>KEEL-080, KEEL-081</td>
+</tr>
+<tr>
+<td>S5.2</td>
+<td>Hardware control</td>
+<td>asm, layout attributes, @bitvector, const generics</td>
+<td>KEEL-082, KEEL-083, KEEL-088, KEEL-125</td>
+</tr>
+<tr>
+<td>S5.3</td>
+<td>Freestanding</td>
+<td>Freestanding target, CBMC rt, std.mmio</td>
+<td>KEEL-084, KEEL-085</td>
+</tr>
+<tr>
+<td>S5.4</td>
+<td>Boot</td>
+<td>QEMU kernel example and keel audit</td>
+<td>KEEL-086, KEEL-087</td>
+</tr>
+</tbody>
+</table>
+<h4 id="w6-tooling-and-std">W6: Tooling and Std</h4>
+<p>fmt, doc, LSP, SARIF, cvc5 cross-checking, proof stability, strings, HashMap and the agent kit, so the language is pleasant to use every day.</p>
+<p><strong>Exit gate:</strong></p>
+<ul>
+<li>[ ] LSP shows proof status in VS Code and Neovim</li>
+<li>[ ] Nightly stability run with 0 flaky proofs</li>
+<li>[ ] Agent kit validated: an agent completes 3 tickets end to end</li>
+<li>[ ] Benchmarks within 5% of C</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Name</th>
+<th>Delivers</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S6.1</td>
+<td>Editor experience</td>
+<td>fmt, doc, lsp</td>
+<td>KEEL-100, KEEL-101, KEEL-102</td>
+</tr>
+<tr>
+<td>S6.2</td>
+<td>Std for real programs</td>
+<td>str, HashMap</td>
+<td>KEEL-093, KEEL-095</td>
+</tr>
+<tr>
+<td>S6.3</td>
+<td>Assurance and agents</td>
+<td>stability, cvc5 cross-check, SARIF, agent kit, benchmarks</td>
+<td>KEEL-043, KEEL-061, KEEL-104, KEEL-105</td>
+</tr>
+</tbody>
+</table>
+<h4 id="w7-self-hosting">W7: Self-Hosting</h4>
+<p>The compiler is rewritten in Keel, reaches a fixed point, ships a C bootstrap seed, and proves its first laws about itself.</p>
+<p><strong>Exit gate:</strong></p>
+<ul>
+<li>[ ] stage2 == stage3 byte for byte</li>
+<li>[ ] Seed builds with only cc + Z3</li>
+<li>[ ] Lexer laws proven in Keel</li>
+<li>[ ] C++ compiler retired</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Name</th>
+<th>Delivers</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S7.1</td>
+<td>Self-host the lexer</td>
+<td>Gap audit, lexer port</td>
+<td>KEEL-110, KEEL-111</td>
+</tr>
+<tr>
+<td>S7.2</td>
+<td>Self-host the front end</td>
+<td>Parser, resolver, types, ownership</td>
+<td>KEEL-112, KEEL-113</td>
+</tr>
+<tr>
+<td>S7.3</td>
+<td>Self-host the back end</td>
+<td>VC gen, Z3 FFI, C backend, driver, fixed point</td>
+<td>KEEL-114, KEEL-115</td>
+</tr>
+<tr>
+<td>S7.4</td>
+<td>Retire C++</td>
+<td>Seed, retirement, first compiler laws proven</td>
+<td>KEEL-116, KEEL-117</td>
+</tr>
+</tbody>
+</table>
+<h4 id="w8-concurrency-and-kernel">W8: Concurrency and Kernel</h4>
+<p>Effects, atomics, locks, interrupt rules, and a toy microkernel with a verified page allocator and scheduler.</p>
+<p><strong>Exit gate:</strong></p>
+<ul>
+<li>[ ] IRQ handler calling a blocking fn is rejected</li>
+<li>[ ] Page allocator never double-allocates (proven)</li>
+<li>[ ] Round-robin scheduler fairness law proven</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Name</th>
+<th>Delivers</th>
+<th>Tickets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S8.1</td>
+<td>Effects</td>
+<td>Effect annotations and checking</td>
+<td>KEEL-120</td>
+</tr>
+<tr>
+<td>S8.2</td>
+<td>Shared state</td>
+<td>Atomics and SpinLock with ghost tokens</td>
+<td>KEEL-121, KEEL-122</td>
+</tr>
+<tr>
+<td>S8.3</td>
+<td>Interrupts</td>
+<td>IRQ rules</td>
+<td>KEEL-123</td>
+</tr>
+<tr>
+<td>S8.4</td>
+<td>Microkernel</td>
+<td>Verified allocator and scheduler</td>
+<td>KEEL-124</td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-dependencies">11. Dependencies</h2>
+<table>
+<thead>
+<tr>
+<th>Dependency</th>
+<th>Version policy</th>
+<th>Used for</th>
+<th>Risk</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Z3</td>
+<td>Pinned minor version</td>
+<td>Proofs</td>
+<td>R-01, R-02 in RISKS</td>
+</tr>
+<tr>
+<td>cvc5</td>
+<td>Pinned (W6+)</td>
+<td>Cross-checking</td>
+<td>low</td>
+</tr>
+<tr>
+<td>C compiler (gcc/clang)</td>
+<td>gcc ≥ 11, clang ≥ 14</td>
+<td>Build the compiler and generated C</td>
+<td>R-05</td>
+</tr>
+<tr>
+<td>CMake</td>
+<td>≥ 3.25</td>
+<td>Build</td>
+<td>low</td>
+</tr>
+<tr>
+<td>doctest, RapidCheck</td>
+<td>Vendored / FetchContent</td>
+<td>Tests</td>
+<td>low</td>
+</tr>
+<tr>
+<td>CBMC</td>
+<td>Latest stable (W5+)</td>
+<td>Verifying <code>rt/</code></td>
+<td>low</td>
+</tr>
+<tr>
+<td>QEMU</td>
+<td>Latest stable (W5+)</td>
+<td>Kernel CI</td>
+<td>low</td>
+</tr>
+<tr>
+<td>Python 3 + <code>markdown</code></td>
+<td>Docs site only</td>
+<td><code>tools/site/build.py</code></td>
+<td>low</td>
+</tr>
+</tbody>
+</table>
+<h2 id="12-risks">12. Risks</h2>
+<p>Maintained in <a href="../living/RISKS.html"><code>living/RISKS.md</code></a>. The top three at baseline are: SMT instability (R-01), unsoundness in the VC generator (R-02), and scope creep delaying self-hosting (R-07).</p>
+<h2 id="13-success-metrics">13. Success metrics</h2>
+<p>See <a href="00-problem-statement.html#7-how-we-will-know-it-worked">Problem Statement §7</a>. They are reviewed at every wave exit and recorded in the DEVLOG.</p>
+<h2 id="14-open-questions">14. Open questions</h2>
+<p>Tracked in <a href="../living/OPEN_QUESTIONS.html"><code>living/OPEN_QUESTIONS.md</code></a>. Each one is resolved by an ADR.</p><p class="srcline">Source: <code>docs/03-prd.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#1-summary">1. Summary</a></li><li class="l2"><a href="#2-problem">2. Problem</a></li><li class="l2"><a href="#3-goals-and-non-goals">3. Goals and non-goals</a></li><li class="l2"><a href="#4-personas">4. Personas</a></li><li class="l2"><a href="#5-functional-requirements">5. Functional requirements</a></li><li class="l2"><a href="#6-non-functional-requirements">6. Non-functional requirements</a></li><li class="l2"><a href="#7-delivery-model">7. Delivery model</a></li><li class="l2"><a href="#8-epics">8. Epics</a></li><li class="l2"><a href="#9-user-stories">9. User stories</a></li><li class="l3"><a href="#e01-foundations-and-process">E01: Foundations and Process</a></li><li class="l3"><a href="#e02-front-end-lexer-and-parser">E02: Front End: Lexer and Parser</a></li><li class="l3"><a href="#e03-semantic-analysis">E03: Semantic Analysis</a></li><li class="l3"><a href="#e04-verification-engine">E04: Verification Engine</a></li><li class="l3"><a href="#e05-code-generation-driver-and-runtime">E05: Code Generation, Driver and Runtime</a></li><li class="l3"><a href="#e06-ownership-and-memory">E06: Ownership and Memory</a></li><li class="l3"><a href="#e07-systems-layer">E07: Systems Layer</a></li><li class="l3"><a href="#e08-standard-library">E08: Standard Library</a></li><li class="l3"><a href="#e09-developer-tooling">E09: Developer Tooling</a></li><li class="l3"><a href="#e10-self-hosting">E10: Self-Hosting</a></li><li class="l3"><a href="#e11-concurrency-effects-and-kernel">E11: Concurrency, Effects and Kernel</a></li><li class="l2"><a href="#10-waves">10. Waves</a></li><li class="l3"><a href="#wave-exit-gates-and-slices">Wave exit gates and slices</a></li><li class="l2"><a href="#11-dependencies">11. Dependencies</a></li><li class="l2"><a href="#12-risks">12. Risks</a></li><li class="l2"><a href="#13-success-metrics">13. Success metrics</a></li><li class="l2"><a href="#14-open-questions">14. Open questions</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

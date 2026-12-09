@@ -1,0 +1,7 @@
+fn helper() -> u32
+    ensures result == 9
+= 9
+
+pub fn nine() -> u32
+    ensures result == 9
+= helper()

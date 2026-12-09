@@ -1,0 +1,3 @@
+pub fn unwrap(self) -> T
+    requires self != None
+    ensures Some(result) == self

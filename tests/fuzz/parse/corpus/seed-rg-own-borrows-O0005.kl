@@ -1,0 +1,53 @@
+// O0005 (KEEL-072, keel-ownership(7) rule 4): a second-class type (one that contains a
+// reference) as a field, a payload or an array element.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0005 @ 17:8
+// EXPECT-CODE: O0005 @ 21:8
+// EXPECT-CODE: O0005 @ 25:8
+// EXPECT-CODE: O0005 @ 29:8
+// EXPECT-CODE: O0005 @ 33:8
+// EXPECT-CODE: O0005 @ 37:8
+// EXPECT-CODE: O0005 @ 41:12
+// EXPECT-CODE: O0005 @ 45:9
+// EXPECT-CODE: O0005 @ 46:13
+// EXPECT-CODE: O0005 @ 50:13
+// EXPECT-CODE: O0005 @ 53:20
+struct Ref {
+    r: &u32
+}
+
+struct MutRef {
+    r: &mut u32
+}
+
+struct Text {
+    s: str
+}
+
+struct View {
+    v: &[u8]
+}
+
+struct Maybe {
+    o: Option<&u32>
+}
+
+struct Many {
+    a: [&u32; 2]
+}
+
+struct Outer {
+    inner: Ref
+}
+
+enum E {
+    Has(&u32)
+    Two(u8, str)
+}
+
+fn arrays(x: &u32) {
+    let a = [x, x]
+}
+
+fn array_parameter(a: [&u32; 2]) {}

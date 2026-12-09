@@ -1,0 +1,16 @@
+use geo
+use geo.{shown, hidden}
+use goe
+use geo.{shown}
+use geo.{nothing}
+use relay.{Pt}                  // imported there, not defined there
+
+fn main() {
+    let p = geo.Pt.origin()
+    let q = geo.Pt { x: 1, y: 2 }
+    let b = p.y
+    let c = p.secret()
+    let d = geo.Pt.make()
+    let t = geo.hidden()
+    let u = geo.nothing()
+}

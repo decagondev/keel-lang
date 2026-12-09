@@ -1,0 +1,42 @@
+// must_fail (KEEL-128): two equal seqs, or maps, are one value to the prover, so whatever is
+// said of one is said of the other. Nothing is known of a seq outside its indices, or of a map
+// outside its keys: what an operation would leave there must not tell two equal values apart,
+// or the prover could prove false. Each `ensures false` stays unproven.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 13:13
+// EXPECT-CODE: V0002 @ 23:13
+// EXPECT-CODE: V0002 @ 30:13
+// EXPECT-CODE: V0002 @ 37:13
+lemma removed(m: map<u32, u32>, k: u32)
+    requires !m.contains(k)
+    ensures false
+{
+    let a = m.insert(k, 1).remove(k)
+    let b = m.insert(k, 2).remove(k)
+    assert a == b
+}
+
+/// Two slices with the same element, from places with different neighbours.
+lemma sliced(s: seq<u8>, t: seq<u8>)
+    requires s.len >= 2 && t.len >= 2 && s[1] == t[1] && s[0] != t[0]
+    ensures false
+{
+    assert s[1..2] == t[1..2]
+}
+
+lemma updated(s: seq<u8>, t: seq<u8>)
+    requires s.len == 1 && t.len == 1
+    ensures false
+{
+    assert s.update(0, 5) == t.update(0, 5)
+}
+
+lemma pushed(s: seq<u8>, t: seq<u8>)
+    requires s.len == 0 && t.len == 0
+    ensures false
+{
+    assert s.push(1) == t.push(1)
+}
+
+fn main() {}

@@ -1,0 +1,18 @@
+# keel-fmt(1) --check and paths (KEEL-100): a directory is searched for .kl files at any depth
+# (skipping hidden ones); --check writes nothing, prints each file that would change and exits 1;
+# keel fmt then writes them; --check again exits 0; a file with a syntax error is left alone with
+# exit 1 while the others are still formatted; no keel.toml and no paths is D0003, exit 2; an
+# unknown option is exit 2.
+# RUN: mkdir -p d/sub d/.hidden && printf 'fn  f()->u32=1\n' > d/a.kl && printf 'fn g() -> u32 = 2\n' > d/sub/b.kl && printf 'fn  h()->u32=3\n' > d/sub/c.kl && printf 'fn  x()=1\n' > d/.hidden/x.kl && %{keel} fmt --check d; echo "check: $?"; %{keel} fmt d; echo "fmt: $?"; cat d/a.kl d/sub/c.kl d/.hidden/x.kl; %{keel} fmt --check d; echo "again: $?"; printf 'fn  y( = 1\n' > d/e.kl && printf 'fn  z()->u32=4\n' > d/f.kl && %{keel} fmt d > /dev/null 2>&1; echo "error: $?"; cat d/f.kl; %{keel} fmt > /dev/null 2>&1; echo "no package: $?"; %{keel} fmt --force d > /dev/null 2>&1; echo "bad option: $?"
+# EXPECT-OUT: d/a.kl
+# EXPECT-OUT: d/sub/c.kl
+# EXPECT-OUT: check: 1
+# EXPECT-OUT: fmt: 0
+# EXPECT-OUT: fn f() -> u32 = 1
+# EXPECT-OUT: fn h() -> u32 = 3
+# EXPECT-OUT: fn  x()=1
+# EXPECT-OUT: again: 0
+# EXPECT-OUT: error: 1
+# EXPECT-OUT: fn z() -> u32 = 4
+# EXPECT-OUT: no package: 2
+# EXPECT-OUT: bad option: 2

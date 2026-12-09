@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-083: Layout attributes · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E07</h4><a href="../../epics/E07-systems/KEEL-080-trusted-fn-trusted-blocks-assume-raw-pointers.html">KEEL-080: trusted fn, trusted blocks, assume, raw pointers</a><a href="../../epics/E07-systems/KEEL-081-extern-c-ffi.html">KEEL-081: extern C FFI</a><a href="../../epics/E07-systems/KEEL-082-inline-assembly.html">KEEL-082: Inline assembly</a><a class="current" href="../../epics/E07-systems/KEEL-083-layout-attributes.html">KEEL-083: Layout attributes</a><a href="../../epics/E07-systems/KEEL-084-freestanding-target-cbmc-verified-rt.html">KEEL-084: Freestanding target, CBMC-verified rt</a><a href="../../epics/E07-systems/KEEL-085-std-mmio-reg-t.html">KEEL-085: std.mmio: Reg&lt;T&gt;</a><a href="../../epics/E07-systems/KEEL-086-bootable-hello-kernel-in-qemu.html">KEEL-086: Bootable hello kernel in QEMU</a><a href="../../epics/E07-systems/KEEL-087-keel-audit.html">KEEL-087: keel audit</a><a href="../../epics/E07-systems/KEEL-088-bitvector-proof-mode.html">KEEL-088: @bitvector proof mode</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E07-systems</div><h1 id="keel-083-layout-attributes">KEEL-083: Layout attributes</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E07 Systems Layer</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W5 Systems Layer</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S5.2 Hardware control</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-07.1: as an OS engineer, I want inline asm, MMIO and exact layouts, so that I can write drivers and kernels</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="../E05-backend/KEEL-057-c-backend-structs-enums-match.html">KEEL-057</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>@repr(C), @packed, @align(N), @section, @naked, @export with static layout checks.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Write or update these man pages and get them reviewed <strong>before</strong> writing code (ADR-0009):</p>
+<ul>
+<li><a href="../../manual/keel-layout.7.html">keel-layout(7)</a></li>
+</ul>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] Manual first: keel-layout(7)</li>
+<li>[x] Attribute parsing and validation</li>
+<li>[x] Layout computation</li>
+<li>[x] Static assertions: <code>const _ = assert(size_of&lt;T&gt;() == 8)</code></li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li>Layout matches C for all @repr(C) tests</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Law: Keel size/align equals C's for repr(C) structs (differential)</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<p>Done 2026-11-24. <strong>Layout matches C for every @repr(C) test.</strong> Each @repr(C) typedef in the emitted C carries a <code>_Static_assert</code> of Keel's size and alignment, and all of them are emitted, so every build checks Keel against the C compiler. The law LAYOUT-001 (<code>regress/cgen/layout-law.ktest</code>) adds 600 random packed, aligned and nested types under gcc and clang.</p>
+<ul>
+<li><strong><code>@repr(C)</code> structs and fieldless enums:</strong></li>
+<li>Their fields are C-layout types.</li>
+<li>They cross the C ABI by value and by pointer. libc <code>div</code> returns a <code>div_t</code> (<code>run/layout.kl</code>).</li>
+<li><strong><code>@packed</code> and <code>@align(N)</code>:</strong></li>
+<li>A reference to a packed field is refused.</li>
+<li>A packed struct holding an <code>@align</code> type is refused: gcc warns on it under <code>-Werror</code>, clang does not, and the random law found it.</li>
+<li><strong><code>@section(".name")</code> and <code>@naked</code>:</strong></li>
+<li>Placed consts are <code>used</code> static objects: the Multiboot header's 12 bytes at alignment 4 (<code>run/layout-freestanding.ktest</code>).</li>
+<li>Naked trusted fns compile to their asm alone.</li>
+<li><strong><code>size_of::&lt;T&gt;()</code> and <code>align_of::&lt;T&gt;()</code></strong> for C-layout types, and <code>const _ = assert(cond)</code> checked at compile time (T0013).</li>
+<li><strong>Decided with the project lead:</strong></li>
+<li><code>const _ = assert(size_of::&lt;T&gt;() == 8)</code> with <code>::&lt;T&gt;</code>;</li>
+<li><code>size_of</code> of C-layout types only;</li>
+<li>fieldless 4-byte @repr(C) enums;</li>
+<li>@repr(C) structs by value and by pointer across the ABI.</li>
+<li><strong>Tests:</strong></li>
+<li><code>run/layout.kl</code> (the matrix), <code>run/layout-freestanding.ktest</code>, <code>regress/cgen/layout-law.ktest</code> and the golden <code>regress/cgen/layout.ktest</code>;</li>
+<li><code>regress/types/data/layout.kl</code> (29 refusals), <code>layout-assert.kl</code>, <code>layout-messages.ktest</code> and <code>regress/parse/const-assert.kl</code>;</li>
+<li><code>proofs/must_pass/layout.kl</code> and <code>proofs/must_fail/layout-soundness.kl</code>;</li>
+<li>a fmt unit test.</li>
+<li>Mutation testing: 41 mutants, all caught.</li>
+<li><strong>Ledger:</strong> LAYOUT-001 to LAYOUT-004.</li>
+<li><strong>Not done here:</strong></li>
+<li><code>@export</code> on consts, <code>@copy</code>, <code>@inline</code>/<code>@noinline</code>, <code>@panic_handler</code> (KEEL-084), <code>@may_diverge</code>, <code>@bitvector</code> (KEEL-088) and <code>@timeout</code>;</li>
+<li>tagged-union @repr(C) enums.</li>
+</ul><p class="srcline">Source: <code>epics/E07-systems/KEEL-083-layout-attributes.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

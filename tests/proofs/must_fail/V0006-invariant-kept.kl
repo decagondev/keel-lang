@@ -1,0 +1,33 @@
+// must_fail V0006: an invariant one iteration breaks, at the end of the body and at a `continue`
+// (which must re-establish it too: keel-control(7) BREAK, CONTINUE, RETURN).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0006 @ 13:19
+// EXPECT-CODE: V0006 @ 27:19
+fn doubles(n: u32) -> u32
+    requires n < 100
+{
+    var i: u32 = 0
+    var s: u32 = 0
+    while i < n
+        invariant s <= i
+        decreases n - i
+    {
+        s += 2
+        i += 1
+    }
+    s
+}
+
+fn skips(n: u32) -> u32
+    requires n < 100
+{
+    var s: u32 = 0
+    for i in 0..n
+        invariant s == i
+    {
+        if i == 3 { continue }
+        s += 1
+    }
+    s
+}

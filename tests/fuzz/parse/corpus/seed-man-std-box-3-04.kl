@@ -1,0 +1,2 @@
+pub fn get(&self) -> &T
+    ensures *result == self.view()

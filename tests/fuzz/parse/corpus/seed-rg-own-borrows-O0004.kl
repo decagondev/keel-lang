@@ -1,0 +1,80 @@
+// O0004 (KEEL-072): a move out of a place, or an assignment to it, while a `&` loan of an
+// overlapping place is still in use. One trap per function.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0004 @ 23:5
+// EXPECT-CODE: O0004 @ 30:5
+// EXPECT-CODE: O0004 @ 37:5
+// EXPECT-CODE: O0004 @ 44:5
+// EXPECT-CODE: O0004 @ 50:5
+// EXPECT-CODE: O0004 @ 57:10
+// EXPECT-CODE: O0004 @ 71:9
+// EXPECT-CODE: O0004 @ 78:5
+struct P {
+    a: u32
+    b: u32
+}
+
+fn keep(o: Option<&mut u32>) {}
+
+fn assign_while_shared() {
+    var n: u32 = 1
+    let r = &n
+    n = 2
+    let k = *r
+}
+
+fn op_assign_while_shared() {
+    var n: u32 = 1
+    let r = &n
+    n += 1
+    let k = *r
+}
+
+fn field_assign_while_shared() {
+    var p = P { a: 1, b: 2 }
+    let r = &p
+    p.a = 3
+    let k = r.b
+}
+
+fn whole_assign_while_field_shared() {
+    var p = P { a: 1, b: 2 }
+    let r = &p.b
+    p = P { a: 0, b: 0 }
+    let k = *r
+}
+
+fn element_assign_while_shared(a: &mut [u32; 4]) {
+    let r = &a[0]
+    a[3] = 1
+    let k = *r
+}
+
+fn move_while_shared(m: &mut u32) {
+    var o: Option<&mut u32> = Some(m)
+    let r = &o
+    keep(o)
+    let same = match *r {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+fn assign_in_a_loop_while_shared() {
+    var n: u32 = 1
+    let r = &n
+    var i: u32 = 0
+    while i < 2
+        decreases 2 - i
+    {
+        n = i
+        i += *r
+    }
+}
+
+fn through_a_parameter(p: &mut P) {
+    let r = &p.a
+    p.a = 2
+    let k = *r
+}

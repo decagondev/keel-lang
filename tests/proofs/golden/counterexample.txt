@@ -1,0 +1,25 @@
+error[V0003]: arithmetic overflow possible
+ --> Inputs/counterexample.kl:4:13
+  |
+4 |     let s = a + 1
+  |             ^^^^^ u32 addition may overflow
+  = counterexample: a = 4294967295
+  = help: add a `requires` that bounds the operands, widen the type, or use a wrapping operator (`+%`) if wrapping is meant
+
+error[V0003]: arithmetic overflow possible
+ --> Inputs/counterexample.kl:5:13
+  |
+5 |     let t = s * 2
+  |             ^^^^^ u32 multiplication may overflow
+  = counterexample: a = 2147483647, s = 2147483648
+  = help: add a `requires` that bounds the operands, widen the type, or use a wrapping operator (`+%`) if wrapping is meant
+
+error[V0003]: arithmetic overflow possible
+ --> Inputs/counterexample.kl:6:5
+  |
+6 |     t + b
+  |     ^^^^^ u32 addition may overflow
+  = counterexample: a = 0, b = 4294967294, s = 1, t = 2
+  = help: add a `requires` that bounds the operands, widen the type, or use a wrapping operator (`+%`) if wrapping is meant
+
+3 errors

@@ -1,0 +1,16 @@
+# KEEL-082's acceptance (keel-trusted(7) INLINE ASSEMBLY): kernel code with cli, sti, hlt and
+# outb compiles freestanding for x86_64 with gcc and clang, and wfi, rdcycle and ecall with named
+# registers for riscv64 with clang; -Werror -pedantic hold, and each instruction is in the
+# compiler's assembly. A bootable image comes with --target freestanding-* (KEEL-084).
+# RUN: %{keel} build --emit c %S/Inputs/asm/kernel_x86.kl >/dev/null && for cc in gcc clang; do $cc -ffreestanding -std=c11 -O1 -Wall -Wextra -Werror -pedantic -S .keel/build/c/kernel_x86.c -o x.s && for i in outb sti cli hlt; do grep -qw $i x.s && echo "$cc $i"; done; done; %{keel} build --emit c %S/Inputs/asm/kernel_riscv.kl >/dev/null && clang --target=riscv64-unknown-elf -ffreestanding -std=c11 -O1 -Wall -Wextra -Werror -pedantic -S .keel/build/c/kernel_riscv.c -o r.s && for i in wfi rdcycle ecall; do grep -qw $i r.s && echo "riscv64 $i"; done
+# EXPECT-OUT: gcc outb
+# EXPECT-OUT: gcc sti
+# EXPECT-OUT: gcc cli
+# EXPECT-OUT: gcc hlt
+# EXPECT-OUT: clang outb
+# EXPECT-OUT: clang sti
+# EXPECT-OUT: clang cli
+# EXPECT-OUT: clang hlt
+# EXPECT-OUT: riscv64 wfi
+# EXPECT-OUT: riscv64 rdcycle
+# EXPECT-OUT: riscv64 ecall

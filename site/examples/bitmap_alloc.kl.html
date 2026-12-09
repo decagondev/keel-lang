@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bitmap_alloc.kl · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="active" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Examples</h4><a href="../examples/README.html">Examples</a><a href="../examples/kernel/hello/README.html">Hello kernel example</a><a href="../examples/add.kl.html">add.kl</a><a href="../examples/basics.kl.html">basics.kl</a><a href="../examples/binary_search.kl.html">binary_search.kl</a><a class="current" href="../examples/bitmap_alloc.kl.html">bitmap_alloc.kl</a><a href="../examples/chek/AGENTS.html">AGENTS.md: rules for AI agents working on `chek`</a><a href="../examples/chek/src/main.kl.html">main.kl</a><a href="../examples/door.kl.html">door.kl</a><a href="../examples/hello.kl.html">hello.kl</a><a href="../examples/kernel/hello/src/main.kl.html">main.kl</a><a href="../examples/max_of.kl.html">max_of.kl</a><a href="../examples/overflow_bug.kl.html">overflow_bug.kl</a><a href="../examples/parse_u32.kl.html">parse_u32.kl</a><a href="../examples/ring.kl.html">ring.kl</a><a href="../examples/stats/src/main.kl.html">main.kl</a><a href="../examples/stats/src/math/mean.kl.html">mean.kl</a><a href="../examples/stats/src/math/sum.kl.html">sum.kl</a><a href="../examples/sum.kl.html">sum.kl</a><a href="../examples/uart.kl.html">uart.kl</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../index.html">keel</a> / examples</div><h1 id="bitmap_allockl">bitmap_alloc.kl</h1>
+<pre><code class="language-keel">// examples/bitmap_alloc.kl: a frame allocator that provably never
+// hands out a frame twice and never frees a free frame.
+
+pub const FRAMES: usize = 1024
+
+pub struct FrameMap {
+    used: [bool; FRAMES]
+}
+
+pub fn new() -&gt; FrameMap = FrameMap { used: [false; FRAMES] }
+
+impl FrameMap {
+    /// Allocates a free frame and marks it used.
+    pub fn alloc(&amp;mut self) -&gt; Option&lt;usize&gt;
+        ensures match result {
+            Some(f) =&gt; f &lt; FRAMES &amp;&amp;
+                !old(self.used[f]) &amp;&amp;
+                self.used[f] &amp;&amp;
+                (forall g in 0..FRAMES: g != f ==&gt; self.used[g] == old(self.used[g]))
+            None =&gt; forall g in 0..FRAMES: self.used[g] &amp;&amp; self.used[g] == old(self.used[g])
+        }
+    {
+        for f in 0..FRAMES
+            invariant forall g in 0..f: self.used[g]
+            invariant forall g in 0..FRAMES: self.used[g] == old(self.used[g])
+        {
+            if !self.used[f] {
+                self.used[f] = true
+                return Some(f)
+            }
+        }
+        None
+    }
+
+    /// Frees a frame. Freeing a free frame does not compile.
+    pub fn free(&amp;mut self, f: usize)
+        requires f &lt; FRAMES &amp;&amp; self.used[f]
+        ensures !self.used[f]
+        ensures forall g in 0..FRAMES: g != f ==&gt; self.used[g] == old(self.used[g])
+    {
+        self.used[f] = false
+    }
+}
+</code></pre>
+<p><a href="README.html">Back to examples</a></p><p class="srcline">Source: <code>examples/bitmap_alloc.kl</code> · edit the markdown, then rebuild the site</p></main>
+  
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

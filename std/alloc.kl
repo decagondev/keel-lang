@@ -1,0 +1,20 @@
+// std.alloc: what an allocator is, and the system's (std.alloc(3), KEEL-074). Code that allocates
+// takes `a: &mut A` with `A: Alloc`. In W4 only std implements Alloc: an allocator of your own
+// needs trusted code, which comes with W5.
+
+/// What an allocator is: holding one is the capability to allocate.
+pub trait Alloc {}
+
+/// The system's allocator: the C `malloc` and `free` of a hosted program.
+pub struct SysAlloc {
+    hosted: bool
+}
+
+impl SysAlloc {
+    pub fn new() -> SysAlloc = SysAlloc { hosted: true }
+}
+
+impl Alloc for SysAlloc {}
+
+/// Running out of memory: a value, never a crash.
+pub enum AllocError { OutOfMemory }

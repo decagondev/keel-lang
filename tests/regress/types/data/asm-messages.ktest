@@ -1,0 +1,23 @@
+# What keel-trusted(7) INLINE ASSEMBLY's refusals say (KEEL-082). asm.kl and asm-syntax.kl pin
+# codes and places; the messages say which rule, and what to write instead.
+# RUN: { %{keel} check %S/asm.kl; %{keel} check --stop-after=parse %S/../../parse/asm-syntax.kl; } 2>&1 | grep -E '^error|help:' | sed 's/^ *//' | sort -u | grep -E 'trusted code|names operand 5|lone|which a register|writes a place|named twice|not a register|contract cannot|asm operand|help: name a|help: use .inout|help: an operand'
+# EXPECT-OUT: = help: an operand is an integer, a `bool` or a raw pointer (keel-trusted(7) INLINE ASSEMBLY)
+# EXPECT-OUT: = help: an operand's register cannot also be clobbered: the compiler already knows it changes
+# EXPECT-OUT: = help: name a `var`, a field or element of one, or `*p` of a `*mut`
+# EXPECT-OUT: = help: run it as a statement of the trusted code, and state what it did with `assume`
+# EXPECT-OUT: = help: use `inout` for a register read and written
+# EXPECT-OUT: error[P0002]: expected an asm operand (`in`, `out`, `inout` or `clobber`), found `foo`
+# EXPECT-OUT: error[T0001]: `1x` is not a register
+# EXPECT-OUT: error[T0001]: `a-b` is not a register
+# EXPECT-OUT: error[T0001]: `me mory` is not a register or `memory`
+# EXPECT-OUT: error[T0001]: an asm operand is a `&u8`, which a register cannot hold
+# EXPECT-OUT: error[T0001]: an asm operand is a `P`, which a register cannot hold
+# EXPECT-OUT: error[T0001]: an asm operand is a `[u8; 4]`, which a register cannot hold
+# EXPECT-OUT: error[T0001]: an asm operand is a `str`, which a register cannot hold
+# EXPECT-OUT: error[T0001]: an asm runs instructions: a contract cannot
+# EXPECT-OUT: error[T0001]: the register `eax` is named twice in this asm
+# EXPECT-OUT: error[T0001]: this asm template is malformed: `{5}` names operand 5, and the asm has 1 operand (clobbers not counted)
+# EXPECT-OUT: error[T0001]: this asm template is malformed: a lone `}`: write `}}` for a brace
+# EXPECT-OUT: error[T0006]: an asm's `inout` writes a place, and this is a value
+# EXPECT-OUT: error[T0006]: an asm's `out` writes a place, and this is a value
+# EXPECT-OUT: error[T0011]: `asm` is trusted code's

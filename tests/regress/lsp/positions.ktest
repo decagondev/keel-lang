@@ -1,0 +1,4 @@
+# keel-lsp(1) Positions (KEEL-102): after a 4-byte character (two UTF-16 units) and a 2-byte one,
+# in UTF-16 and in UTF-8 when the client offers it, with a ranged change: the same answers.
+# RUN: cp %S/Inputs/text.kl . && (echo init; cat %S/Inputs/positions.lsp) > u16.lsp && (echo init utf-8; cat %S/Inputs/positions.lsp) > u8.lsp && %{python} %S/client.py %{keel} u16.lsp > u16.txt && cp %S/Inputs/text.kl . && %{python} %S/client.py %{keel} u8.lsp > u8.txt && tail -n +3 u16.txt > a && tail -n +3 u8.txt > b && diff a b && cat u16.txt
+# EXPECT-OUT-FILE: golden/positions.txt

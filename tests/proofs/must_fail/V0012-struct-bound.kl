@@ -1,0 +1,28 @@
+// must_fail V0012: a bounded struct's invariant, which calls its bound's method, broken by a
+// generic constructor (KEEL-095); struct-bound.kl is the one that keeps it.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0012 @ 22:34
+trait Key {
+    fn key(&self) -> u64
+}
+
+impl Key for u64 {
+    fn key(&self) -> u64 = *self % 7
+}
+
+struct Keyed<K: Key> {
+    k: K
+    h: u64
+} invariant h == k.key()
+
+impl<K: Key + Copy> Keyed<K> {
+    fn new(k: K) -> Keyed<K> = Keyed { k: k, h: k.key() }
+
+    fn wrong(k: K) -> Keyed<K> = Keyed { k: k, h: 0 }
+}
+
+fn main() {
+    let a = Keyed.new(9u64)
+    let b = Keyed.wrong(7u64)
+}

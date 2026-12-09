@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello kernel example · Keel</title>
+<link rel="stylesheet" href="../../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../../index.html">Home</a><a class="" href="../../../manual/keel-tour.7.html">Tour</a><a class="" href="../../../manual/README.html">Manual</a><a class="" href="../../../api/std/index.html">API</a><a class="" href="../../../docs/README.html">Design</a><a class="" href="../../../epics/README.html">Plan</a><a class="" href="../../../devlog.html">Devlog</a><a class="active" href="../../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Examples</h4><a href="../../../examples/README.html">Examples</a><a class="current" href="../../../examples/kernel/hello/README.html">Hello kernel example</a><a href="../../../examples/add.kl.html">add.kl</a><a href="../../../examples/basics.kl.html">basics.kl</a><a href="../../../examples/binary_search.kl.html">binary_search.kl</a><a href="../../../examples/bitmap_alloc.kl.html">bitmap_alloc.kl</a><a href="../../../examples/chek/AGENTS.html">AGENTS.md: rules for AI agents working on `chek`</a><a href="../../../examples/chek/src/main.kl.html">main.kl</a><a href="../../../examples/door.kl.html">door.kl</a><a href="../../../examples/hello.kl.html">hello.kl</a><a href="../../../examples/kernel/hello/src/main.kl.html">main.kl</a><a href="../../../examples/max_of.kl.html">max_of.kl</a><a href="../../../examples/overflow_bug.kl.html">overflow_bug.kl</a><a href="../../../examples/parse_u32.kl.html">parse_u32.kl</a><a href="../../../examples/ring.kl.html">ring.kl</a><a href="../../../examples/stats/src/main.kl.html">main.kl</a><a href="../../../examples/stats/src/math/mean.kl.html">mean.kl</a><a href="../../../examples/stats/src/math/sum.kl.html">sum.kl</a><a href="../../../examples/sum.kl.html">sum.kl</a><a href="../../../examples/uart.kl.html">uart.kl</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../../index.html">keel</a> / examples/kernel/hello</div><h1 id="hello-kernel">Hello kernel</h1>
+<p>A minimal x86_64 kernel. A multiboot 1 loader starts <code>boot.S</code>, which enters 64-bit mode and calls <code>kmain</code> in <code>src/main.kl</code>; everything from there is Keel. keel-examples(7) TUTORIAL walks through it.</p>
+<pre><code class="language-sh">keel build
+qemu-system-x86_64 -kernel .keel/build/hello-kernel.elf -serial stdio -display none \
+    -device isa-debug-exit,iobase=0xf4,iosize=0x04
+# hello from keel
+</code></pre>
+<p>When <code>kmain</code> returns, QEMU exits with status 33; after a panic, 35. CI boots it in <code>tools/ci/lane.sh boot</code>.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>keel.toml</code></td>
+<td>the freestanding-x86_64 target, the linker script and the boot file</td>
+</tr>
+<tr>
+<td><code>boot.S</code></td>
+<td>the multiboot header, page tables, long mode, the call of <code>kmain</code>, QEMU's exit</td>
+</tr>
+<tr>
+<td><code>link.ld</code></td>
+<td>the kernel at 1 MiB, the header first</td>
+</tr>
+<tr>
+<td><code>src/main.kl</code></td>
+<td>the serial driver and <code>kmain</code>, proven</td>
+</tr>
+</tbody>
+</table>
+<p>Trusted surface: <code>outb</code> and <code>inb</code>, one asm line each.</p><p class="srcline">Source: <code>examples/kernel/hello/README.md</code> · edit the markdown, then rebuild the site</p></main>
+  
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../../";</script>
+<script src="../../../assets/search-index.js"></script>
+<script src="../../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

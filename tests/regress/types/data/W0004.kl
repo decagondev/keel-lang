@@ -1,0 +1,10 @@
+// W0004 (KEEL-026): an arm after arms that already match everything it does is never reached.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-CODE: W0004 @ 8:43
+// EXPECT-CODE: W0004 @ 9:45
+// EXPECT-CODE: W0004 @ 10:53
+enum Shape { Circle(u32), Empty }
+fn ok(s: Shape) -> u32 = match s { Circle(r) if r > 1 => r, Circle(r) => r + 1, Empty => 0 }
+fn a(s: Shape) -> u32 = match s { _ => 1, Empty => 0 }
+fn b(x: u8) -> u8 = match x { 0..=200 => 0, 5 => 1, _ => 2 }
+fn c(o: Option<u8>) -> u8 = match o { Some(_) => 1, Some(3) => 3, None => 0 }

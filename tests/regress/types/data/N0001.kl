@@ -1,0 +1,19 @@
+// N0001 and N0002 (KEEL-026): a bare variant needs an expected enum that has it; two methods of
+// one name, and a method named as a field, are defined twice.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: N0002 @ 13:8
+// EXPECT-CODE: N0002 @ 15:8
+// EXPECT-CODE: N0001 @ 17:26
+// EXPECT-CODE: N0001 @ 18:17
+// EXPECT-CODE: N0001 @ 19:39
+enum Shape { Circle(u32), Empty }
+struct P { x: u8 }
+impl P {
+    fn x(&self) -> u8 = 0
+    fn y(&self) -> u8 = 0
+    fn y(&self) -> u8 = 1
+}
+fn a() -> bool { let s = Empty; true }
+fn b() -> u32 = Circle(3)
+fn c(o: Option<u8>) -> u8 = match o { Empty => 0, _ => 1 }

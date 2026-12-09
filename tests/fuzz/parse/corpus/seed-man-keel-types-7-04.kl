@@ -1,0 +1,5 @@
+type Port = u16 where self >= 1024
+
+type Even = u32 where self % 2 == 0
+
+type Index = usize where self < 64

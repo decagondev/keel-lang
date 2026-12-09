@@ -1,0 +1,11 @@
+# keel-audit(1) (KEEL-087): what keel audit refuses, with status 2: check's dumps and
+# --stop-after, a file with --std; and a program with errors in it is reported as keel check
+# reports it, with status 1 and no audit.
+# RUN: cd %S/Inputs && for a in --dump-ast --stop-after=parse; do %{keel} audit $a kinds.kl 2>&1; echo "rc=$?"; done; %{keel} audit --std kinds.kl 2>&1; echo "rc=$?"; printf 'fn main() {\n    let x: u8 = true\n}\n' > bad.kl; %{keel} audit bad.kl > out.txt 2>&1; echo "rc=$? $(grep -c '^error\[T' out.txt) $(grep -c 'code lines' out.txt)"; rm -f bad.kl out.txt
+# EXPECT-OUT: keel: unknown option `--dump-ast` for `keel audit`
+# EXPECT-OUT: rc=2
+# EXPECT-OUT: keel: unknown option `--stop-after=parse` for `keel audit`
+# EXPECT-OUT: rc=2
+# EXPECT-OUT: keel: `keel audit --std` audits std, so it takes no file or directory
+# EXPECT-OUT: rc=2
+# EXPECT-OUT: rc=1 1 0

@@ -1,0 +1,40 @@
+// std.spec: spec functions and lemmas over sequences (std.spec(3), KEEL-096). Ghost-only: nothing
+// here is compiled. Proven like any module, wherever it is imported.
+
+/// Every element is at most every later one (pairwise, so a proof needs no induction to use it).
+pub spec fn sorted(a: seq<int>) -> bool = forall i in 0..a.len: forall j in i..a.len: a[i] <= a[j]
+
+/// a[lo] + ... + a[hi - 1]; 0 when hi <= lo.
+pub spec fn sum(a: seq<int>, lo: int, hi: int) -> int
+    decreases hi - lo
+= if hi <= lo { 0 } else { sum(a, lo, hi - 1) + a[hi - 1] }
+
+/// How many of a[0], ..., a[n - 1] are x.
+pub spec fn count(a: seq<int>, x: int, n: int) -> nat
+    decreases n
+= if n <= 0 { 0 } else { count(a, x, n - 1) + (if a[n - 1] == x { 1 } else { 0 }) }
+
+/// The same elements, each as many times.
+pub spec fn is_permutation(a: seq<int>, b: seq<int>) -> bool =
+    a.len == b.len && (forall (x: int): count(a, x, a.len) == count(b, x, b.len))
+
+/// A part of a sorted sequence is sorted.
+pub lemma sorted_sub(a: seq<int>, i: int, j: int)
+    requires sorted(a) && 0 <= i <= j <= a.len
+    ensures sorted(a[i..j])
+{}
+
+/// Being a permutation of is transitive.
+pub lemma perm_trans(a: seq<int>, b: seq<int>, c: seq<int>)
+    requires is_permutation(a, b) && is_permutation(b, c)
+    ensures is_permutation(a, c)
+{}
+
+/// A sum splits at any point between its bounds (by induction on hi - k).
+pub lemma sum_split(a: seq<int>, lo: int, k: int, hi: int)
+    requires lo <= k <= hi
+    ensures sum(a, lo, hi) == sum(a, lo, k) + sum(a, k, hi)
+    decreases hi - k
+{
+    if k < hi { sum_split(a, lo, k, hi - 1) }
+}

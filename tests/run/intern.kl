@@ -1,0 +1,164 @@
+// run: std.intern (KEEL-128, std.intern(3)) on every compiler and level, and under ASan and UBSan:
+// 2000 names interned twice over, the second round giving back the first round's ids; every id's
+// text read back and compared with `==` on str; lookups of names that are there and are not; the
+// empty name; a StrMap counting words, a key's value replaced and the others kept.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 2000 names, again 2000 same, len 2000
+// EXPECT-OUT: texts 2000 equal, found 2000, absent 3
+// EXPECT-OUT: empty 2000 then 2000, len 2001
+// EXPECT-OUT: words 4, the 3, cat 2, sat 1, mat 1, missing 1
+// EXPECT-OUT: replaced the 9, cat 2
+use std.io
+use std.intern.{Interner, StrMap}
+use std.alloc.{AllocError, SysAlloc}
+use std.str.{StrBuf}
+
+/// Name i: "n" then its digits, built in b.
+fn name_of(a: &mut SysAlloc, b: &mut StrBuf, i: u64) -> bool {
+    *b = StrBuf.new()
+    let p = b.push_str(a, "n")
+    let q = b.push_u64(a, i)
+    p.is_ok() && q.is_ok()
+}
+
+fn names(a: &mut SysAlloc, t: &mut Interner) {
+    var b = StrBuf.new()
+    var made: u64 = 0
+    var same: u64 = 0
+    var i: u64 = 0
+    while i < 2000
+        invariant made <= i
+        decreases 2000 - i
+    {
+        if name_of(a, &mut b, i) {
+            match t.intern(a, b.as_str()) {
+                Ok(id) => if id as u64 == i { made += 1 }
+                Err(_) => {}
+            }
+        }
+        i += 1
+    }
+    i = 0
+    while i < 2000
+        invariant same <= i
+        decreases 2000 - i
+    {
+        if name_of(a, &mut b, i) {
+            match t.intern(a, b.as_str()) {
+                Ok(id) => if id as u64 == i { same += 1 }
+                Err(_) => {}
+            }
+        }
+        i += 1
+    }
+    io.print_u64(made)
+    io.print(" names, again ")
+    io.print_u64(same)
+    io.print(" same, len ")
+    io.print_u64(t.len() as u64)
+    io.println("")
+    var equal: u64 = 0
+    var found: u64 = 0
+    i = 0
+    while i < 2000
+        invariant equal <= i && found <= i
+        decreases 2000 - i
+    {
+        if name_of(a, &mut b, i) && (i as usize) < t.len() {
+            if t.text(i as u32) == b.as_str() { equal += 1 }
+            match t.get(b.as_str()) {
+                Some(id) => if id as u64 == i { found += 1 }
+                None => {}
+            }
+        }
+        i += 1
+    }
+    var absent: u64 = 0
+    if t.get("n2000").is_none() { absent += 1 }
+    if t.get("n").is_none() { absent += 1 }
+    if t.get("").is_none() { absent += 1 }
+    io.print("texts ")
+    io.print_u64(equal)
+    io.print(" equal, found ")
+    io.print_u64(found)
+    io.print(", absent ")
+    io.print_u64(absent)
+    io.println("")
+    let e1 = t.intern(a, "")
+    let e2 = t.intern(a, "")
+    io.print("empty ")
+    io.print_u64(e1.unwrap_or(0) as u64)
+    io.print(" then ")
+    io.print_u64(e2.unwrap_or(0) as u64)
+    io.print(", len ")
+    io.print_u64(t.len() as u64)
+    io.println("")
+}
+
+fn count_of(m: &StrMap<u64>, w: str) -> u64 = match m.get(w) {
+    Some(v) => v
+    None => 0
+}
+
+fn words(a: &mut SysAlloc, m: &mut StrMap<u64>) {
+    let text = "the cat sat on the mat the cat"
+    var i: usize = 0
+    var start: usize = 0
+    var missing: u64 = 0
+    while i <= text.len
+        invariant start <= i
+        decreases text.len + 1 - i
+    {
+        if i == text.len || text[i] == 32 {
+            if start < i && start < text.len && i <= text.len {
+                let w = text[start..i]
+                if w != "on" {
+                    let n = count_of(m, w)
+                    if n < 1000 { let _ = m.insert(a, w, n + 1) }
+                }
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if m.get("dog").is_none() { missing += 1 }
+    io.print("words ")
+    io.print_u64(m.len() as u64)
+    io.print(", the ")
+    io.print_u64(count_of(m, "the"))
+    io.print(", cat ")
+    io.print_u64(count_of(m, "cat"))
+    io.print(", sat ")
+    io.print_u64(count_of(m, "sat"))
+    io.print(", mat ")
+    io.print_u64(count_of(m, "mat"))
+    io.print(", missing ")
+    io.print_u64(missing)
+    io.println("")
+    let _ = m.insert(a, "the", 9)
+    io.print("replaced the ")
+    io.print_u64(count_of(m, "the"))
+    io.print(", cat ")
+    io.print_u64(count_of(m, "cat"))
+    io.println("")
+}
+
+fn main() {
+    var a = SysAlloc.new()
+    let made: Result<Interner, AllocError> = Interner.new(&mut a)
+    match made {
+        Ok(t) => {
+            var t2 = t
+            names(&mut a, &mut t2)
+        }
+        Err(_) => {}
+    }
+    let made2: Result<StrMap<u64>, AllocError> = StrMap.new(&mut a)
+    match made2 {
+        Ok(m) => {
+            var m2 = m
+            words(&mut a, &mut m2)
+        }
+        Err(_) => {}
+    }
+}

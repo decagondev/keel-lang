@@ -1,0 +1,51 @@
+error[D0003]: no keel.toml found
+  = help: run `keel new` or pass a file
+
+error[N0001]: unknown name `u32`
+ --> src/ring.kl:2:8
+  |
+2 |     buf: [u32; 64]
+  |           ^^^ not found in this scope
+
+note[W0100]: proof of `push` was flaky across seeds
+ --> src/ring.kl:6:4
+  |
+6 | fn push(r: &mut Ring, x: u32) {
+  |    ^^^^
+
+error[T0001]: function body has type `()`
+ --> src/ring.kl:6:31
+  |
+6 | fn push(r: &mut Ring, x: u32) {
+  |                               ^ expected `bool` (continues to line 8)
+ --> src/café.kl:1:1
+  |
+1 | let café = "⟂"
+  | --- declared elsewhere
+  = note: `push` is declared to return `bool`
+
+error[V0003]: arithmetic overflow possible
+ --> src/ring.kl:7:12
+  |
+3 |     head: u32
+  |     ---- `head` has no upper bound
+...
+7 |     r.buf[(r.head + r.len) % 64] = x
+  |            ^^^^^^^^^^^^^^ u32 addition may exceed u32.MAX
+  = counterexample: r.head = 4294967295, r.len = 1
+  = help: add `invariant head < 64` to struct Ring
+
+warning[W0001]: unused variable `café`
+ --> src/café.kl:1:5
+  |
+1 | let café = "⟂"
+  |     ^^^^ never read
+  = help: remove it or rename it to `_café`
+
+error[L0002]: unterminated string
+ --> src/café.kl:2:14
+  |
+2 | let s = "open
+  |              ^ string starts at column 9 and is never closed
+
+5 errors, 1 warning, 1 note

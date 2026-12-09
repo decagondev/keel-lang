@@ -1,0 +1,603 @@
+// std.slice: verified algorithms on slices (std.slice(3), KEEL-092). Everything is generic and
+// proven for each type it is used at. Only `swap` is trusted: the compiler writes it, so that
+// any `T` can be exchanged in place (keel-ownership(7) MOVES: Keel code cannot swap two elements
+// that may be one). The sorts are proven from its contract to leave a sorted permutation.
+
+// ---- The model
+
+/// x is at most y, by T's own order.
+pub spec fn le<T: Ord>(x: T, y: T) -> bool = x.cmp(&y) != Greater
+
+/// Every element of a[lo..hi] is at most every later one. Pairwise, so a proof uses it without
+/// induction; it fires on `le(a[i], a[j])`.
+pub spec fn sorted_between<T: Ord>(a: &[T], lo: int, hi: int) -> bool =
+    forall (i: int, j: int) @trigger(le(a[i], a[j])): lo <= i && i <= j && j < hi ==> le(a[i], a[j])
+
+/// Every element is at most every later one. Pairwise, so a proof uses it without induction; it
+/// fires on `le(a[i], a[j])`. Another module sees inside it with `reveal slice.sorted`.
+pub spec fn sorted<T: Ord>(a: &[T]) -> bool =
+    forall (i: int, j: int) @trigger(le(a[i], a[j])): 0 <= i && i <= j && j < a.len ==>
+    le(a[i], a[j])
+
+/// How many of a[0], ..., a[n - 1] are x.
+pub spec fn count<T>(a: &[T], x: T, n: int) -> nat
+    decreases n
+= if n <= 0 { 0 } else { count(a, x, n - 1) + (if a[n - 1] == x { 1 } else { 0 }) }
+
+/// The same elements, each as many times.
+pub spec fn is_permutation<T>(a: &[T], b: &[T]) -> bool =
+    a.len == b.len && (forall (x: T): count(a, x, a.len) == count(b, x, b.len))
+
+spec fn one(c: bool) -> int = if c { 1 } else { 0 }
+
+/// Every slice is a permutation of itself.
+pub lemma perm_refl<T>(a: &[T])
+    ensures is_permutation(a, a)
+{}
+
+/// Being a permutation of is transitive.
+pub lemma perm_trans<T>(a: &[T], b: &[T], c: &[T])
+    requires is_permutation(a, b) && is_permutation(b, c)
+    ensures is_permutation(a, c)
+{}
+
+/// b is a with a[i] and a[j] exchanged: each count up to n moves by what came in and went out.
+lemma count_swap<T>(a: &[T], b: &[T], i: int, j: int, n: int)
+    requires a.len == b.len && 0 <= i && i < a.len && 0 <= j && j < a.len && 0 <= n && n <= a.len
+    requires b[i] == a[j] && b[j] == a[i]
+    requires forall k in 0..a.len: k != i && k != j ==> b[k] == a[k]
+    ensures forall (x: T): count(b, x, n) == count(a, x, n) - (
+        if i < n { one(a[i] == x) } else { 0 }
+    ) - (
+        if j < n && j != i { one(a[j] == x) } else { 0 }
+    ) + (if i < n { one(b[i] == x) } else { 0 }) + (
+        if j < n && j != i { one(b[j] == x) } else { 0 }
+    )
+    decreases n
+{
+    if n > 0 { count_swap(a, b, i, j, n - 1) }
+}
+
+/// b is a with a[i] and a[j] exchanged: a permutation of it.
+pub lemma swap_perm<T>(a: &[T], b: &[T], i: int, j: int)
+    requires a.len == b.len && 0 <= i && i < a.len && 0 <= j && j < a.len
+    requires b[i] == a[j] && b[j] == a[i]
+    requires forall k in 0..a.len: k != i && k != j ==> b[k] == a[k]
+    ensures is_permutation(b, a)
+{
+    count_swap(a, b, i, j, a.len)
+}
+
+// ---- Searching
+
+pub fn contains<T: Eq>(a: &[T], x: &T) -> bool
+    ensures result == (exists i in 0..a.len: a[i].eq(x))
+{
+    var i: usize = 0
+    while i < a.len
+        invariant i <= a.len
+        invariant forall k in 0..i: !a[k].eq(x)
+        decreases a.len - i
+    {
+        if a[i].eq(x) { return true }
+        i += 1
+    }
+    false
+}
+
+pub fn binary_search<T: Ord>(a: &[T], x: &T) -> Option<usize>
+    requires sorted(a)
+    ensures match result {
+        Some(i) => i < a.len && a[i].cmp(x) == Equal
+        None => forall i in 0..a.len: a[i].cmp(x) != Equal
+    }
+{
+    var lo: usize = 0
+    var hi: usize = a.len
+    while lo < hi
+        invariant lo <= hi && hi <= a.len
+        invariant forall k in 0..lo: a[k].cmp(x) == Less
+        invariant forall k in hi..a.len: a[k].cmp(x) == Greater
+        decreases hi - lo
+    {
+        let mid = lo + (hi - lo) / 2
+        match a[mid].cmp(x) {
+            Less => {
+                below(a, mid, x)
+                lo = mid + 1
+            }
+            Greater => {
+                above(a, mid, x)
+                hi = mid
+            }
+            Equal => { return Some(mid) }
+        }
+    }
+    None
+}
+
+/// In a sorted slice, everything before an element below x is below x.
+lemma below<T: Ord>(a: &[T], m: int, x: &T)
+    requires sorted(a) && 0 <= m && m < a.len && a[m].cmp(x) == Less
+    ensures forall k in 0..m + 1: a[k].cmp(x) == Less
+{
+    assert forall k in 0..m + 1: le(a[k], a[m])
+}
+
+/// In a sorted slice, everything after an element above x is above x.
+lemma above<T: Ord>(a: &[T], m: int, x: &T)
+    requires sorted(a) && 0 <= m && m < a.len && a[m].cmp(x) == Greater
+    ensures forall k in m..a.len: a[k].cmp(x) == Greater
+{
+    assert forall k in m..a.len: le(a[m], a[k])
+}
+
+// ---- Filling, copying, exchanging
+
+pub fn fill<T: Copy>(a: &mut [T], v: T)
+    ensures a.len == old(a.len) && (forall i in 0..a.len: a[i] == v)
+{
+    var i: usize = 0
+    while i < a.len
+        invariant i <= a.len && a.len == old(a.len)
+        invariant forall k in 0..i: a[k] == v
+        decreases a.len - i
+    {
+        a[i] = v
+        i += 1
+    }
+}
+
+pub fn copy_from<T: Copy>(dst: &mut [T], src: &[T])
+    requires dst.len == src.len
+    ensures dst.len == old(dst.len) && (forall i in 0..dst.len: dst[i] == src[i])
+{
+    var i: usize = 0
+    while i < dst.len
+        invariant i <= dst.len && dst.len == old(dst.len) && dst.len == src.len
+        invariant forall k in 0..i: dst[k] == src[k]
+        decreases dst.len - i
+    {
+        dst[i] = src[i]
+        i += 1
+    }
+}
+
+/// Exchanges a[i] and a[j]. Written by the compiler: for any T, Copy or not.
+pub trusted fn swap<T>(a: &mut [T], i: usize, j: usize)
+    requires i < a.len && j < a.len
+    ensures a.len == old(a.len) && a[i] == old(a[j]) && a[j] == old(a[i])
+    ensures forall k in 0..a.len: k != i && k != j ==> a[k] == old(a[k])
+
+pub fn reverse<T>(a: &mut [T])
+    ensures a.len == old(a.len) && (forall i in 0..a.len: a[i] == old(a[a.len - 1 - i]))
+{
+    if a.len < 2 { return }
+    var i: usize = 0
+    var j: usize = a.len - 1
+    while i < j
+        invariant i + j == a.len - 1 && j < a.len && a.len == old(a.len)
+        invariant forall k in 0..i: a[k] == old(a[a.len - 1 - k])
+        invariant forall k in j + 1..a.len: a[k] == old(a[a.len - 1 - k])
+        invariant forall k in i..j + 1: a[k] == old(a[k])
+        decreases j - i
+    {
+        swap(a, i, j)
+        i += 1
+        j -= 1
+    }
+}
+
+// ---- Insertion sort
+
+/// Everything is at most itself: it is `eq` to itself, so it compares `Equal`.
+lemma le_refl<T: Ord>(x: T)
+    ensures le(x, x)
+{}
+
+/// Below is at most.
+lemma less_le<T: Ord>(x: T, y: T)
+    requires x.cmp(&y) == Less
+    ensures le(x, y)
+{}
+
+/// Not below is at least: antisymmetry.
+lemma not_less_le<T: Ord>(x: T, y: T)
+    requires x.cmp(&y) != Less
+    ensures le(y, x)
+{}
+
+/// Not at most one way is at most the other: cmp is total and antisymmetric.
+lemma le_flip<T: Ord>(x: T, y: T)
+    requires !le(x, y)
+    ensures le(y, x)
+{}
+
+/// Where the inner loop stops, a[0..hi] is sorted: a[0..j] and a[j..hi] are, a[j - 1] is at
+/// most a[j], and every element before j is at most every one after it.
+lemma joined<T: Ord>(a: &[T], j: int, hi: int)
+    requires 0 <= j && j < hi && hi <= a.len
+    requires sorted_between(a, 0, j) && sorted_between(a, j, hi)
+    requires j > 0 ==> le(a[j - 1], a[j])
+    requires forall (p: int, q: int) @trigger(le(a[p], a[q])): 0 <= p &&
+        p < j &&
+        j + 1 <= q &&
+        q < hi ==>
+        le(a[p], a[q])
+    ensures sorted_between(a, 0, hi)
+{
+    if j > 0 {
+        assert forall p in 0..j: le(a[p], a[j - 1])
+        assert forall p in 0..j: le(a[p], a[j])
+    }
+}
+
+/// The part before j - 1 is untouched by a step, so still sorted.
+lemma stepped_prefix<T: Ord>(a: &[T], b: &[T], j: int)
+    requires 0 < j && j <= a.len && b.len == a.len
+    requires forall k in 0..j - 1 @trigger(b[k]): b[k] == a[k]
+    requires sorted_between(a, 0, j)
+    ensures sorted_between(b, 0, j - 1)
+{
+    assert forall (p: int, q: int) @trigger(le(b[p], b[q])): 0 <= p && p <= q && q < j - 1 ==>
+        le(a[p], a[q])
+}
+
+/// From j - 1 on, b is sorted: b[j - 1] is the old a[j], below the old a[j - 1] and all after.
+lemma stepped_tail<T: Ord>(a: &[T], b: &[T], j: int, hi: int)
+    requires 0 < j && j < hi && hi <= a.len && b.len == a.len
+    requires b[j - 1] == a[j] && b[j] == a[j - 1]
+    requires forall k in j + 1..hi @trigger(b[k]): b[k] == a[k]
+    requires le(a[j], a[j - 1])
+    requires sorted_between(a, j, hi)
+    requires forall q in j + 1..hi: le(a[j - 1], a[q])
+    ensures sorted_between(b, j - 1, hi)
+{
+    assert forall q in j..hi: le(b[j - 1], b[q])
+    assert forall q in j + 1..hi: le(b[j], b[q])
+}
+
+/// After a step every element before j - 1 is at most every one from j on.
+lemma stepped_cross<T: Ord>(a: &[T], b: &[T], j: int, hi: int)
+    requires 0 < j && j < hi && hi <= a.len && b.len == a.len
+    requires b[j] == a[j - 1]
+    requires forall k in 0..j - 1 @trigger(b[k]): b[k] == a[k]
+    requires forall k in j + 1..hi @trigger(b[k]): b[k] == a[k]
+    requires sorted_between(a, 0, j)
+    requires forall (p: int, q: int) @trigger(le(a[p], a[q])): 0 <= p &&
+        p < j &&
+        j + 1 <= q &&
+        q < hi ==>
+        le(a[p], a[q])
+    ensures forall (p: int, q: int) @trigger(le(b[p], b[q])): 0 <= p &&
+        p < j - 1 &&
+        j <= q &&
+        q < hi ==>
+        le(b[p], b[q])
+{
+    assert forall p in 0..j - 1: le(a[p], a[j - 1])
+}
+
+/// One step of the inner loop: b is a with a[j - 1] > a[j] exchanged, and the inner loop's
+/// invariants move from j to j - 1.
+lemma stepped<T: Ord>(a: &[T], b: &[T], j: int, hi: int)
+    requires 0 < j && j < hi && hi <= a.len && b.len == a.len
+    requires b[j - 1] == a[j] && b[j] == a[j - 1]
+    requires forall k in 0..a.len: k != j - 1 && k != j ==> b[k] == a[k]
+    requires !le(a[j - 1], a[j])
+    requires sorted_between(a, 0, j) && sorted_between(a, j, hi)
+    requires forall (p: int, q: int) @trigger(le(a[p], a[q])): 0 <= p &&
+        p < j &&
+        j + 1 <= q &&
+        q < hi ==>
+        le(a[p], a[q])
+    ensures sorted_between(b, 0, j - 1) && sorted_between(b, j - 1, hi)
+    ensures forall (p: int, q: int) @trigger(le(b[p], b[q])): 0 <= p &&
+        p < j - 1 &&
+        j <= q &&
+        q < hi ==>
+        le(b[p], b[q])
+{
+    le_flip(a[j - 1], a[j])
+    stepped_prefix(a, b, j)
+    assert forall q in j + 1..hi: le(a[j - 1], a[q])
+    stepped_tail(a, b, j, hi)
+    stepped_cross(a, b, j, hi)
+}
+
+/// Moves a[i] left into its place in the sorted a[0..i]: a[0..i + 1] is then sorted.
+fn insert<T: Ord>(a: &mut [T], i: usize)
+    requires 0 < i && i < a.len && sorted_between(a, 0, i)
+    ensures a.len == old(a.len) && sorted_between(a, 0, i + 1) && is_permutation(a, old(*a))
+{
+    ghost let start = *a
+    perm_refl(a)
+    var j = i
+    while j > 0 && a[j - 1].cmp(&a[j]) == Greater
+        invariant j <= i && i < a.len && a.len == start.len
+        invariant sorted_between(a, 0, j) && sorted_between(a, j, i + 1)
+        invariant forall (p: int, q: int) @trigger(le(a[p], a[q])): 0 <= p &&
+            p < j &&
+            j + 1 <= q &&
+            q < i + 1 ==>
+            le(a[p], a[q])
+        invariant is_permutation(a, &start)
+        decreases j
+    {
+        ghost let mid = *a
+        swap(a, j - 1, j)
+        swap_perm(&mid, a, j - 1, j)
+        stepped(&mid, a, j, i + 1)
+        perm_trans(a, &mid, &start)
+        j -= 1
+    }
+    joined(a, j, i + 1)
+}
+
+pub fn insertion_sort<T: Ord>(a: &mut [T])
+    ensures a.len == old(a.len) && sorted(a) && is_permutation(a, old(*a))
+{
+    ghost let start = *a
+    perm_refl(a)
+    if a.len < 2 { return }
+    var i: usize = 1
+    while i < a.len
+        invariant 1 <= i && i <= a.len && a.len == start.len
+        invariant sorted_between(a, 0, i)
+        invariant is_permutation(a, &start)
+        decreases a.len - i
+    {
+        ghost let mid = *a
+        insert(a, i)
+        perm_trans(a, &mid, &start)
+        i += 1
+    }
+}
+
+// ---- Heap sort
+
+/// The parent of node k of a heap laid out in a slice: its children are 2k + 1 and 2k + 2.
+spec fn parent(k: int) -> int = (k - 1) / 2
+
+/// a[s..n] is a max-heap: every element whose parent is in it is at most its parent.
+pub spec fn heap_between<T: Ord>(a: &[T], s: int, n: int) -> bool =
+    forall k in s + 1..n @trigger(le(a[k], a[parent(k)])): parent(k) >= s ==> le(a[k], a[parent(k)])
+
+/// The top of a heap is its largest element (by induction up the parents).
+lemma heap_top<T: Ord>(a: &[T], n: int, k: int)
+    requires 0 <= k && k < n && n <= a.len && heap_between(a, 0, n)
+    ensures le(a[k], a[0])
+    decreases k
+{
+    if k > 0 {
+        heap_top(a, n, parent(k))
+        assert le(a[k], a[parent(k)])
+    }
+}
+
+/// a[s..n] is a heap except that i's children may exceed i, and those children are at most
+/// i's parent (the "bridge"): where sift_down's hole is.
+spec fn heap_but<T: Ord>(a: &[T], s: int, n: int, i: int) -> bool = (
+    forall k in s + 1..n @trigger(le(a[k], a[parent(k)])): parent(k) >= s && parent(k) != i ==>
+        le(a[k], a[parent(k)])
+) &&
+    (
+        i > s ==>
+            (
+                forall k in 2 * i + 1..2 * i + 3 @trigger(le(a[k], a[parent(i)])): k < n ==>
+                    le(a[k], a[parent(i)])
+            )
+    )
+
+/// A child's parent.
+lemma parent_of(p: int, k: int)
+    requires p >= 0 && (k == 2 * p + 1 || k == 2 * p + 2)
+    ensures parent(k) == p
+{}
+
+/// One step down: b is a with a[i] exchanged for its larger child a[c], which exceeds it.
+lemma sifted<T: Ord>(a: &[T], b: &[T], s: int, n: int, i: int, c: int)
+    requires 0 <= s && s <= i && i < c && c < n && n <= a.len && b.len == a.len
+    requires c == 2 * i + 1 || c == 2 * i + 2
+    requires b[i] == a[c] && b[c] == a[i]
+    requires forall k in 0..a.len @trigger(b[k]): k != i && k != c ==> b[k] == a[k]
+    requires heap_but(a, s, n, i)
+    requires !le(a[c], a[i])
+    requires forall k in 2 * i + 1..2 * i + 3: k < n ==> le(a[k], a[c])
+    ensures heap_but(b, s, n, c)
+{
+    le_flip(a[c], a[i])
+    parent_of(i, c)
+    if 2 * c + 1 < n {
+        parent_of(c, 2 * c + 1)
+        assert le(a[2 * c + 1], a[c])
+    }
+    if 2 * c + 2 < n {
+        parent_of(c, 2 * c + 2)
+        assert le(a[2 * c + 2], a[c])
+    }
+}
+
+/// After a swap of b[i] and b[c] inside s..n, every element of s..n is still one of start's.
+lemma still_from<T>(a: &[T], b: &[T], start: &[T], s: int, n: int, i: int, c: int)
+    requires 0 <= s && s <= i && i < n && s <= c && c < n && n <= a.len && b.len == a.len
+    requires b[i] == a[c] && b[c] == a[i]
+    requires forall k in 0..a.len @trigger(b[k]): k != i && k != c ==> b[k] == a[k]
+    requires forall k in s..n: exists m in s..n: a[k] == start[m]
+    ensures forall k in s..n: exists m in s..n: b[k] == start[m]
+{
+    assert exists m in s..n: a[c] == start[m]
+    assert exists m in s..n: a[i] == start[m]
+}
+
+/// A swap inside s..n leaves everything outside s..n as it was at the start.
+lemma framed_out<T>(a: &[T], b: &[T], start: &[T], s: int, n: int, i: int, c: int)
+    requires s <= i && i < n && s <= c && c < n && b.len == a.len
+    requires forall k in 0..a.len @trigger(b[k]): k != i && k != c ==> b[k] == a[k]
+    requires forall k in 0..a.len @trigger(a[k]): (k < s || k >= n) ==> a[k] == start[k]
+    ensures forall k in 0..b.len @trigger(b[k]): (k < s || k >= n) ==> b[k] == start[k]
+{}
+
+/// Where sift_down stops (no child, or none above a[i]), the heap holds from s.
+lemma settled<T: Ord>(a: &[T], s: int, n: int, i: int)
+    requires 0 <= s && s <= i && i < n && n <= a.len
+    requires heap_but(a, s, n, i)
+    requires forall k in 2 * i + 1..2 * i + 3: k < n ==> le(a[k], a[i])
+    ensures heap_between(a, s, n)
+{}
+
+/// The larger of i's children in a[0..n]: the first one when they compare `Equal`.
+fn larger_child<T: Ord>(a: &[T], i: usize, n: usize) -> usize
+    requires 2 * i + 1 < n && n <= a.len
+    ensures (result == 2 * i + 1 || result == 2 * i + 2) && result < n
+    ensures forall k in 2 * i + 1..2 * i + 3: k < n ==> le(a[k], a[result])
+{
+    let c = 2 * i + 1
+    le_refl(a[c])
+    if c + 1 < n {
+        if a[c].cmp(&a[c + 1]) == Less {
+            less_le(a[c], a[c + 1])
+            le_refl(a[c + 1])
+            return c + 1
+        }
+        not_less_le(a[c], a[c + 1])
+    }
+    c
+}
+
+/// Moves a[s] down a[s..n] until the heap holds from s: below s it was a heap already. Only
+/// a[s..n] changes, and only among its own elements.
+fn sift_down<T: Ord>(a: &mut [T], s: usize, n: usize)
+    requires s < n && n <= a.len && heap_between(a, s + 1, n)
+    ensures a.len == old(a.len) && heap_between(a, s, n) && is_permutation(a, old(*a))
+    ensures forall k in s..n: exists m in s..n: a[k] == old(a[m])
+    ensures forall k in 0..a.len: (k < s || k >= n) ==> a[k] == old(a[k])
+{
+    ghost let start = *a
+    perm_refl(a)
+    var i = s
+    while i < n / 2
+        invariant s <= i && i < n && n <= a.len && a.len == start.len
+        invariant heap_but(a, s, n, i)
+        invariant forall k in s..n: exists m in s..n: a[k] == start[m]
+        invariant is_permutation(a, &start)
+        invariant forall k in 0..a.len @trigger(a[k]): (k < s || k >= n) ==> a[k] == start[k]
+        decreases n - i
+    {
+        let c = larger_child(a, i, n)
+        if a[i].cmp(&a[c]) != Less {
+            not_less_le(a[i], a[c])
+            assert forall k in 2 * i + 1..2 * i + 3: k < n ==> le(a[k], a[i])
+            settled(a, s, n, i)
+            return
+        }
+        ghost let mid = *a
+        swap(a, i, c)
+        swap_perm(&mid, a, i, c)
+        perm_trans(a, &mid, &start)
+        sifted(&mid, a, s, n, i, c)
+        still_from(&mid, a, &start, s, n, i, c)
+        framed_out(&mid, a, &start, s, n, i, c)
+        i = c
+    }
+    settled(a, s, n, i)
+}
+
+/// The top of a heap is at least each of its first m elements (by induction on m).
+lemma heap_upto<T: Ord>(a: &[T], n: int, m: int)
+    requires 0 <= m && m <= n && n <= a.len && heap_between(a, 0, n)
+    ensures forall k in 0..m: le(a[k], a[0])
+    decreases m
+{
+    if m > 1 {
+        heap_upto(a, n, m - 1)
+        assert le(a[m - 1], a[parent(m - 1)])
+        assert le(a[parent(m - 1)], a[0])
+    }
+    if m == 1 { le_refl(a[0]) }
+}
+
+/// The step of the sort phase: b is a with its top a[0] exchanged for a[e]. Below e, b is a heap
+/// but for its top; from e on it is sorted, and nothing before e exceeds anything from e on.
+lemma popped<T: Ord>(a: &[T], b: &[T], e: int, n: int)
+    requires 0 < e && e < n && n <= a.len && b.len == a.len
+    requires b[0] == a[e] && b[e] == a[0]
+    requires forall k in 0..a.len @trigger(b[k]): k != 0 && k != e ==> b[k] == a[k]
+    requires heap_between(a, 0, e + 1) && sorted_between(a, e + 1, n)
+    requires forall (p: int, q: int) @trigger(le(a[p], a[q])): 0 <= p &&
+        p < e + 1 &&
+        e + 1 <= q &&
+        q < n ==>
+        le(a[p], a[q])
+    ensures heap_between(b, 1, e) && sorted_between(b, e, n)
+    ensures forall (p: int, q: int) @trigger(le(b[p], b[q])): 0 <= p && p < e && e <= q && q < n ==>
+        le(b[p], b[q])
+{
+    heap_upto(a, e + 1, e + 1)
+    assert forall q in e + 1..n: le(a[0], a[q])
+    assert forall p in 0..e: le(b[p], b[e])
+}
+
+/// After sift_down over b[0..e]: what was sorted from e on still is, and still nothing before e
+/// exceeds anything from e on, since every element before e is one of b's before e.
+lemma kept<T: Ord>(b: &[T], c: &[T], e: int, n: int)
+    requires 0 < e && e < n && n <= b.len && c.len == b.len
+    requires forall k in 0..e: exists m in 0..e: c[k] == b[m]
+    requires forall k in e..b.len @trigger(c[k]): c[k] == b[k]
+    requires sorted_between(b, e, n)
+    requires forall (p: int, q: int) @trigger(le(b[p], b[q])): 0 <= p &&
+        p < e &&
+        e <= q &&
+        q < n ==>
+        le(b[p], b[q])
+    ensures sorted_between(c, e, n)
+    ensures forall (p: int, q: int) @trigger(le(c[p], c[q])): 0 <= p && p < e && e <= q && q < n ==>
+        le(c[p], c[q])
+{}
+
+pub fn sort<T: Ord>(a: &mut [T])
+    ensures a.len == old(a.len) && sorted(a) && is_permutation(a, old(*a))
+{
+    ghost let start = *a
+    perm_refl(a)
+    let n = a.len
+    if n < 2 { return }
+    var s = n / 2
+    while s > 0
+        invariant s <= n / 2 && a.len == n && n == start.len
+        invariant heap_between(a, s, n)
+        invariant is_permutation(a, &start)
+        decreases s
+    {
+        s -= 1
+        ghost let mid = *a
+        sift_down(a, s, n)
+        perm_trans(a, &mid, &start)
+    }
+    var end = n
+    while end > 1
+        invariant 1 <= end && end <= n && a.len == n && n == start.len
+        invariant heap_between(a, 0, end) && sorted_between(a, end, n)
+        invariant forall (p: int, q: int) @trigger(le(a[p], a[q])): 0 <= p &&
+            p < end &&
+            end <= q &&
+            q < n ==>
+            le(a[p], a[q])
+        invariant is_permutation(a, &start)
+        decreases end
+    {
+        end -= 1
+        ghost let before = *a
+        swap(a, 0, end)
+        swap_perm(&before, a, 0, end)
+        perm_trans(a, &before, &start)
+        popped(&before, a, end, n)
+        if end > 1 {
+            ghost let mid = *a
+            sift_down(a, 0, end)
+            perm_trans(a, &mid, &start)
+            kept(&mid, a, end, n)
+        }
+    }
+    joined(a, 1, n)
+}

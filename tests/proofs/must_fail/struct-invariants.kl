@@ -1,0 +1,48 @@
+// must_fail: V0012, the struct invariant, at each place it must be proven (KEEL-040).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0012 @ 15:29
+// EXPECT-CODE: V0012 @ 19:5
+// EXPECT-CODE: V0012 @ 26:28
+// EXPECT-CODE: V0012 @ 29:22
+// EXPECT-CODE: V0012 @ 41:13
+// EXPECT-CODE: V0012 @ 46:5
+struct Range {
+    lo: u32
+    hi: u32
+} invariant lo <= hi
+
+fn built(a: u32) -> Range = Range { lo: a, hi: 3 }           // built: a may be > 3
+
+fn assigned(r: Range, a: u32) -> Range {
+    var s = r
+    s.lo = a                                                   // assigned: a may be > hi
+    s
+}
+
+fn take(r: Range) -> u32 = r.lo
+
+impl Range {
+    fn break_it(&mut self) { self.hi = 0 }                      // not restored at the return
+    fn pass_broken(&mut self) {
+        self.hi = 0
+        let n = take(*self)                                    // passed on while broken
+        self.hi = self.lo
+    }
+    fn shift(&mut self, d: u32)
+        requires self.hi <= 1000 && d <= 1000
+    {
+        self.lo += d                                           // fine: hi moves too
+        self.hi += d
+    }
+}
+
+fn built_not_returned(a: u32) -> u32 {
+    let r = Range { lo: a, hi: 3 }                             // built: proven here, not at a return
+    0
+}
+
+fn through_param(r: &mut Range, a: u32) {                     // only `self` may break it a while
+    r.lo = a                                                   // assigned: a may be > hi
+    r.lo = 0
+}

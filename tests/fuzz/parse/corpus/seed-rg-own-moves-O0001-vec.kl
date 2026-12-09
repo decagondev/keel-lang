@@ -1,0 +1,39 @@
+// O0001 with a struct that is not Copy because of a field (KEEL-074, waiting since KEEL-071): a Vec
+// field makes the struct move. Once it has moved, assigning to one of its fields, reading a Copy
+// field of it, and branching on a bool field of it are each a use of a moved value.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0001 @ 22:10
+// EXPECT-CODE: O0001 @ 28:5
+// EXPECT-CODE: O0001 @ 33:5
+// EXPECT-CODE: O0001 @ 38:8
+use std.vec.{Vec}
+
+struct S {
+    v: Vec<u8>
+    n: u8
+    flag: bool
+}
+
+fn take(s: S) {}
+
+fn moves_whole(s: S) {
+    take(s)
+    take(s)
+}
+
+fn assign_to_part(s: S) {
+    var t = s
+    take(t)
+    t.n = 1
+}
+
+fn read_copy_part(s: S) -> u8 {
+    take(s)
+    s.n
+}
+
+fn branch_on_part(s: S) -> u8 {
+    take(s)
+    if s.flag { 1 } else { 0 }
+}

@@ -1,0 +1,83 @@
+// run, unproven (KEEL-056): arrays. Literals, [x; n], indexing, assignment and `op=` through an
+// index (the index evaluated once), arrays passed and returned by value (a copy), through `&` and
+// `&mut`, nested arrays, and `.len`. Moves to tests/run/ once KEEL-037 proves indexing.
+// RUN: sh %S/../run_matrix.sh %{keel} %s %{cgendump}
+// EXPECT-OUT: 10
+// EXPECT-OUT: 4
+// EXPECT-OUT: 21
+// EXPECT-OUT: 7 7 7
+// EXPECT-OUT: 1
+// EXPECT-OUT: 100
+// EXPECT-OUT: 1
+// EXPECT-OUT: 1 7
+// EXPECT-OUT: 9
+// EXPECT-OUT: 6
+// EXPECT-OUT: 0
+use std.io
+
+fn sum(a: [u32; 4]) -> u64 {
+    var total: u64 = 0
+    for i in 0..4usize { total += a[i] as u64 }
+    total
+}
+
+fn doubled(a: [u32; 4]) -> [u32; 4] {
+    var b = a
+    for i in 0..4usize { b[i] = b[i] * 2 }
+    b
+}
+
+fn first(a: &[u32; 4]) -> u32 = a[0]
+
+fn bump(a: &mut [u32; 4], i: usize) {
+    a[i] += 1
+}
+
+fn which(i: usize) -> usize = i
+
+// Counts its calls through `n`.
+fn pick(n: &mut u32) -> usize {
+    *n += 1
+    1
+}
+
+fn main() {
+    let xs: [u32; 4] = [1, 2, 3, 4]
+    io.println_u64(sum(xs))
+    io.println_u64(xs.len as u64)
+
+    // returned by value, doubled: 2 + 4 + 6 + 8 = 20, and the original is unchanged
+    let ys = doubled(xs)
+    io.println_u64(sum(ys) + xs[0] as u64)
+
+    // [x; n]
+    let sevens = [7u32; 3]
+    io.print_u64(sevens[0] as u64)
+    io.print(" ")
+    io.print_u64(sevens[1] as u64)
+    io.print(" ")
+    io.println_u64(sevens[2] as u64)
+
+    // through & and &mut
+    io.println_u64(first(&xs) as u64)
+    var zs = xs
+    zs[which(0)] = 99
+    bump(&mut zs, which(0))
+    io.println_u64(zs[0] as u64)
+    io.println_u64(xs[0] as u64) // a copy: xs did not change
+    var calls: u32 = 0
+    zs[pick(&mut calls)] += 5 // the place is evaluated once: pick runs once
+    io.print_u64(calls as u64)
+    io.print(" ")
+    io.println_u64(zs[1] as u64)
+
+    // nested arrays
+    var grid = [[0u8; 3]; 3]
+    grid[1][2] = 9
+    io.println_u64(grid[1][2] as u64)
+    io.println_u64((grid.len + grid[0].len) as u64)
+
+    // [T; 0]
+    let none: [u8; 0] = []
+    io.println_u64(none.len as u64)
+}

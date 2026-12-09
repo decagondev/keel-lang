@@ -1,0 +1,2 @@
+pub fn checked_add<T: Int>(a: T, b: T) -> Option<T>
+    ensures result == (if T.MIN <= a + b && a + b <= T.MAX { Some(a + b) } else { None })

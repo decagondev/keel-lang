@@ -1,0 +1,177 @@
+// run: std.str (KEEL-093, std.str(3)) on every compiler and level, and under ASan and UBSan:
+// parsing u32, u64 and i64 (with i64's limits, overflow and the errors), find and find_str with
+// slicing at what they found, trimming, comparing, a walk over the code points of mixed UTF-8,
+// from_utf8 of valid and invalid bytes, a str's bytes, and a StrBuf built from strs and
+// characters.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 4096 18446744073709551615 -9223372036854775808 42
+// EXPECT-OUT: empty notdigit overflow overflow notdigit
+// EXPECT-OUT: key=port value=8080
+// EXPECT-OUT: [hello] [hello  ] [  hello] []
+// EXPECT-OUT: eq starts ends
+// EXPECT-OUT: 104 233 8364 128512 = 4 characters in 10 bytes
+// EXPECT-OUT: valid 3, invalid at 1, bytes 3 98
+// EXPECT-OUT: héllo€ 9
+use std.io
+use std.str
+use std.str.{parse_u32, parse_u64, parse_i64, ParseError, StrBuf}
+use std.alloc.{SysAlloc}
+
+fn why(e: ParseError) -> str {
+    match e {
+        ParseError.Empty => "empty"
+        ParseError.NotDigit => "notdigit"
+        ParseError.Overflow => "overflow"
+    }
+}
+
+fn show_u32(r: Result<u32, ParseError>) {
+    match r {
+        Ok(v) => io.print_u64(v as u64)
+        Err(e) => io.print(why(e))
+    }
+}
+
+fn show_i64(r: Result<i64, ParseError>) {
+    match r {
+        Ok(v) => {
+            if v < 0 {
+                io.print("-")
+                io.print_u64(if v == i64.MIN { 9223372036854775808 } else { (-v) as u64 })
+            } else { io.print_u64(v as u64) }
+        }
+        Err(e) => io.print(why(e))
+    }
+}
+
+fn bracket(s: str) {
+    io.print("[")
+    io.print(s)
+    io.print("]")
+}
+
+fn numbers() {
+    show_u32(parse_u32("4096"))
+    io.print(" ")
+    match parse_u64("18446744073709551615") {
+        Ok(v) => io.print_u64(v)
+        Err(e) => io.print(why(e))
+    }
+    io.print(" ")
+    show_i64(parse_i64("-9223372036854775808"))
+    io.print(" ")
+    show_i64(parse_i64("42"))
+    io.println("")
+}
+
+fn errors() {
+    show_u32(parse_u32(""))
+    io.print(" ")
+    show_u32(parse_u32("12a"))
+    io.print(" ")
+    show_u32(parse_u32("4294967296"))
+    io.print(" ")
+    show_i64(parse_i64("9223372036854775808"))
+    io.print(" ")
+    show_i64(parse_i64("+1"))
+    io.println("")
+}
+
+fn key_value(line: str) {
+    match str.find(line, 61) {
+        Some(i) => {
+            io.print("key=")
+            io.print(line[0..i])
+            io.print(" value=")
+            io.print(line[i + 1..line.len])
+        }
+        None => io.print("no =")
+    }
+    io.println("")
+}
+
+fn trimming(padded: str) {
+    bracket(str.trim(padded))
+    io.print(" ")
+    bracket(str.trim_start(padded))
+    io.print(" ")
+    bracket(str.trim_end(padded))
+    io.print(" ")
+    bracket(str.trim("   "))
+    io.println("")
+}
+
+fn comparing() {
+    if str.eq("abc", "abc") && !str.eq("abc", "abd") { io.print("eq ") }
+    if str.starts_with("keel.toml", "keel") { io.print("starts ") }
+    if str.ends_with("keel.toml", ".toml") { io.print("ends") }
+    io.println("")
+}
+
+fn characters(text: str) {
+    var i: usize = 0
+    var n: u64 = 0
+    while i < text.len
+        invariant str.is_boundary(text, i) && i <= text.len && n <= i
+        decreases text.len - i
+    {
+        io.print_u64(str.char_at(text, i) as u64)
+        io.print(" ")
+        i += str.char_len(text, i)
+        n += 1
+    }
+    io.print("= ")
+    io.print_u64(n)
+    io.print(" characters in ")
+    io.print_u64(text.len as u64)
+    io.println(" bytes")
+}
+
+fn checking() {
+    let good: [u8; 3] = [97, 98, 99]
+    let bad: [u8; 3] = [97, 0xC3, 0x28]
+    match str.from_utf8(&good) {
+        Ok(s) => {
+            io.print("valid ")
+            io.print_u64(s.len as u64)
+        }
+        Err(_) => io.print("?")
+    }
+    match str.from_utf8(&bad) {
+        Ok(_) => io.print(" ?")
+        Err(e) => {
+            io.print(", invalid at ")
+            io.print_u64(e.valid_up_to as u64)
+        }
+    }
+    let b = str.bytes("abc")
+    io.print(", bytes ")
+    io.print_u64(b.len as u64)
+    io.print(" ")
+    io.print_u64(b[1] as u64)
+    io.println("")
+}
+
+fn building() {
+    var heap = SysAlloc.new()
+    var b = StrBuf.new()
+    let _ = b.push_str(&mut heap, "h")
+    let _ = b.push_char(&mut heap, 0xE9)
+    let _ = b.push_str(&mut heap, "llo")
+    let _ = b.push_char(&mut heap, 0x20AC)
+    io.print(b.as_str())
+    io.print(" ")
+    io.print_u64(b.len() as u64)
+    io.println("")
+}
+
+fn main() {
+    numbers()
+    errors()
+    key_value("port=8080")
+    trimming("  hello  ")
+    comparing()
+    characters("hé€😀")
+    checking()
+    building()
+}

@@ -1,0 +1,10 @@
+use shapes
+
+fn f(v: shapes.D.A) -> u8 = 1
+
+fn g(v: shapes.E) -> u8 = match v {
+    shapes.E.C => 1
+    shapes.D.A => 0
+}
+
+fn main() {}

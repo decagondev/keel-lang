@@ -1,0 +1,11 @@
+use std.io
+
+/// Adds two numbers whose sum fits.
+fn add(a: u64, b: u64) -> u64
+    requires a + b <= u64.MAX
+= a + b
+
+fn main() {
+    let sum = add(40, 2)
+    io.println_u64(sum)
+}

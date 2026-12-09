@@ -1,0 +1,187 @@
+// must_fail: what trusted code does not tell the prover must not prove (keel-trusted(7),
+// KEEL-080). Each trap is wrong: a value a trusted block wrote thought to be what it wrote; a fact
+// from inside the block (its arithmetic, a call's ensures) thought to hold after it; a trusted
+// fn's body thought visible beyond its contract, in code or in a contract; its `requires` thought
+// not to be checked at its calls; a local written through a raw pointer (in the same block, a
+// later one, a trusted fn, or a verified fn that calls one) thought unchanged; and what a `&mut`
+// parameter points at, which a pointer the caller passed may reach, thought unchanged; even when
+// only the pointer's address, as a `usize`, is passed on (BUG-0051).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 30:13
+// EXPECT-CODE: V0002 @ 41:13
+// EXPECT-CODE: V0002 @ 55:13
+// EXPECT-CODE: V0001 @ 63:18
+// EXPECT-CODE: V0002 @ 77:13
+// EXPECT-CODE: V0002 @ 88:13
+// EXPECT-CODE: V0002 @ 100:13
+// EXPECT-CODE: V0002 @ 110:13
+// EXPECT-CODE: V0002 @ 122:13
+// EXPECT-CODE: V0002 @ 132:13
+// EXPECT-CODE: V0002 @ 144:13
+// EXPECT-CODE: V0002 @ 166:13
+// EXPECT-CODE: V0002 @ 176:13
+// EXPECT-CODE: V0002 @ 186:13
+fn twice(x: u8) -> u16
+    ensures result == 2 * x
+= x as u16 * 2
+
+fn written() -> u8
+    ensures result == 5
+{
+    var x: u8 = 1
+    trusted {
+        x = 5
+    }
+    x
+}
+
+fn inside_fact(a: u8) -> bool
+    requires a < 10
+    ensures result
+{
+    var y: u16 = 0
+    trusted {
+        y = twice(a)
+    }
+    y == 2 * a as u16
+}
+
+trusted fn three() -> u8
+    ensures result > 0
+= 3
+
+fn body_seen() -> u8
+    ensures result == 3
+= three()
+
+trusted fn half(n: u8) -> u8
+    requires n % 2 == 0
+    ensures result * 2 == n
+= n / 2
+
+fn odd() -> u8 = half(3)
+
+trusted fn addr(x: &mut u8) -> *mut u8 = x as *mut u8
+
+trusted fn poke(p: *mut u8)
+{
+    *p = 7
+}
+
+fn wrap(p: *mut u8) {
+    poke(p)
+}
+
+fn same_block() -> u8
+    ensures result == 1
+{
+    var x: u8 = 1
+    trusted {
+        let p = &mut x as *mut u8
+        *p = 7
+    }
+    x
+}
+
+fn later_block() -> u8
+    ensures result == 1
+{
+    var x: u8 = 1
+    let p = addr(&mut x)
+    x = 1
+    trusted {
+        *p = 7
+    }
+    x
+}
+
+fn reassigned() -> u8
+    ensures result == 1
+{
+    var x: u8 = 1
+    let p = addr(&mut x)
+    x = 1
+    poke(p)
+    x
+}
+
+fn through_wrapper() -> u8
+    ensures result == 1
+{
+    var x: u8 = 1
+    let p = addr(&mut x)
+    x = 1
+    wrap(p)
+    x
+}
+
+fn wrap_expr(p: *mut u8) = poke(p)
+
+fn through_expr() -> u8
+    ensures result == 1
+{
+    var x: u8 = 1
+    let p = addr(&mut x)
+    x = 1
+    wrap_expr(p)
+    x
+}
+
+fn param_target(r: &mut u8, p: *mut u8)
+    ensures *r == 1
+{
+    *r = 1
+    poke(p)
+}
+
+trusted fn claim(x: u8)
+    ensures x == 3
+{
+}
+
+fn leak(x: u8) -> u8
+    ensures result == 3
+{
+    trusted {
+        claim(x)
+    }
+    x
+}
+
+trusted fn address(x: &mut u8) -> usize = x as *mut u8 as usize
+
+trusted fn poke_at(a: usize)
+{
+    *(a as *mut u8) = 7
+}
+
+fn wrap_at(a: usize) {
+    poke_at(a)
+}
+
+fn wrap_at_expr(a: usize) = poke_at(a)
+
+fn through_address() -> u8
+    ensures result == 1
+{
+    var x: u8 = 1
+    let a = address(&mut x)
+    x = 1
+    wrap_at(a)
+    x
+}
+
+fn through_address_expr() -> u8
+    ensures result == 1
+{
+    var x: u8 = 1
+    let a = address(&mut x)
+    x = 1
+    wrap_at_expr(a)
+    x
+}
+
+fn spec_sees() -> u8
+    ensures result == three()
+= 3

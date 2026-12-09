@@ -1,0 +1,9 @@
+// L0003: an unknown or out-of-range escape. The escape is kept as written.
+// RUN: %{keel} check --stop-after=lex --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: L0003 @ 7:10
+// EXPECT-CODE: L0003 @ 8:10
+// EXPECT-CODE: L0003 @ 9:13
+let a = "\q"
+let b = "\xFF"
+let c = "ok \u{D800}"

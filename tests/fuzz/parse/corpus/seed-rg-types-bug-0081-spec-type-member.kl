@@ -1,0 +1,16 @@
+// BUG-0081: a member of `seq`, `set` or `map` named as a value, `map.nope`, lowered the type
+// without its type arguments first. That reported T0001 "`map` takes 2 type arguments, found 0"
+// with no place, before the T0004 that says what is wrong. Now T0004 alone, at the member.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0004 @ 10:17
+// EXPECT-CODE: T0004 @ 11:17
+// EXPECT-CODE: T0004 @ 12:17
+fn f() -> u32 {
+    let x = map.nope
+    let y = seq.len
+    let z = set.empty
+    0
+}
+
+fn main() -> i32 = 0

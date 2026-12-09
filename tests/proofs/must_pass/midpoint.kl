@@ -1,0 +1,8 @@
+// must_pass: a midpoint that cannot overflow, within one of the middle on both sides (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn midpoint(lo: u64, hi: u64) -> u64
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+    ensures result - lo <= hi - result + 1
+    ensures hi - result <= result - lo + 1
+= lo + (hi - lo) / 2

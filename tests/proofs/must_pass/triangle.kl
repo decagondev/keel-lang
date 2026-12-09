@@ -1,0 +1,18 @@
+// must_pass: triangle numbers, closed form against a loop (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn triangle(n: u32) -> u64
+    requires n <= 100000
+    ensures result == n * (n + 1) / 2
+{
+    var t: u64 = 0
+    var i: u32 = 0
+    while i < n
+        invariant i <= n
+        invariant t == i * (i + 1) / 2
+        decreases n - i
+    {
+        i += 1
+        t += i as u64
+    }
+    t
+}

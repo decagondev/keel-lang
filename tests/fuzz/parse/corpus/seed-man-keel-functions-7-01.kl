@@ -1,0 +1,6 @@
+fn name(param: Type, ...) -> Ret
+    requires P
+    ensures Q
+{ body }
+
+fn name(param: Type) -> Ret = expr

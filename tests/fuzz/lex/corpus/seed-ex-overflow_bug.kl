@@ -1,0 +1,8 @@
+// examples/overflow_bug.kl: a deliberately broken program.
+// `keel prove` rejects it with V0003 and a counterexample.
+//
+// RUN: keel prove %s
+// EXPECT-CODE: V0003 @ 7:5
+fn add(a: u32, b: u32) -> u32 {
+    a + b
+}

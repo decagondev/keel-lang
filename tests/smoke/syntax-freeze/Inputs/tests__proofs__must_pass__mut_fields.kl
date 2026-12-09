@@ -1,0 +1,55 @@
+// must_pass: `&mut s.f` passes one field (KEEL-057): after the call that field is what the callee's
+// ensures say, every other field is as it was, and s's invariant is proven again.
+// RUN: %{keel} prove --diag=json %s
+struct Point {
+    x: i32
+    y: i32
+}
+
+struct Segment {
+    from: Point
+    to: Point
+}
+
+struct Span {
+    lo: Point
+    hi: Point
+} invariant lo.x <= hi.x
+
+fn bump(p: &mut Point)
+    requires p.y < 1000
+    ensures p.y == old(p.y) + 1 && p.x == old(p.x)
+{
+    p.y = p.y + 1
+}
+
+fn nested() {
+    var s = Segment { from: Point { x: 1, y: 2 }, to: Point { x: 10, y: 20 } }
+    bump(&mut s.to)
+    assert s.to.y == 21 && s.to.x == 10
+    assert s.from.x == 1 && s.from.y == 2
+    bump(&mut s.to)
+    assert s.to.y == 22
+}
+
+fn deeper() {
+    var t = Segment { from: Point { x: 1, y: 2 }, to: Point { x: 10, y: 20 } }
+    var u = t
+    bump(&mut u.from)
+    assert u.from.y == 3 && t.from.y == 2
+}
+
+fn kept_invariant() {
+    var s = Span { lo: Point { x: 0, y: 0 }, hi: Point { x: 5, y: 999 } }
+    bump(&mut s.hi) // x is kept, so lo.x <= hi.x still holds
+    assert s.hi.y == 1000
+}
+
+impl Segment {
+    fn lift(&mut self)
+        requires self.to.y < 1000
+        ensures self.to.y == old(self.to.y) + 1 && self.from == old(self.from)
+    {
+        bump(&mut self.to)
+    }
+}

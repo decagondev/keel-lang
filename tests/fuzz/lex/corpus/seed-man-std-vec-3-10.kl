@@ -1,0 +1,3 @@
+pub fn replace(&mut self, i: usize, x: T) -> T
+    requires i < self.view().len
+    ensures result == old(self.view())[i] && self.view() == old(self.view()).update(i, x)

@@ -1,0 +1,7 @@
+// T0003: calling something that is not a function.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0003 @ 6:5
+fn f(n: u32) -> u32 {
+    n(1)
+}

@@ -1,0 +1,5 @@
+# RT-003 (KEEL-110, keel-functions(7) ENTRY POINT): CBMC proves the hosted runtime's UTF-8 check
+# of `fn main(args: &[str])`'s arguments equal to UTF-8's definition, for every input of up to 5
+# bytes, and memory-safe.
+# RUN: %{cbmc} %S/utf8.c --function harness_utf8 --bounds-check --pointer-check --pointer-overflow-check --signed-overflow-check --unsigned-overflow-check --unwind 8 --unwinding-assertions -I %S/../../rt > out.log 2>&1; grep -E '^VERIFICATION' out.log
+# EXPECT-OUT: VERIFICATION SUCCESSFUL

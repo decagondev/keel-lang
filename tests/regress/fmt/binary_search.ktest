@@ -1,0 +1,3 @@
+# Golden: the canonical form of examples/binary_search.kl (W3). READ it after --update.
+# RUN: %{parsedump} --print %S/../../../examples/binary_search.kl
+# EXPECT-OUT-FILE: golden/binary_search.txt

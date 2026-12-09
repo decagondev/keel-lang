@@ -1,0 +1,15 @@
+struct   Pair<A,B>{first:A
+second:B}
+enum Maybe<T>{Just(T),Nothing}
+impl<A,B> Pair<A,B>{
+    fn left(&self)->&A=&self.first
+}
+fn max<T:Ord>(a:T,b:T)->T=if a>=b{a}else{b}
+fn both<T:Ord+Copy,U>(x:T,u:U)->Pair<T,U> =Pair{first:x,second:u}
+fn nothing<T>()->Maybe<T> =Nothing
+fn half(n:u32)->Option<u32> =if n%2==0{Some(n/2)}else{None}
+fn quarter(n:u32)->Option<u32>{
+    let h=half(n)?
+    let m=nothing::<u32>()
+    half(h)
+}

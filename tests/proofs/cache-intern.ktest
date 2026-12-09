@@ -1,0 +1,5 @@
+# PROOF-001 (KEEL-038) for std.intern's corpus file (KEEL-128): must_pass/intern.kl. The proof
+# cache is transparent, cold, warm and uncached, human and JSON. Apart from cache-must_pass.ktest
+# so that each fits ktest's per-command limit: the file proves std.intern, std.map and std.str.
+# RUN: sh %S/cache.sh %{keel} %S/must_pass/intern.kl
+# EXPECT-OUT: same output in 2 cold, warm and uncached runs

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-021: Type checker core · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E03</h4><a href="../../epics/E03-semantics/KEEL-020-resolver-scopes-and-defids-single-module.html">KEEL-020: Resolver: scopes and DefIds (single module)</a><a class="current" href="../../epics/E03-semantics/KEEL-021-type-checker-core.html">KEEL-021: Type checker core</a><a href="../../epics/E03-semantics/KEEL-022-modes-exec-vs-spec-mathematical-arithmetic-in-sp.html">KEEL-022: Modes: exec vs spec, mathematical arithmetic in specs</a><a href="../../epics/E03-semantics/KEEL-023-hir-and-hir-validator.html">KEEL-023: HIR and HIR validator</a><a href="../../epics/E03-semantics/KEEL-024-types-arrays-slices-ranges-for-desugaring.html">KEEL-024: Types: arrays, slices, ranges, for-desugaring</a><a href="../../epics/E03-semantics/KEEL-025-modules-use-pub-multi-file-prelude.html">KEEL-025: Modules: use, pub, multi-file, prelude</a><a href="../../epics/E03-semantics/KEEL-026-types-structs-enums-match-refinements.html">KEEL-026: Types: structs, enums, match, refinements</a><a href="../../epics/E03-semantics/KEEL-027-generics-and-monomorphization.html">KEEL-027: Generics and monomorphization</a><a href="../../epics/E03-semantics/KEEL-028-traits-with-laws.html">KEEL-028: Traits with laws</a><a href="../../epics/E03-semantics/KEEL-125-const-generic-parameters.html">KEEL-125: Const generic parameters</a><a href="../../epics/E03-semantics/KEEL-129-recursive-types-through-box-and-vec.html">KEEL-129: Recursive types through Box and Vec</a><a href="../../epics/E03-semantics/KEEL-131-function-types.html">KEEL-131: Function types</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E03-semantics</div><h1 id="keel-021-type-checker-core">KEEL-021: Type checker core</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E03 Semantic Analysis</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W1 Hello, Proof</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S1.2 Type a function</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-03.1: as a Keel programmer, I want type errors that say what was expected and what was found, so that I understand mistakes immediately</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-020-resolver-scopes-and-defids-single-module.html">KEEL-020</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Done</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>Bidirectional checking for ints, bool, unit, never, functions, let/var, if, return, calls; literal typing; <code>as</code> casts.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Write or update these man pages and get them reviewed <strong>before</strong> writing code (ADR-0009):</p>
+<ul>
+<li><a href="../../manual/keel-types.7.html">keel-types(7)</a></li>
+</ul>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] TypeTable with hash-consing</li>
+<li>[x] check/infer for W1 expressions</li>
+<li>[x] Literal defaulting</li>
+<li>[x] Mutability: assignment to <code>let</code> is T0006</li>
+<li>[x] T-codes with expected/found</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li>add.kl and hello.kl type-check</li>
+<li>Each T-code has a regress test</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Regression tests for every diagnostic and behaviour added</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<ul>
+<li><strong>Manual first:</strong></li>
+<li>keel-types(7) TYPE CHECKING, with the operator table, flexible literals and mathematical integers in contracts</li>
+<li>keel-errors(7) T codes</li>
+<li><strong>TypeTable with hash-consing:</strong> <code>keel/types.h</code>. TypeId equality is type equality (unit-tested, mutation M15).</li>
+<li><strong>check/infer for W1 expressions:</strong> literals, names, unary and binary operators, chains, casts, calls, <code>if</code>, blocks, <code>let</code>/<code>var</code>, assignment, <code>return</code>, <code>assert</code>, contracts, <code>T.MIN</code>/<code>T.MAX</code>. Later-wave constructs are Opaque but still walked.</li>
+<li><strong>Literal defaulting:</strong> a literal takes the expected type, else <code>i32</code>. Anything made only of literals takes the other side's type, and a literal must fit its type.</li>
+<li><strong>Mutability:</strong> assigning to a <code>let</code> or a parameter is T0006. The resolver records <code>var</code> as <code>is_mut</code>.</li>
+<li><strong>T-codes with expected/found:</strong> T0001, T0002, T0003, T0004 (integer members) and T0006, each with a regress test.</li>
+<li><strong>add.kl and hello.kl type-check,</strong> with type goldens, and so does every example.</li>
+<li><strong>Laws and mutations:</strong></li>
+<li>TC-001 and TC-002 pass at 100k.</li>
+<li>20 mutations: 19 caught, one equivalent removed.</li>
+<li>Two bugs found before merge (BUG-0022, BUG-0023).</li>
+</ul><p class="srcline">Source: <code>epics/E03-semantics/KEEL-021-type-checker-core.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li><li class="l2"><a href="#outcome">Outcome</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

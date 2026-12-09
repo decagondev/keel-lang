@@ -1,0 +1,11 @@
+use std.io
+
+fn checked(x: u8) -> u8 {
+    if x == 255 { panic("too big") }
+    x + 1
+}
+
+fn main() {
+    io.println("before")
+    io.println_u64(checked(255) as u64)
+}

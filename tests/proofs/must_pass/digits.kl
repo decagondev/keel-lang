@@ -1,0 +1,27 @@
+// must_pass: counting decimal digits exactly: the invariant relates the digits left to the digits
+// counted through a recursive spec fn (Q-15, KEEL-041) (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+spec fn ndigits(n: nat) -> nat
+    decreases n
+= if n < 10 { 1 } else { 1 + ndigits(n / 10) }
+
+fn digits(n0: u64) -> u64
+    ensures result == ndigits(n0)
+    ensures result >= 1
+    ensures result == 1 <==> n0 < 10
+{
+    var n = n0
+    var d: u64 = 1
+    while n >= 10
+        invariant d >= 1
+        invariant n + d <= n0 + 1
+        invariant d + ndigits(n) == ndigits(n0) + 1
+        invariant d == 1 <==> n == n0
+        invariant n == n0 || n0 >= 10
+        decreases n
+    {
+        n = n / 10
+        d += 1
+    }
+    d
+}

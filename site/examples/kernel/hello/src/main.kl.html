@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>main.kl · Keel</title>
+<link rel="stylesheet" href="../../../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../../../index.html">Home</a><a class="" href="../../../../manual/keel-tour.7.html">Tour</a><a class="" href="../../../../manual/README.html">Manual</a><a class="" href="../../../../api/std/index.html">API</a><a class="" href="../../../../docs/README.html">Design</a><a class="" href="../../../../epics/README.html">Plan</a><a class="" href="../../../../devlog.html">Devlog</a><a class="active" href="../../../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Examples</h4><a href="../../../../examples/README.html">Examples</a><a href="../../../../examples/kernel/hello/README.html">Hello kernel example</a><a href="../../../../examples/add.kl.html">add.kl</a><a href="../../../../examples/basics.kl.html">basics.kl</a><a href="../../../../examples/binary_search.kl.html">binary_search.kl</a><a href="../../../../examples/bitmap_alloc.kl.html">bitmap_alloc.kl</a><a href="../../../../examples/chek/AGENTS.html">AGENTS.md: rules for AI agents working on `chek`</a><a href="../../../../examples/chek/src/main.kl.html">main.kl</a><a href="../../../../examples/door.kl.html">door.kl</a><a href="../../../../examples/hello.kl.html">hello.kl</a><a class="current" href="../../../../examples/kernel/hello/src/main.kl.html">main.kl</a><a href="../../../../examples/max_of.kl.html">max_of.kl</a><a href="../../../../examples/overflow_bug.kl.html">overflow_bug.kl</a><a href="../../../../examples/parse_u32.kl.html">parse_u32.kl</a><a href="../../../../examples/ring.kl.html">ring.kl</a><a href="../../../../examples/stats/src/main.kl.html">main.kl</a><a href="../../../../examples/stats/src/math/mean.kl.html">mean.kl</a><a href="../../../../examples/stats/src/math/sum.kl.html">sum.kl</a><a href="../../../../examples/sum.kl.html">sum.kl</a><a href="../../../../examples/uart.kl.html">uart.kl</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../../../index.html">keel</a> / examples/kernel/hello/src</div><h1 id="mainkl">main.kl</h1>
+<pre><code class="language-keel">// examples/kernel/hello: an x86_64 kernel that prints over the serial port (keel-examples(7)
+// TUTORIAL). boot.S enters 64-bit mode and calls kmain; when kmain returns it ends QEMU through
+// its debug-exit port, with status 33. The trusted code is `outb` and `inb`; the rest is proven.
+
+const COM1: u16 = 0x3F8 // the first serial port's registers, by port number
+
+const LSR: u16 = 0x3FD // COM1 + 5: line status
+
+const TX_EMPTY: u8 = 0x20 // LSR bit 5: the transmitter can take a byte
+
+const DEBUG_EXIT: u16 = 0xF4 // QEMU's isa-debug-exit: writing v ends it with status 2v + 1
+
+/// Writes `v` to I/O port `port`.
+trusted fn outb(port: u16, v: u8) {
+    asm(&quot;outb %al, %dx&quot;, in(&quot;al&quot;) v, in(&quot;dx&quot;) port)
+}
+
+/// Reads I/O port `port`.
+trusted fn inb(port: u16) -&gt; u8 {
+    var v: u8 = 0
+    asm(&quot;inb %dx, %al&quot;, out(&quot;al&quot;) v, in(&quot;dx&quot;) port)
+    v
+}
+
+/// 115200 baud, 8 data bits, no parity, one stop bit, FIFOs on.
+fn serial_init() {
+    outb(COM1 + 1, 0x00) // no interrupts
+    outb(COM1 + 3, 0x80) // the next two set the baud divisor
+    outb(COM1 + 0, 0x01) // divisor 1: 115200 baud
+    outb(COM1 + 1, 0x00)
+    outb(COM1 + 3, 0x03) // 8N1
+    outb(COM1 + 2, 0xC7) // FIFOs on and cleared
+    outb(COM1 + 4, 0x03) // DTR and RTS
+}
+
+/// Sends `b` once the transmitter is free, asking at most `tries` times. False if it never was.
+fn put(b: u8, tries: u32) -&gt; bool {
+    var left = tries
+    while left &gt; 0
+        decreases left
+    {
+        if inb(LSR) &amp; TX_EMPTY != 0 {
+            outb(COM1, b)
+            return true
+        }
+        left = left - 1
+    }
+    false
+}
+
+/// Sends `bytes` in order; stops at the first byte the transmitter never took. How many were sent.
+fn write_all(bytes: &amp;[u8], tries: u32) -&gt; usize
+    ensures result &lt;= bytes.len
+{
+    var i: usize = 0
+    while i &lt; bytes.len
+        invariant i &lt;= bytes.len
+        decreases bytes.len - i
+    {
+        if !put(bytes[i], tries) { return i }
+        i += 1
+    }
+    bytes.len
+}
+
+@export(&quot;kmain&quot;)
+fn kmain() {
+    serial_init()
+    let hello: [u8; 16] = [
+        b'h',
+        b'e',
+        b'l',
+        b'l',
+        b'o',
+        b' ',
+        b'f',
+        b'r',
+        b'o',
+        b'm',
+        b' ',
+        b'k',
+        b'e',
+        b'e',
+        b'l',
+        b'\n'
+    ]
+    let _ = write_all(&amp;hello, 100000)
+}
+
+/// A panic ends QEMU with status 35, so a test can tell it from a normal end (33).
+@panic_handler
+fn on_panic(msg: str, at: str) {
+    outb(DEBUG_EXIT, 0x11)
+}
+</code></pre>
+<p><a href="../../../README.html">Back to examples</a></p><p class="srcline">Source: <code>examples/kernel/hello/src/main.kl</code> · edit the markdown, then rebuild the site</p></main>
+  
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../../../";</script>
+<script src="../../../../assets/search-index.js"></script>
+<script src="../../../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

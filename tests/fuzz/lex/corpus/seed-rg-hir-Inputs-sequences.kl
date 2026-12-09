@@ -1,0 +1,40 @@
+// KEEL-024: arrays, slices, references, ranges and `for`, lowered to HIR.
+
+const N: usize = 4
+
+fn sum(a: &[u32]) -> u64 {
+    var t: u64 = 0
+    for i in 0..a.len
+        invariant t <= 4294967295 * i
+    {
+        t += a[i] as u64
+    }
+    t
+}
+
+fn clear(a: &mut [u8; N]) {
+    for i in 0usize..=3 {
+        a[i] = 0
+    }
+}
+
+fn evens(n: u32) -> u32 {
+    var c: u32 = 0
+    for i in 0..n
+        invariant c <= i
+        decreases n - i
+    {
+        if i % 2 == 0 { c += 1 }
+    }
+    c
+}
+
+fn first(r: & &u8) -> u8 = * *r
+
+fn main() {
+    var xs = [1u8, 2, 3, 4]
+    clear(&mut xs)
+    let z = [0u32; 3]
+    let n = sum(&z) + sum(&z[0..2]) + (xs.len as u64)
+    xs[0] += 1
+}

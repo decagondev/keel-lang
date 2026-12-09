@@ -1,0 +1,9 @@
+# BUG-0079: a path through an imported module to a name defined twice there, with a segment after
+# it (`shapes.D.A`, as a type or a pattern), reported N0002 once and nothing more. It read the
+# definition table at no definition: an internal error in assertion builds, an out-of-range read
+# in release ones.
+# RUN: cd %S/Inputs/bug-0079 && %{keel} check 2>&1 | grep -E '^(error|warning)|-->|internal'
+# EXPECT-OUT: warning[W0004]: this arm is never reached: earlier arms match everything it does
+# EXPECT-OUT:  --> src/main.kl:7:5
+# EXPECT-OUT: error[N0002]: `D` is defined twice
+# EXPECT-OUT:  --> src/shapes.kl:2:10

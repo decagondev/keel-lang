@@ -1,0 +1,5 @@
+# KEEL-058 (CG-002): generated C must compile without a warning: run_matrix.sh builds with -Wall
+# -Wextra -Werror -pedantic, so C with an unused variable (Inputs/bad_c.sh) does not build.
+# RUN: sh %S/run_matrix.sh %{keel} %S/Inputs/warns.kl %S/Inputs/bad_c.sh > /dev/null 2> report.txt; echo "rc=$?"; grep -q "did not compile" report.txt && grep -q "unused variable" report.txt && echo caught
+# EXPECT-OUT: rc=1
+# EXPECT-OUT: caught

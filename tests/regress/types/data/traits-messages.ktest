@@ -1,0 +1,6 @@
+# What each impl mistake says (keel-generics(7) TRAITS, KEEL-028). traits.kl pins every code
+# and place; these impls fail a later check too, at the same place, so only their message tells
+# which rule fired: `Copy` is structural, and an impl with type parameters is generic.
+# RUN: %{keel} check %S/traits.kl 2>&1 | grep -o 'error\[T0001\]: `Copy` is not implemented.*\|error\[T0001\]: an impl of a trait is for a type that is not generic.*'
+# EXPECT-OUT: error[T0001]: `Copy` is not implemented: a type is Copy when all its parts are (keel-types(7) COPY AND MOVE)
+# EXPECT-OUT: error[T0001]: an impl of a trait is for a type that is not generic: generic impls come later

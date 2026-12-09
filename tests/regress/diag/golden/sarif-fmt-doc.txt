@@ -1,0 +1,13 @@
+== keel fmt d
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/
+rules: P0002 F0001
+P0002 error d/a.kl@SRCROOT 1:7-1:8 expected a parameter name or `)`, found `=`
+F0001 error d/c.kl@SRCROOT 1:14-1:20 keel fmt has no place for this comment
+  | help: move it above the statement or item it is about, or to the end of its last line (keel-fmt(1) rule 16)
+  properties: help
+== keel doc d/a.kl
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/
+rules: P0002
+P0002 error d/a.kl@SRCROOT 1:7-1:8 expected a parameter name or `)`, found `=`

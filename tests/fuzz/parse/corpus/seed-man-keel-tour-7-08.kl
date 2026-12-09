@@ -1,0 +1,5 @@
+fn consume(v: Vec<u8>) { }
+
+let v: Vec<u8> = Vec.new()
+consume(v)
+consume(v)          // error[O0001]: use of moved value `v`

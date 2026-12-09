@@ -1,0 +1,5 @@
+# PROOF-001 (KEEL-038): the proof cache is transparent. Every file in tests/proofs/Inputs/ prints
+# the same cold, warm and with --no-cache, human and JSON; a warm run adds nothing to the cache
+# when nothing needs proving again. The count pins how many comparisons ran.
+# RUN: sh %S/cache.sh %{keel} %S/Inputs/*.kl
+# EXPECT-OUT: same output in 8 cold, warm and uncached runs

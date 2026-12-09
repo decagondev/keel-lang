@@ -1,0 +1,21 @@
+error[V0002]: postcondition may not hold
+ --> Inputs/missing-invariant.kl:6:13
+  |
+6 |     ensures result == 2 * n
+  |             ^^^^^^^^^^^^^^^ this ensures
+7 | {
+  | - on this return (continues to line 15)
+  = counterexample: n = 1, s = 1, i = 1
+  = help: check the counterexample's path: fix the code, or the contract
+
+error[V0006]: loop invariant may not be preserved
+  --> Inputs/missing-invariant.kl:25:19
+   |
+24 |     for i in 0..n
+   |     ------------- this loop (continues to line 30)
+25 |         invariant s == last
+   |                   ^^^^^^^^^ may be false after an iteration
+   = counterexample: n = 2, s = 3, last = 4
+   = help: strengthen the invariant with the facts the body relies on
+
+2 errors

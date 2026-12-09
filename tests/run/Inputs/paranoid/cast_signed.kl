@@ -1,0 +1,10 @@
+// paranoid: i32 to i8 keeps -128 and 127, not -129 (V0010, the low side).
+use std.io
+
+fn narrow(x: i32) -> i8 = x as i8
+
+fn main() {
+    io.println_i64(narrow(-128) as i64)
+    io.println_i64(narrow(127) as i64)
+    io.println_i64(narrow(-129) as i64)
+}

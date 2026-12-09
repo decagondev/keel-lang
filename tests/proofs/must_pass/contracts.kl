@@ -1,0 +1,17 @@
+// must_pass: requires and ensures, with machine arithmetic proven safe by the requires.
+// RUN: %{keel} prove --diag=json %s
+fn add(a: u32, b: u32) -> u32
+    requires a + b <= u32.MAX
+    ensures result == a + b
+= a + b
+
+fn sub(a: u32, b: u32) -> u32
+    requires b <= a
+    ensures result + b == a
+= a - b
+
+fn twice(x: i64) -> i64
+    requires -1000 <= x <= 1000
+    ensures result == 2 * x
+    ensures -2000 <= result <= 2000
+= x * 2

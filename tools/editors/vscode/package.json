@@ -1,0 +1,46 @@
+{
+  "name": "keel",
+  "displayName": "Keel",
+  "description": "Keel in VS Code through keel lsp: diagnostics, proof status above each function, hover with contracts, go to definition, formatting and rename.",
+  "version": "0.1.0",
+  "publisher": "keel-lang",
+  "private": true,
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:keel"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "keel",
+        "aliases": [
+          "Keel"
+        ],
+        "extensions": [
+          ".kl"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "configuration": {
+      "title": "Keel",
+      "properties": {
+        "keel.path": {
+          "type": "string",
+          "default": "keel",
+          "description": "The keel binary to run: `<keel.path> lsp` is the language server (keel-lsp(1))."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

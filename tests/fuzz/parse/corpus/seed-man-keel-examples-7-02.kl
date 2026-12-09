@@ -1,0 +1,3 @@
+pub fn free(&mut self, f: usize)
+    requires f < FRAMES && self.used[f]     // double free = compile error
+    ensures !self.used[f]

@@ -1,0 +1,10 @@
+error[V0016]: string slice may split a character
+ --> Inputs/str-cut.kl:3:3
+  |
+3 | = s[0..i]
+  |   ^^^^^^^ an end may be inside a character
+  = counterexample: s = "\x00\x80", i = 1
+  = help: slice where str.find found an ASCII byte, step by str.char_len, or slice str.bytes(s) for the bytes alone (std.str(3))
+
+1 error
+exit 1

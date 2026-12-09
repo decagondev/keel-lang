@@ -1,0 +1,19 @@
+// T0012: a spec-only type where something is compiled: an exec parameter, return type, field, let,
+// or cast. Spec functions, lemmas, laws and ghost lets may use them.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0012 @ 14:8
+// EXPECT-CODE: T0012 @ 16:16
+// EXPECT-CODE: T0012 @ 17:12
+// EXPECT-CODE: T0012 @ 18:10
+spec fn ok(a: int) -> nat = 0
+
+law fine(s: seq<u8>): true
+
+struct P {
+    x: int
+}
+fn f(a: u8) -> nat {
+    let d: int = 1
+    a as nat
+}

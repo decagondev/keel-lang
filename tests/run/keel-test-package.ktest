@@ -1,0 +1,16 @@
+# KEEL-060: keel test in a package runs every module's test blocks, the root's first, then the
+# modules' in the order of their paths; a module's test may call its private functions. A filter
+# after the package directory picks by name, and --paranoid and --release build the tests as for
+# keel-build(1).
+# RUN: cp -r %S/Inputs/tests/pkg %t/pkg
+# RUN: cd %t/pkg && %{keel} test; echo "rc=$?"; cd %t && %{keel} test pkg private; echo "rc=$?"; %{keel} test --paranoid --release pkg root; echo "rc=$?"
+# EXPECT-OUT: ok root uses a module
+# EXPECT-OUT: ok module tests see private functions
+# EXPECT-OUT: 2 tests: 2 passed, 0 failed
+# EXPECT-OUT: rc=0
+# EXPECT-OUT: ok module tests see private functions
+# EXPECT-OUT: 1 test: 1 passed, 0 failed, 1 filtered out
+# EXPECT-OUT: rc=0
+# EXPECT-OUT: ok root uses a module
+# EXPECT-OUT: 1 test: 1 passed, 0 failed, 1 filtered out
+# EXPECT-OUT: rc=0

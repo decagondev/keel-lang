@@ -1,0 +1,20 @@
+// must_fail: a `&mut` argument (KEEL-037). After `bump(&mut a)` the caller knows exactly what
+// bump's ensures says about `*x`, with `old(*x)` the value before: `a == 4` proves, and `a == 5`
+// does not (were the ensures applied to the old value, the facts would contradict and prove it).
+// bump itself cannot prove its ensures until writes through `&mut` prove (KEEL-042): V0002.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 11:13
+// EXPECT-CODE: V0008 @ 19:5
+fn bump(x: &mut u32)
+    requires *x < 10
+    ensures *x == old(*x) + 1
+{
+}
+
+fn caller() {
+    var a: u32 = 3
+    bump(&mut a)
+    assert a == 4
+    assert a == 5
+}

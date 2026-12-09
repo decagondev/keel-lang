@@ -1,0 +1,13 @@
+// keel-build(1) TARGETS (KEEL-084): a freestanding program has nowhere to print to. C0003 at the
+// first use of std.io; one diagnostic however often it is used.
+// RUN: %{keel} build --target freestanding-riscv64 --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: C0003 @ 11:5
+
+use std.io
+
+@export("kmain")
+fn kmain() {
+    io.println("one")
+    io.println("two")
+}

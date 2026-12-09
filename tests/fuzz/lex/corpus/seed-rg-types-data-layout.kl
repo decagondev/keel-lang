@@ -1,0 +1,174 @@
+// keel-layout(7)'s rules (KEEL-083), each at its place. @repr(C) fields without a C layout (a
+// reference, a str, a plain struct, an empty array); a generic, an empty struct, an enum with a
+// payload; `@repr(Rust)`; @packed without @repr(C), and with @align; an @align that is not a power
+// of two; an attribute twice; @repr on a fn; @packed with an argument; a bad section name, and
+// @section on a struct; a placed const without a C layout; @naked on an untrusted fn, returning a
+// value, with an operand; a reference to a packed field; an attribute a later ticket implements;
+// a typed `const _` that is not `()`; size_of of a plain struct, and align_of with two types; a
+// packed struct holding an @align type, directly and inside an array in a field.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 47:8
+// EXPECT-CODE: T0001 @ 48:8
+// EXPECT-CODE: T0001 @ 49:8
+// EXPECT-CODE: T0001 @ 50:8
+// EXPECT-CODE: T0001 @ 54:1
+// EXPECT-CODE: T0001 @ 59:1
+// EXPECT-CODE: T0001 @ 63:1
+// EXPECT-CODE: T0001 @ 68:1
+// EXPECT-CODE: T0001 @ 74:1
+// EXPECT-CODE: T0001 @ 81:1
+// EXPECT-CODE: T0001 @ 86:1
+// EXPECT-CODE: T0001 @ 92:1
+// EXPECT-CODE: T0001 @ 97:1
+// EXPECT-CODE: T0001 @ 101:1
+// EXPECT-CODE: T0001 @ 107:1
+// EXPECT-CODE: T0001 @ 111:1
+// EXPECT-CODE: T0001 @ 116:1
+// EXPECT-CODE: T0001 @ 120:4
+// EXPECT-CODE: T0011 @ 121:5
+// EXPECT-CODE: T0001 @ 125:25
+// EXPECT-CODE: T0001 @ 125:29
+// EXPECT-CODE: T0001 @ 131:34
+// EXPECT-CODE: T0001 @ 143:13
+// EXPECT-CODE: T0001 @ 146:1
+// EXPECT-CODE: T0001 @ 151:10
+// EXPECT-CODE: T0001 @ 154:23
+// EXPECT-CODE: T0002 @ 155:13
+// EXPECT-CODE: T0001 @ 172:8
+// EXPECT-CODE: T0001 @ 173:8
+
+struct Plain {
+    a: u32,
+}
+
+@repr(C)
+struct HasRef {
+    r: &u8,
+    s: str,
+    p: Plain,
+    z: [u8; 0],
+}
+
+@repr(C)
+struct Generic<T> {
+    t: T,
+}
+
+@repr(C)
+struct Empty {
+}
+
+@repr(C)
+enum WithPayload {
+    A,
+    B(u32),
+}
+
+@repr(Rust)
+struct BadRepr {
+    a: u8,
+}
+
+@packed
+struct PackedAlone {
+    a: u8,
+}
+
+@repr(C)
+@packed
+@align(8)
+struct Both {
+    a: u8,
+}
+
+@repr(C)
+@align(3)
+struct BadAlign {
+    a: u8,
+}
+
+@repr(C)
+@repr(C)
+struct Twice {
+    a: u8,
+}
+
+@repr(C)
+fn not_a_type() {
+}
+
+@packed(1)
+@repr(C)
+struct PackedArg {
+    a: u8,
+}
+
+@section("text")
+fn bad_section() {
+}
+
+@section(".ok")
+struct NotFnOrConst {
+    a: u8,
+}
+
+@section(".data.k")
+const PLACED: Plain = Plain { a: 1 }
+
+@naked
+fn not_trusted() {
+    asm("nop")
+}
+
+@naked
+trusted fn returns() -> u32 {
+    asm("nop")
+    1
+}
+
+@naked
+trusted fn with_operands(x: u32) {
+    asm("nop", in(reg) x)
+}
+
+@repr(C)
+@packed
+struct Hdr {
+    magic: u32,
+    len: u16,
+}
+
+trusted fn refs(h: Hdr) {
+    let r = &h.len
+}
+
+@copy
+struct Later {
+    a: u8,
+}
+
+const _: u32 = assert(true)
+
+fn queries() {
+    let a = size_of::<Plain>()
+    let b = align_of::<u8, u16>()
+}
+
+@repr(C)
+@align(8)
+struct A8 {
+    a: u8,
+}
+
+@repr(C)
+struct Wraps {
+    w: [A8; 2],
+}
+
+@repr(C)
+@packed
+struct HoldsAligned {
+    x: A8,
+    y: Wraps,
+}

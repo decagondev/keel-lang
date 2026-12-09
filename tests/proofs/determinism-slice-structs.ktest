@@ -1,0 +1,5 @@
+# PROOF-002 (KEEL-035) for must_pass/slice-structs.kl (KEEL-092): `keel prove` prints the same with
+# -j1 and -j16, with and without --fail-fast, human and JSON. Apart from determinism-slice.ktest
+# so that each fits ktest's per-command limit under ASan.
+# RUN: sh %S/determinism.sh %{keel} %S/must_pass/slice-structs.kl
+# EXPECT-OUT: same output in 4 runs

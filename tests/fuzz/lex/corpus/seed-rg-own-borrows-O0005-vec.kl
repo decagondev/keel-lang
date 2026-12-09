@@ -1,0 +1,21 @@
+// O0005 for std's containers (keel-ownership(7) rule 4, KEEL-074): a Vec or a Box stores what it
+// holds, as an array does, so it may not hold a reference, nor anything with one in it.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0005 @ 12:23
+// EXPECT-CODE: O0005 @ 16:35
+// EXPECT-CODE: O0005 @ 20:31
+use std.vec.{Vec}
+use std.box.{Box}
+
+fn of_refs(x: &u8) {
+    let v: Vec<&u8> = Vec.new()
+}
+
+fn of_options(x: &mut u8) {
+    let v: Vec<Option<&mut u8>> = Vec.new()
+}
+
+fn boxed() {
+    let b: Option<Box<&u8>> = None
+}

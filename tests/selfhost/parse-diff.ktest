@@ -1,0 +1,9 @@
+# KEEL-112 (docs/architecture/13-bootstrap.md section 8): keelc/'s parser, written in Keel and
+# proven, prints the same tree and diagnostics as the C++ front end (tests/tools/frontdump.cpp)
+# for every .kl in the repository, every lex and parse fuzz seed, fixed inputs at every limit,
+# the nesting limit included (lexdiff.py EDGES), and 2000 seeded random edits of them: every node
+# as `keel check --dump-ast` prints it, and every L0001-L0004 and P0001-P0006 diagnostic with its
+# labels, notes and help, in the order reported. The file count grows with the repository.
+# RUN: %{python} %S/../../tools/selfhost/lexdiff.py --ref %{frontdump} --new %{keelc} --stage parse diff --mutations 2000 --seed 112 > %t/out; s=$?; sed 's/^[0-9]* files/N files/' %t/out; echo "exit $s"
+# EXPECT-OUT: N files, 20 edges and 2000 mutations (seed 112): 0 differ
+# EXPECT-OUT: exit 0

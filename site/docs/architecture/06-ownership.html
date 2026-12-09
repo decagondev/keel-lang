@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ownership · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="active" href="../../docs/README.html">Design</a><a class="" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Design</h4><a href="../../docs/00-problem-statement.html">Problem Statement</a><a href="../../docs/01-principles.html">Design Principles</a><a href="../../docs/03-prd.html">Product Requirements Document</a><a href="../../docs/04-testing-strategy.html">Testing Strategy</a><a href="../../docs/05-living-documents.html">Living Documents</a><a href="../../docs/06-engineering-standards.html">Engineering Standards</a><a href="../../docs/README.html">Design Documents</a></div><div class="group"><h4>Architecture</h4><a href="../../docs/architecture/00-overview.html">Architecture Overview</a><a href="../../docs/architecture/01-support-and-diagnostics.html">Support and Diagnostics</a><a href="../../docs/architecture/02-lexer.html">Lexer</a><a href="../../docs/architecture/03-parser-and-ast.html">Parser and AST</a><a href="../../docs/architecture/04-resolver.html">Name Resolution</a><a href="../../docs/architecture/05-type-checker.html">Type Checker and HIR</a><a class="current" href="../../docs/architecture/06-ownership.html">Ownership</a><a href="../../docs/architecture/07-verification.html">Verification Conditions</a><a href="../../docs/architecture/08-proof-engine.html">Proof Engine and Solvers</a><a href="../../docs/architecture/09-codegen.html">Erasure and Code Generation</a><a href="../../docs/architecture/10-driver.html">Driver, CLI and Projects</a><a href="../../docs/architecture/11-runtime-and-std.html">Runtime and Standard Library</a><a href="../../docs/architecture/12-tooling.html">Tooling</a><a href="../../docs/architecture/13-bootstrap.html">Bootstrap and Self-Hosting</a><a href="../../docs/architecture/14-systems-layer.html">Systems Layer</a></div><div class="group"><h4>Decisions</h4><a href="../../docs/adr/README.html">Architecture Decision Records</a><a href="../../docs/adr/0000-template.html">ADR Template</a><a href="../../docs/adr/0001-cpp20-stage0.html">ADR-0001: C++20 for the stage-0 compiler</a><a href="../../docs/adr/0002-z3-behind-isolver.html">ADR-0002: Z3 first, behind an ISolver interface</a><a href="../../docs/adr/0003-emit-c11-first.html">ADR-0003: Emit C11 as the first backend</a><a href="../../docs/adr/0004-second-class-references.html">ADR-0004: Ownership with second-class references</a><a href="../../docs/adr/0005-proofs-as-primary-tests.html">ADR-0005: Proofs as the primary test; smoke and regression tests forever</a><a href="../../docs/adr/0006-int-encoding.html">ADR-0006: Integers encoded as SMT Int; bit-vectors opt-in</a><a href="../../docs/adr/0007-braces-and-newlines.html">ADR-0007: Braces for blocks, newlines end statements</a><a href="../../docs/adr/0008-unknown-is-failure.html">ADR-0008: Solver unknown is a failure; no unproven builds</a><a href="../../docs/adr/0009-manual-first.html">ADR-0009: Manual-first development</a><a href="../../docs/adr/0010-no-exceptions-no-rtti.html">ADR-0010: No exceptions or RTTI in the compiler core</a><a href="../../docs/adr/0011-math-arithmetic-in-specs.html">ADR-0011: Arithmetic in specs is mathematical</a><a href="../../docs/adr/0012-z3-version-policy.html">ADR-0012: Z3 version policy: minimum 4.13, CI pinned to 4.13.x</a><a href="../../docs/adr/0013-ci-design.html">ADR-0013: CI design: one lane script, one required check</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / docs/architecture</div><h1 id="ownership">Ownership</h1>
+<p><strong>Input:</strong> HIR. <strong>Output:</strong> move and borrow facts, drop points, and <code>O</code>-diagnostics. Runs on <strong>KIR</strong>, a control-flow graph lowered from HIR for each function.</p>
+<h2 id="1-the-rules-also-in-keel-ownership7">1. The rules (also in <code>keel-ownership(7)</code>)</h2>
+<ol>
+<li>Every value has exactly one owner. Assignment and passing by value <strong>move</strong>, unless the type is <code>Copy</code> (integers, bools, and arrays or structs of <code>Copy</code> types annotated <code>@copy</code>).</li>
+<li><code>&amp;T</code> is a shared, read-only borrow. <code>&amp;mut T</code> is an exclusive borrow. While a <code>&amp;mut</code> borrow is live, nothing else can reach that value.</li>
+<li><strong>References are second-class.</strong> They may be parameters, locals, temporaries and return values. They may <strong>not</strong> be fields of user-declared structs or enums, array elements, or globals. Any type containing a reference (<code>str</code>, <code>Option&lt;&amp;T&gt;</code>) is second-class as well.</li>
+<li>A returned reference always borrows from the <strong>first</strong> reference parameter (<code>self</code> for methods): the first-source rule. Returning a reference derived from any other source is <code>O0006</code>.</li>
+<li>Values are dropped at the end of their owner's scope, in reverse declaration order. Types that own resources implement <code>Drop</code>.</li>
+</ol>
+<p>Rules 3 and 4 remove the need for lifetime annotations completely. A second-class type can be built, returned and matched on, but never stored. The trade-off is that structures holding references (iterators over borrowed data, for example) are written with indices or with owned handles instead. ADR-0004 records the reasoning.</p>
+<h2 id="2-value-states">2. Value states</h2>
+<div class="mermaid-wrap"><pre class="mermaid">stateDiagram-v2
+    [*] --&gt; Uninit: let x: T (no init)
+    [*] --&gt; Owned: let x = e
+    Uninit --&gt; Owned: assign
+    Owned --&gt; SharedBorrowed: &amp;x taken
+    SharedBorrowed --&gt; SharedBorrowed: another &amp;x
+    SharedBorrowed --&gt; Owned: last &amp; dies
+    Owned --&gt; MutBorrowed: &amp;mut x taken
+    MutBorrowed --&gt; Owned: &amp;mut dies
+    Owned --&gt; Moved: move x
+    Moved --&gt; Owned: re-assign
+    Owned --&gt; Dropped: scope end
+    Moved --&gt; [*]: no drop
+    Dropped --&gt; [*]
+</pre></div>
+<p>Errors are illegal transitions: use while <code>Moved</code> (<code>O0001</code>), <code>&amp;mut</code> while <code>SharedBorrowed</code> (<code>O0002</code>), any use while <code>MutBorrowed</code> except through the borrow (<code>O0003</code>), move while borrowed (<code>O0004</code>).</p>
+<h2 id="3-analysis">3. Analysis</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    H[&quot;HIR fn&quot;] --&gt; K[&quot;lower to KIR: blocks, places, statements&quot;]
+    K --&gt; L[&quot;liveness of borrows (backward dataflow)&quot;]
+    K --&gt; M[&quot;init / move state (forward dataflow)&quot;]
+    L --&gt; C[&quot;conflict check at each statement&quot;]
+    M --&gt; C
+    C --&gt; D[&quot;drop elaboration: insert drops, drop flags if needed&quot;]
+    D --&gt; F[&quot;facts for VC gen and codegen&quot;]
+</pre></div>
+<ul>
+<li><strong>Places</strong> are a local plus a projection path (<code>r.buf[i]</code>). Borrows of disjoint fields (<code>&amp;mut r.head</code> and <code>&amp;mut r.len</code>) do not conflict. Borrows of array elements with dynamic indices conflict with the whole array, which is conservative and simple.</li>
+<li>Borrows are non-lexical: a borrow ends at its last use, not at the end of the block.</li>
+<li>Because references never escape into data structures, the analysis is <strong>intraprocedural</strong>. Each function is checked against callee signatures only.</li>
+</ul>
+<h2 id="4-why-this-makes-proofs-cheap">4. Why this makes proofs cheap</h2>
+<p>With no shared mutable aliasing, the VC generator models memory as <strong>plain values</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Logic model</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>x: T</code></td>
+<td>an SMT value of sort <code>T</code></td>
+</tr>
+<tr>
+<td><code>p: &amp;T</code></td>
+<td>the value <code>*p</code>, unchanged for the whole call</td>
+</tr>
+<tr>
+<td><code>p: &amp;mut T</code></td>
+<td>two values: <code>*p</code> at entry (<code>old(*p)</code>) and <code>*p</code> at exit</td>
+</tr>
+<tr>
+<td>call <code>f(&amp;mut a)</code></td>
+<td><code>a</code> is replaced by a fresh value constrained by <code>f</code>'s <code>ensures</code></td>
+</tr>
+</tbody>
+</table>
+<p>There is no heap, no separation logic and no frame conditions. <strong><code>&amp;mut</code> is the frame</strong>: anything not passed as <code>&amp;mut</code> cannot change. Keel's whole verification design rests on this. ADR-0004 records it.</p>
+<h2 id="5-heap">5. Heap</h2>
+<p>Heap memory is only reachable through owning types (<code>Box&lt;T&gt;</code>, <code>Vec&lt;T&gt;</code>) created with an explicit allocator capability. These types are <code>trusted</code> internally, and their contracts present them to the prover as values (<code>Vec&lt;T&gt;</code> is modelled as <code>seq&lt;T&gt;</code>). The unsafe pointer work is in about 300 audited lines of std.</p>
+<h2 id="6-laws">6. Laws</h2>
+<ul>
+<li><strong>Soundness invariant</strong>: after ownership checking succeeds, no two live places that alias contain a <code>&amp;mut</code> path. This is checked in debug builds by an independent validator over KIR.</li>
+<li><strong>Drop exactly once</strong>: each owned value is dropped exactly once on every path, or moved. This is a property test over generated programs.</li>
+</ul>
+<h2 id="7-as-built-kir-keel-070">7. As built: KIR (KEEL-070)</h2>
+<p><code>keel_own</code> (<code>own.h</code>) lowers each exec function of a module that type-checked to a <code>Body</code>: its locals and basic blocks. <code>--dump-kir</code> prints them (keel-check(1)).</p>
+<ul>
+<li><strong>Locals.</strong> <code>_0</code> is the return value, <code>_1</code>..<code>_n</code> the parameters, then the named locals as they appear and the temporaries lowering makes.</li>
+<li><strong>Places</strong> are a local and projections: <code>Deref</code>, <code>Field i</code>, <code>Index _k</code> (any element, so the whole sequence for the checker), and <code>VariantField i of variant v</code> (a payload, read only after a <code>Matches</code> test said which variant it is). Each projection carries its result type, so later passes never re-derive types, generic payloads included.</li>
+<li><strong>Statements:</strong></li>
+<li><code>Assign place = rvalue</code>, where an rvalue is a use, unary, binary, cast, <code>&amp;</code>/<code>&amp;mut</code> of a place, a slicing (a fat reference), <code>.len</code>, an aggregate (struct, variant, array), a repeat, or a pattern test <code>matches(place, pattern)</code>;</li>
+<li><code>Call</code>;</li>
+<li><code>StorageLive</code> and <code>StorageDead</code> of a named local.
+  An operand is a place read, a constant, or a callee. Whether a read copies or moves is decided by the move analysis (KEEL-071), not by lowering.</li>
+<li><strong>Terminators:</strong> goto, branch on an operand, return, unreachable.</li>
+</ul>
+<p><strong>Lowering.</strong></p>
+<ul>
+<li>Every part of an expression that is not already a place goes into a temporary, left to right, so each statement reads places and constants only.</li>
+<li><code>if</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>match</code> and <code>while</code> become branches.</li>
+<li>A <code>for</code> keeps its step block, which <code>continue</code> goes through.</li>
+<li><code>p op= v</code> computes its place once, as in HIR.</li>
+<li>A call of type <code>never</code> ends its block in <code>unreachable</code>, as does the path past a <code>match</code>'s last arm.</li>
+<li>Asserts, ghost lets, lemma calls and contracts are left out: they never run, so they neither move nor borrow.</li>
+<li>Blocks that no jump reaches are dropped, so dead code is not checked.</li>
+<li>A construct HIR still keeps opaque (<code>?</code>, KEEL-027) is an <code>Opaque</code> rvalue. A program with one does not prove (V0011), so it never builds.</li>
+</ul>
+<p><strong>Storage.</strong> A <code>let</code> starts its local's storage. Every way out of a block (its end, <code>break</code>, <code>continue</code>, <code>return</code>, a guard that fails) ends the storage of the named locals the scopes it leaves declared, innermost first. A block's value that is one of its own locals is copied to a temporary before they end. The validator checks that storage balances (the same locals live wherever paths join, none live at a return), which drop elaboration (KEEL-073) depends on.</p>
+<p><strong>Laws.</strong> KIR-001: every accepted generated program lowers to KIR the validator accepts, one body per exec function. <code>regress/kir/all.ktest</code> lowers all 94 checking programs of the examples and corpora.</p>
+<h2 id="8-as-built-moves-keel-071">8. As built: moves (KEEL-071)</h2>
+<p><code>keel check</code> runs the ownership pass after lowering (<code>Stage::Own</code>): KIR, its validator, then <code>check_moves</code> (<code>moves.cpp</code>). A program with an O error is not proven.</p>
+<p><strong>Copy is structural</strong> (keel-types(7) COPY AND MOVE; the project lead's choice over an opt-in <code>@copy</code>):</p>
+<ul>
+<li>Copy: integers, <code>bool</code>, <code>()</code>, <code>&amp;T</code>, <code>str</code>, arrays of Copy, and structs and enums whose fields and payloads are all Copy, with a prelude instance's payload <code>T</code> substituted.</li>
+<li>Not Copy: <code>&amp;mut T</code> and a generic parameter (until bounds, KEEL-027). Owning types (Box, Vec, KEEL-074) will be the first non-Copy data.</li>
+</ul>
+<p><strong>Which reads move.</strong> An operand of a non-Copy type moves when it is:</p>
+<ul>
+<li>the value of an assignment (<code>let</code>, <code>=</code>, a return into <code>_0</code>, a pattern binding);</li>
+<li>an element of an aggregate or a repeat;</li>
+<li>a call argument, except a place of reference type, which is lent again (an implicit reborrow, so <code>f(r); f(r)</code> is fine).</li>
+</ul>
+<p>Operands of unary, binary and cast operations, branch conditions, and the places of <code>&amp;</code>, <code>&amp;mut</code>, slicing, <code>.len</code> and <code>matches</code> are read, never moved.</p>
+<p><strong>Move paths</strong> are a local and its field and payload steps, cut at the first deref or index. A move of a place that goes through one is O0007 instead: nothing may be moved out from behind a reference or out of an element.</p>
+<p><strong>The dataflow</strong> is forward and "may": the paths that may have moved, each with the span of its first move, joined by union. It runs quietly to a fixpoint, then once more to report.</p>
+<ul>
+<li>A use of a place overlapping a moved path (either one a prefix of the other) is O0001, with the move's span as a second label. When the move is the use itself, the label says the loop's previous iteration moved it.</li>
+<li>Assigning a whole place clears the paths under it.</li>
+<li>Assigning to a part of a moved value is O0001.</li>
+<li>Writing through a reference reads the reference.</li>
+<li><code>StorageLive</code> and <code>StorageDead</code> clear a local, so a <code>let</code> in a loop body is fresh each iteration.</li>
+<li>Each place and code is reported once per span.</li>
+</ul>
+<p><strong>Ghost and spec code</strong> are not in KIR, so they may read moved values. The prover treats every variable as a value, so this is sound.</p>
+<h2 id="9-as-built-borrows-keel-072">9. As built: borrows (KEEL-072)</h2>
+<p><code>check_borrows</code> (<code>borrows.cpp</code>) runs after <code>check_moves</code> in the ownership pass. It works in four steps over each KIR body.</p>
+<ol>
+<li><strong>Loans.</strong> Each <code>&amp;</code>/<code>&amp;mut</code>/slicing statement is a loan of its place. What carries each loan is found once, flow-insensitively, to a fixpoint:
+   - the local the reference is stored in;
+   - a local a second-class value is copied, cast or built into from a carrier;
+   - a reborrow through a carrier (which carries the outer loans too);
+   - the result of a call, from its first second-class argument (rule 5).
+   Each second-class parameter carries a "parameter" origin, for O0006.</li>
+<li><strong>Liveness.</strong> Backward dataflow of locals. A whole assignment kills, a write into a part reads the local, and a return reads <code>_0</code>. A loan is live at a statement when a local carrying it is live just before it, so a loan ends at its last use.</li>
+<li><strong>Conflicts.</strong> Each access (read, move, write, <code>&amp;</code>, <code>&amp;mut</code>) of a place is checked against the live loans of overlapping places. Conflict paths keep derefs and treat an index as any element. A reference's own loans are on what it points into, a path rooted elsewhere, so using the reference never overlaps them.
+   - A <code>&amp;</code> loan permits reads and <code>&amp;</code>; a <code>&amp;mut</code> permits nothing.
+   - Passing or copying <code>r: &amp;mut T</code> is a <code>&amp;mut</code> borrow of <code>*r</code> (BUG-0037), not a read of <code>r</code>.
+   - A borrow that conflicts is O0002; another use under <code>&amp;mut</code> is O0003; a move or write under <code>&amp;</code> is O0004.
+   - Each loan reports its first conflict only.</li>
+<li><strong>Second-class rules.</strong>
+   - O0005: a struct field, an enum payload (each type's span, recorded in <code>hir::AdtField::span</code> and <code>AdtVariant::payload_spans</code>) or an array element type (a local's, once per type and function) that is second-class.
+   - O0006: the origins <code>_0</code> carries, when the result is second-class. Only the first second-class parameter's origin, and loans through a deref of that parameter, are allowed. Reported once per function.</li>
+</ol>
+<p><strong>Simplifications, all conservative:</strong>
+- Carrying is flow-insensitive: a variable that held a loan, then a different one, keeps both alive.
+- There are no two-phase borrows: <code>f(&amp;mut a, a.len)</code> is O0003 (keel-ownership(7) BORROWS says so).
+- An index is the whole array.</p>
+<p><strong>Tests.</strong> The ownership corpus (<code>regress/own/</code>) has 75 traps and 49 must-pass functions; <code>regress/own/count.ktest</code> holds the W4 gate's 100.</p>
+<h2 id="10-as-built-the-aliasing-validator-keel-075">10. As built: the aliasing validator (KEEL-075)</h2>
+<p><code>check_aliasing</code> (<code>aliasing.cpp</code>) is a second check of what step 3 of section 9 checks (O0002 to O0004). It is written apart from <code>borrows.cpp</code>, sharing only the language's type rules (<code>is_copy</code>, <code>is_second_class</code>) and KIR itself.</p>
+<p>It answers the same question in a different way:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Borrow checker</th>
+<th>Validator</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What a local holds</td>
+<td>one set per local for the body, to a fixpoint</td>
+<td>per program point, forwards: a whole assignment replaces it, jumps join</td>
+</tr>
+<tr>
+<td>Is a local used again</td>
+<td>backward liveness, solved once</td>
+<td>a forward search from each access to a read, stopping at a whole assignment or <code>StorageDead</code></td>
+</tr>
+<tr>
+<td>Do two places overlap</td>
+<td>encoded paths, compared as integers</td>
+<td>projections compared step by step</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Why it accepts all that the checker accepts:</strong>
+- The validator only counts a loan live when a local holds it at that point, and that local is read later before being replaced.
+- Such a local is live in the checker's sense, and it carries that loan in the checker's flow-insensitive sets.
+- So the validator's live loans at each point are a subset of the checker's. Both apply the same conflict rules to the same accesses.</p>
+<p>The law (ALIAS-001) is therefore a test of the checker. Anything the validator reports in a program the checker accepted is a loan the checker forgot.</p>
+<p><strong>Where it runs:</strong>
+- In assertion builds (<code>KEEL_ASSERTIONS</code>: the dev and sanitizer presets, so every test in debug CI), after the move and borrow checkers. It runs only when they reported nothing.
+- A finding is an internal compiler error: "the aliasing validator disagrees with the borrow checker", then one line per access, with the loan and function. Exit 3.
+- Release builds skip it.</p>
+<p><strong>Why it is not the checker:</strong>
+- It is slower: one forward search per local per statement.
+- Its findings are not diagnostics: it does not dedupe, and its messages name KIR accesses, not source.</p>
+<p>Being more precise, it also shows where the checker is conservative. About 3% of the generated programs that the checker rejects, the validator accepts. That is the flow-insensitivity of section 9, and it is allowed in that direction.</p>
+<p><strong>Tests:</strong>
+- <code>unit/own</code>: on its own, without the checker, the validator finds every O0002 to O0004 trap in <code>regress/own/</code> and reports nothing outside the trap functions. It accepts <code>borrows-ok.kl</code>.
+- <code>unit/driver</code>: with the checker off (<code>make_own_pass(false)</code>), a trap becomes the internal error.
+- <code>prop/own</code> ALIAS-001: generated programs, heavy on rebinding, reborrows, calls that lend and <code>if</code>s.
+- Mutation: mutants that weaken the validator are caught by the unit tests. Mutants that make the checker unsound are caught by ALIAS-001 alone (KEEL-075 DEVLOG).</p>
+<p><strong>Found so far:</strong> BUG-0037, passing a <code>&amp;mut</code> under a shared reborrow through it. Since the fix, section 9's step 3 counts an operand of type <code>&amp;mut T</code> as a <code>&amp;mut</code> borrow of what it points to.</p>
+<h2 id="11-as-built-generic-code-keel-027">11. As built: generic code (KEEL-027)</h2>
+<p>The ownership pass sees only instances (architecture 07 section 17), so a generic's body is checked once per type it is used at.
+- A body that is right for a Copy type and wrong for another, like <code>let t = *a</code> with <code>T = Option&lt;&amp;mut u32&gt;</code>, is reported at the body. Its diagnostic carries a note naming the instance (<code>note_instance</code>): "in the instance <code>take&lt;Option&lt;&amp;mut u32&gt;&gt;</code>".
+- The instances that are fine report nothing.
+- A <code>T: Copy</code> bound moves the error to the call that breaks it, in the type checker.
+- References are allowed as type arguments, which is why the check is per instance and not generic: the second-class rules depend on the concrete type.
+- Trait impls' methods (KEEL-028) are ordinary functions to this pass. An operator on a type with <code>impl Eq</code> or <code>impl Ord</code> arrives as a call with two shared borrows, so <code>a == b</code> borrows and never moves.</p>
+<h2 id="12-as-built-drop-elaboration-keel-073">12. As built: drop elaboration (KEEL-073)</h2>
+<p>The C backend compiles HIR, so drops are put into HIR: after erasure, before code generation (the erase pass), on the exec program alone. The ownership pass, which has accepted the program, is not repeated; an independent checker on KIR checks the result.</p>
+<p><strong>What needs dropping</strong> (<code>hir::needs_drop</code>): a struct or enum with an <code>impl Drop</code> (<code>Adt::drop</code>, the impl's <code>drop</code>, set by lowering), and anything containing one: a field, a payload, an array's element, a generic's argument. References own nothing. Such a type is not Copy: <code>types::copyable</code> and <code>own::is_copy</code> both say so, so <code>T: Copy</code> and <code>[x; n]</code> refuse it (T0001), and a copy can never be dropped twice.</p>
+<p><strong>The elaborator</strong> (<code>own::elaborate_drops</code>, <code>drops.cpp</code>) walks each function in evaluation order and keeps, for each owned local, whether its value is there: Init, Uninit, or Maybe (one path moved it). Once a field moves out, the local is split, one state per field. Moves are reads as values: a local or a field path read where a value is wanted (an argument, a <code>let</code>, a struct field, a block's value). Borrows (<code>&amp;</code>, <code>&amp;mut</code>), <code>*</code>, indexing, <code>.len</code>, a field's base and a matched subject only look.</p>
+<ul>
+<li><strong>Scopes.</strong> Each block, match arm, statement (for its temporaries) and the parameters are a scope. Each way out of one drops, innermost scope first and each scope's locals in reverse order, what it still owns:</li>
+<li>its end: the block's value is computed into a local first, then the drops, then the value;</li>
+<li><code>return</code>, <code>break</code>, <code>continue</code>: the scopes they leave;</li>
+<li>a function's end: its locals, then its parameters.</li>
+<li><strong>Flags.</strong> A path dropped while Maybe gets a flag: a <code>bool</code> local, true while the value is there. It is set false where the path moves (<code>{ f = false; x }</code>) and true where it is given a value. A struct without its own <code>drop</code> is flagged field by field, since a field may move on its own. Fields that are all there, or all gone, are one value again; fields that each may be are not merged. A first pass finds the flags, and each loop's state at its head by iterating to a fixpoint. A second pass rewrites with them. <code>Function::drop_flags</code> records what each flag stands for.</li>
+<li><strong>Assignment</strong> <code>x = v</code> computes <code>v</code>, drops what <code>x</code> held (if it held anything), then writes. An element's index is computed once, first.</li>
+<li><strong>Temporaries.</strong> A value that needs dropping, made and read as a place (<code>make().f</code>, <code>&amp;make()</code>, <code>match make()</code>), becomes a <code>Temp</code>: stored in a local of its statement, dropped at the statement's end. In a condition (<code>if</code>, <code>while</code>, a guard), it is dropped before the branch runs. A loop with one becomes <code>while true { let b = c; drops; if !b { break }; ... }</code>. <code>make()</code> as a statement and <code>let _ = make()</code> are dropped at once.</li>
+<li><strong>Match.</strong> An arm that binds by value a part that needs dropping takes the whole subject: each <code>_</code> over such a part becomes a hidden binding of the arm, dropped at its end, and the subject is Uninit there. Such an arm cannot have a guard: the arms after it test what it moved, which is O0001. A part of a type with its own <code>drop</code> cannot be moved out at all (O0007, <code>moves.cpp</code>).</li>
+</ul>
+<p><strong>The drop checker</strong> (<code>own::check_drops</code>, <code>dropcheck.cpp</code>) runs in assertion builds on KIR lowered from the elaborated HIR (KIR has a <code>Drop</code> statement; a flagged drop is a branch on its flag). Like the aliasing validator, it asks the elaborator's question differently:
+- <strong>Flag values.</strong> It follows each combination of flag values as a world of its own, so in each world every part is plainly there or not. Flagged drops are checked exactly.
+- <strong>Control flow.</strong> It reads only KIR's control flow, not HIR's scopes.</p>
+<p>In each world, a value moved, dropped, borrowed or matched must be there, and one written over must not be. Nothing may still own a value at the end of its storage or at a return. A disagreement is an internal compiler error. Law DROP-001: on generated programs heavy with moves, flags, temporaries and arms, every program the ownership pass accepts passes the checker (<code>own/DROP-001</code>). The checker's own tests feed it programs that are wrong on purpose: never elaborated, or elaborated twice.</p>
+<p><strong>Found by it</strong> while it was being built:
+- <code>&amp;mut x</code> as an argument read as a move of <code>x</code>;
+- two fields each Maybe merged into one flag that a field's move never cleared;
+- a whole-struct flag left stale by a field's move.</p>
+<h2 id="13-as-built-the-refill-rule-keel-091">13. As built: the refill rule (KEEL-091)</h2>
+<ul>
+<li><strong>Moves (<code>moves.cpp</code>).</strong> A move out of a place through a reference or an index (<code>Cut::through</code>), normally O0007, is allowed when <code>refilled()</code> finds a write to the same place in this KIR statement or the next. StorageLive/Dead and whole-local constant assignments, the index temporaries of the write, are skipped. The place is then <em>vacated</em> (<code>vacated_</code>, with the statement that moved it) until <code>assign()</code> writes it again. Any read that may overlap it in between is O0001 (<code>vacant_use</code>). Vacated places are per block, and a block's end clears them: a refill is always in the same block.</li>
+<li><strong>One place, two temporaries.</strong> <code>a[1]</code> lowers its <code>1</code> to a new temporary each time, so <code>same()</code> compares index locals by the constant each last held in the block (<code>known</code>). <code>may_overlap()</code> treats two indexes as one element unless both are known and differ, which is conservative for reads.</li>
+<li><strong>Drops (<code>drops.cpp</code>).</strong> A consumed <code>*r</code>, <code>a[i]</code>, or field with no local path (<code>p.a</code> with <code>p: &amp;mut T</code>, <code>a[i].f</code>) records its <code>place_key</code> (a literal index by value, <code>[#1]</code>). The write that puts the value back finds the key, computed before a non-local index is hoisted, and drops nothing: the old value moved out. The drop checker (<code>dropcheck.cpp</code>) checks this independently. It caught the literal-index case before it shipped, but not the field case (BUG-0068, a double drop until KEEL-111): <code>moves-refill-ok.kl</code> held it, as a <code>keel check</code> test the checker never ran on. The driver test <code>erase: the must-pass ownership cases…</code> now runs those files through elaboration and the checker.</li>
+<li><strong>Why it is sound:</strong> nothing runs between the move and the write but the write's own operands, and Keel has no unwinding. No code can observe the empty place except through a read in those operands, which is O0001. std.mem's <code>swap</code> and <code>replace</code> are written in Keel this way.</li>
+</ul>
+<h2 id="14-as-built-trusted-code-keel-080">14. As built: trusted code (KEEL-080)</h2>
+<ul>
+<li><strong>Trusted code is checked as all code is.</strong> Moves, borrows, drops, the aliasing validator and the drop checker run on it unchanged: only proofs are skipped (keel-trusted(7)).</li>
+<li><strong>A raw pointer is a plain value.</strong> It is Copy (<code>is_copy</code>), not second-class, and may be stored. It borrows nothing: <code>&amp;x as *T</code> borrows <code>x</code> only for the cast.</li>
+<li><strong>A dereference through it</strong> is a <code>Deref</code> projection like a reference's. The KIR validator accepts it, and moves through it are refused as through any reference (O0007), so <code>*p</code> reads need a Copy <code>T</code>.</li>
+<li><strong><code>slice_from_raw</code></strong> returns a reference whose call borrows from no argument, since a pointer is not a reference.</li>
+</ul><p class="srcline">Source: <code>docs/architecture/06-ownership.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#1-the-rules-also-in-keel-ownership7">1. The rules (also in keel-ownership(7))</a></li><li class="l2"><a href="#2-value-states">2. Value states</a></li><li class="l2"><a href="#3-analysis">3. Analysis</a></li><li class="l2"><a href="#4-why-this-makes-proofs-cheap">4. Why this makes proofs cheap</a></li><li class="l2"><a href="#5-heap">5. Heap</a></li><li class="l2"><a href="#6-laws">6. Laws</a></li><li class="l2"><a href="#7-as-built-kir-keel-070">7. As built: KIR (KEEL-070)</a></li><li class="l2"><a href="#8-as-built-moves-keel-071">8. As built: moves (KEEL-071)</a></li><li class="l2"><a href="#9-as-built-borrows-keel-072">9. As built: borrows (KEEL-072)</a></li><li class="l2"><a href="#10-as-built-the-aliasing-validator-keel-075">10. As built: the aliasing validator (KEEL-075)</a></li><li class="l2"><a href="#11-as-built-generic-code-keel-027">11. As built: generic code (KEEL-027)</a></li><li class="l2"><a href="#12-as-built-drop-elaboration-keel-073">12. As built: drop elaboration (KEEL-073)</a></li><li class="l2"><a href="#13-as-built-the-refill-rule-keel-091">13. As built: the refill rule (KEEL-091)</a></li><li class="l2"><a href="#14-as-built-trusted-code-keel-080">14. As built: trusted code (KEEL-080)</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

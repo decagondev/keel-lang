@@ -1,0 +1,5 @@
+# LeakSanitizer suppressions for the asan-ubsan preset (BUG-0028).
+# Only allocations made *inside* libz3 are suppressed: Z3 4.13 can leave a few KB from its own
+# allocator when a check is cut off by its timeout, which a loaded machine makes common (seen in
+# SMT-003). A leak whose allocation is in keel's own code is still reported.
+leak:libz3.so

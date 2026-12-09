@@ -1,0 +1,134 @@
+// run: std.slice (KEEL-092, std.slice(3)) on every compiler and level, and under ASan and UBSan:
+// heap sort and insertion sort of integers (negative ones too), a binary search that finds and
+// one that misses, reverse, fill and contains; an insertion sort of structs ordered by one field,
+// which keeps equal ones in order (stable); and a heap sort of values with a Drop of their own,
+// moved only by the compiler's `swap`: each is dropped exactly once, at the end of main.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 1 2 3 5 8 9
+// EXPECT-OUT: -7 -1 0 4 4
+// EXPECT-OUT: found 3
+// EXPECT-OUT: missing
+// EXPECT-OUT: 9 8 5 3 2 1
+// EXPECT-OUT: contains 8
+// EXPECT-OUT: 7 7 7 7 7
+// EXPECT-OUT: 1:10 1:30 2:20 3:40
+// EXPECT-OUT: 2 4 6 8
+// EXPECT-OUT: end
+// EXPECT-OUT: d2
+// EXPECT-OUT: d4
+// EXPECT-OUT: d6
+// EXPECT-OUT: d8
+use std.slice
+use std.io
+
+struct Job {
+    priority: u8
+    id: u32
+}
+
+impl Eq for Job {
+    fn eq(&self, other: &Job) -> bool = self.priority == other.priority
+}
+
+impl Ord for Job {
+    fn cmp(&self, other: &Job) -> Ordering = self.priority.cmp(&other.priority)
+}
+
+struct Ticket {
+    n: u32
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        io.print("d")
+        io.println_u64(self.n as u64)
+    }
+}
+
+impl Eq for Ticket {
+    fn eq(&self, other: &Ticket) -> bool = self.n == other.n
+}
+
+impl Ord for Ticket {
+    fn cmp(&self, other: &Ticket) -> Ordering = self.n.cmp(&other.n)
+}
+
+fn show(a: &[u32]) {
+    var i: usize = 0
+    while i < a.len
+        invariant i <= a.len
+        decreases a.len - i
+    {
+        if i > 0 { io.print(" ") }
+        io.print_u64(a[i] as u64)
+        i += 1
+    }
+    io.println("")
+}
+
+fn main() {
+    var a = [5u32, 3, 9, 1, 8, 2]
+    slice.sort(&mut a)
+    show(&a)
+    var b = [4i64, -1, 0, -7, 4]
+    slice.insertion_sort(&mut b)
+    var i: usize = 0
+    while i < 5
+        invariant i <= 5
+        decreases 5 - i
+    {
+        if i > 0 { io.print(" ") }
+        io.print_i64(b[i])
+        i += 1
+    }
+    io.println("")
+    match slice.binary_search(&a, &5) {
+        Some(k) => {
+            io.print("found ")
+            io.println_u64(k as u64)
+        }
+        None => io.println("absent")
+    }
+    match slice.binary_search(&a, &4) {
+        Some(k) => io.println("found")
+        None => io.println("missing")
+    }
+    slice.reverse(&mut a)
+    show(&a)
+    if slice.contains(&a, &8) { io.println("contains 8") }
+    var f = [0u32, 0, 0, 0, 0]
+    slice.fill(&mut f, 7)
+    show(&f)
+    var jobs = [
+        Job { priority: 3, id: 40 },
+        Job { priority: 1, id: 10 },
+        Job { priority: 2, id: 20 },
+        Job { priority: 1, id: 30 }
+    ]
+    slice.insertion_sort(&mut jobs)
+    var j: usize = 0
+    while j < 4
+        invariant j <= 4
+        decreases 4 - j
+    {
+        if j > 0 { io.print(" ") }
+        io.print_u64(jobs[j].priority as u64)
+        io.print(":")
+        io.print_u64(jobs[j].id as u64)
+        j += 1
+    }
+    io.println("")
+    var t = [Ticket { n: 8 }, Ticket { n: 2 }, Ticket { n: 6 }, Ticket { n: 4 }]
+    slice.sort(&mut t)
+    var k: usize = 0
+    while k < 4
+        invariant k <= 4
+        decreases 4 - k
+    {
+        if k > 0 { io.print(" ") }
+        io.print_u64(t[k].n as u64)
+        k += 1
+    }
+    io.println("")
+    io.println("end")
+}

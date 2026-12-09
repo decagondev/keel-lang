@@ -1,0 +1,5 @@
+# PROOF-002 (KEEL-035) for std.map's must_fail corpus files, must_fail/map-*.kl (KEEL-095): the
+# same output however the proof runs. Apart from determinism-map.ktest for ktest's per-command
+# limit (KEEL-132).
+# RUN: sh %S/determinism.sh %{keel} %S/must_fail/map-*.kl
+# EXPECT-OUT: same output in 8 runs

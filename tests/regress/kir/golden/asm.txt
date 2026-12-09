@@ -1,0 +1,62 @@
+fn add(_1, _2) -> u64 {
+    let _0: u64 // return
+    let _1: u64 // param a
+    let _2: u64 // param b
+    let mut _3: u64 // x
+    let _4: ()
+    let _5: u64
+    bb0: {
+        live _3
+        _3 = _1
+        _4 = asm(_3, _2)
+        _3 = asm()
+        _5 = _3
+        dead _3
+        _0 = _5
+        return
+    }
+}
+
+fn places(_1) -> u64 {
+    let _0: u64 // return
+    let _1: u32 // param v
+    let _2: Pair
+    let mut _3: Pair // p
+    let _4: [u64; 2]
+    let mut _5: [u64; 2] // arr
+    let mut _6: u64 // c
+    let _7: &mut u64
+    let _8: *mut u64
+    let _9: *mut u64 // q
+    let _10: usize
+    let _11: ()
+    let _12: usize
+    let _13: u64
+    bb0: {
+        _2 = Pair {0_u64, 0_u64}
+        live _3
+        _3 = _2
+        _4 = [u64; 2] {0_u64, 0_u64}
+        live _5
+        _5 = _4
+        live _6
+        _6 = 0_u64
+        _7 = &mut _6
+        _8 = _7 as *mut u64
+        live _9
+        _9 = _8
+        _10 = 1_usize
+        _11 = asm(_1)
+        _3.0 = asm()
+        _5[_10] = asm()
+        (*_9) = asm()
+        _12 = 1_usize
+        _13 = _3.0 + _5[_12]
+        dead _9
+        dead _6
+        dead _5
+        dead _3
+        _0 = _13
+        return
+    }
+}

@@ -1,0 +1,11 @@
+// A clean file: every token class, no diagnostics.
+// RUN: %{lexdump} --diag=json %s
+// EXPECT-EXIT: 0
+/// Adds one.
+pub fn inc(x: u32) -> u32
+    requires x < u32.MAX
+= x +% 1u32
+let s = "caf\u{E9}\n"
+let m = 0xFF_FFu16 & 0b1010
+let r = 0..=9
+let _ = a <==> b ==> c

@@ -1,0 +1,7 @@
+fn literals() {
+    let a = 42
+    let b = 0xFF_FF
+    let c = 0o755
+    let d = 0b1010_0101u8
+    let e = 1_000_000usize
+}

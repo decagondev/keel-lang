@@ -1,0 +1,27 @@
+// examples/basics.kl: contracts on small integer functions.
+use std.io
+
+/// Adds two numbers whose sum is known to fit.
+fn add(a: u32, b: u32) -> u32
+    requires a + b <= u32.MAX
+    ensures result == a + b
+= a + b
+
+/// Restricts x to the range lo..=hi.
+fn clamp(x: i32, lo: i32, hi: i32) -> i32
+    requires lo <= hi
+    ensures lo <= result <= hi
+    ensures lo <= x <= hi ==> result == x
+= if x < lo { lo } else if x > hi { hi } else { x }
+
+/// Absolute value. i32.MIN has no positive counterpart, so it is excluded.
+fn abs(x: i32) -> i32
+    requires x != i32.MIN
+    ensures result >= 0 && (result == x || result == -x)
+= if x < 0 { -x } else { x }
+
+fn main() {
+    io.println_u64(add(40, 2) as u64)
+    io.println_i64(clamp(150, 0, 100) as i64)
+    io.println_i64(abs(-7) as i64)
+}

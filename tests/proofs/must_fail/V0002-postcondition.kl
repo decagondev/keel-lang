@@ -1,0 +1,35 @@
+// must_fail V0002: a wrong ensures; of two clauses only the false one fails; a postcondition that
+// holds on one path and not the other fails at that path's return.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 11:13
+// EXPECT-CODE: V0002 @ 16:13
+// EXPECT-CODE: V0002 @ 20:13
+// EXPECT-CODE: V0002 @ 29:13
+fn add(a: u32, b: u32) -> u32
+    requires a + b <= u32.MAX
+    ensures result == a + b + 1
+= a + b
+
+fn two(x: u8) -> u8
+    ensures result == x
+    ensures result > x
+= x
+
+fn one_path(x: u8) -> u8
+    ensures result > 5
+{
+    if x > 5 {
+        return x
+    }
+    x
+}
+
+fn early(x: u8) -> u8
+    ensures result > 5
+{
+    if x < 3 {
+        return x
+    }
+    6
+}

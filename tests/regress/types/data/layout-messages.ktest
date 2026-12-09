@@ -1,0 +1,23 @@
+# What keel-layout(7)'s refusals say (KEEL-083). layout.kl and layout-assert.kl pin codes and
+# places; the messages say which rule, and the help what to write instead.
+# RUN: { %{keel} check %S/layout.kl; %{keel} check %S/layout-assert.kl; } 2>&1 | grep -E '^error|help:' | sed 's/^ *//' | sort -u | grep -E 'has no C layout|needs a field|has no payloads|packed. struct needs|both .@packed|power of two|given twice|section name|reference to a field|static assertion|is trusted code: it|asm with no operands|help: the field may|help: fix the type|help: C has no empty structs'
+# EXPECT-OUT: = help: C has no empty structs
+# EXPECT-OUT: = help: fix the type's layout, or the assertion (keel-layout(7) STATIC CHECKS)
+# EXPECT-OUT: = help: the field may be unaligned: copy it out (`let v = h.len`), and write it back by value
+# EXPECT-OUT: error[T0001]: `@align` takes a power of two from 1 to 4096
+# EXPECT-OUT: error[T0001]: `@repr` is given twice
+# EXPECT-OUT: error[T0001]: `@section` takes a section name such as `".text.boot"`
+# EXPECT-OUT: error[T0001]: `size_of` of a `Plain`, which has no C layout
+# EXPECT-OUT: error[T0001]: a `@naked` function is trusted code: it is only asm
+# EXPECT-OUT: error[T0001]: a `@naked` function's body is asm with no operands, and nothing else
+# EXPECT-OUT: error[T0001]: a `@packed` struct needs `@repr(C)`
+# EXPECT-OUT: error[T0001]: a `@repr(C)` enum has no payloads, and `B` has one
+# EXPECT-OUT: error[T0001]: a `@repr(C)` struct needs a field
+# EXPECT-OUT: error[T0001]: a `@repr(C)` struct's field is a `&u8`, which has no C layout
+# EXPECT-OUT: error[T0001]: a `@repr(C)` struct's field is a `Plain`, which has no C layout
+# EXPECT-OUT: error[T0001]: a `@repr(C)` struct's field is a `[u8; 0]`, which has no C layout
+# EXPECT-OUT: error[T0001]: a `@repr(C)` struct's field is a `str`, which has no C layout
+# EXPECT-OUT: error[T0001]: a reference to a field of a `@packed` struct
+# EXPECT-OUT: error[T0001]: a struct cannot be both `@packed` and `@align`
+# EXPECT-OUT: error[T0001]: this static assertion cannot be computed when compiling
+# EXPECT-OUT: error[T0013]: static assertion failed: `==` is false of 8 and 5

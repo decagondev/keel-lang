@@ -1,0 +1,13 @@
+== sample.7-1.kl
+// Generated from manual/sample.7.md (example 1, wave W1) by tools/manual/extract_examples.py. Do not edit.
+// RUN: %{keel} run %s
+// EXPECT-EXIT: 0
+fn main() {}
+== sample.7-2.kl
+// Generated from manual/sample.7.md (example 2, wave W1) by tools/manual/extract_examples.py. Do not edit.
+// RUN: %{keel} prove %s --diag=json
+// EXPECT-CODE: V0003
+// EXPECT-EXIT: 1
+fn add(a: u32, b: u32) -> u32 {
+    a + b
+}

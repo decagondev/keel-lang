@@ -1,0 +1,159 @@
+// must_pass: @bitvector proofs (keel-proving(7) BIT-VECTOR PROOFS, KEEL-088). The ticket's
+// acceptance, popcount and alignment helpers; flags; a branch-free absolute value of a signed
+// integer; a loop that clears bits one by one; and callers, which use a @bitvector function's
+// contract as any other, a @bitvector one where they must prove a requires of bit operators. Contracts keep their mathematical arithmetic: `a - 1`, `x + (a - 1)`
+// and `result - x` are exact.
+// RUN: %{keel} prove %s
+// EXPECT-OUT: proved 43 obligations
+
+/// Is `x` a multiple of `a`, a power of two?
+@bitvector
+fn is_aligned(x: u64, a: u64) -> bool
+    requires a != 0 && a & (a - 1) == 0
+    ensures result == (x & (a - 1) == 0)
+= x & (a - 1) == 0
+
+/// `x` rounded up to a multiple of `a`, a power of two.
+@bitvector
+fn align_up(x: u64, a: u64) -> u64
+    requires a != 0 && a & (a - 1) == 0
+    requires x + (a - 1) <= u64.MAX
+    ensures result & (a - 1) == 0 && result >= x && result - x < a
+= (x + (a - 1)) & !(a - 1)
+
+/// `x` rounded down to a multiple of `a`, a power of two.
+@bitvector
+fn align_down(x: u64, a: u64) -> u64
+    requires a != 0 && a & (a - 1) == 0
+    ensures result & (a - 1) == 0 && result <= x && x - result < a
+= x & !(a - 1)
+
+/// For a 32-bit power of two the mask and the remainder agree.
+@bitvector
+lemma mask_is_remainder(x: u32, a: u32)
+    requires a != 0 && a & (a - 1) == 0
+    ensures (x & (a - 1) == 0) == (x % a == 0)
+{}
+
+/// How many of the low four bits of `n` are set.
+spec fn ones4(n: u32) -> int = (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1) + ((n >> 3) & 1)
+
+/// How many bits of `x` are set, nibble by nibble.
+spec fn ones32(x: u32) -> int =
+    ones4(x & 0xF) + ones4((x >> 4) & 0xF) + ones4((x >> 8) & 0xF) + ones4(
+    (x >> 12) & 0xF
+) + ones4((x >> 16) & 0xF) + ones4((x >> 20) & 0xF) + ones4((x >> 24) & 0xF) + ones4(x >> 28)
+
+/// The number of set bits, by the SWAR method.
+@bitvector
+fn popcount(x: u32) -> u32
+    ensures result == ones32(x)
+{
+    let a = x -% ((x >> 1) & 0x5555_5555)
+    let b = (a & 0x3333_3333) +% ((a >> 2) & 0x3333_3333)
+    let c = (b +% (b >> 4)) & 0x0F0F_0F0F
+    (c *% 0x0101_0101) >> 24
+}
+
+/// 64 bits, as two 32-bit halves: each half's count comes from popcount's contract.
+@bitvector
+fn popcount64(x: u64) -> u32
+    ensures result == ones32((x & 0xFFFF_FFFF) as u32) + ones32((x >> 32) as u32)
+= popcount((x & 0xFFFF_FFFF) as u32) + popcount((x >> 32) as u32)
+
+/// The same count, one set bit cleared at a time.
+@bitvector
+fn popcount_loop(x: u32) -> u32
+    ensures result == ones32(x)
+{
+    var v = x
+    var n: u32 = 0
+    while v != 0
+        invariant n + ones32(v) == ones32(x)
+        decreases v
+    {
+        v = v & (v - 1) // clears the lowest set bit
+        n += 1
+    }
+    n
+}
+
+/// Flags in a u32: setting, clearing and testing bit `k`.
+@bitvector
+fn set_flag(f: u32, k: u32) -> u32
+    requires k < 32
+    ensures (result >> k) & 1 == 1
+    ensures result & !(1u32 << k) == f & !(1u32 << k)
+= f | (1u32 << k)
+
+@bitvector
+fn clear_flag(f: u32, k: u32) -> u32
+    requires k < 32
+    ensures (result >> k) & 1 == 0
+    ensures result | (1u32 << k) == f | (1u32 << k)
+= f & !(1u32 << k)
+
+@bitvector
+fn has_flag(f: u32, k: u32) -> bool
+    requires k < 32
+    ensures result == ((f >> k) & 1 == 1)
+= f & (1u32 << k) != 0
+
+/// |x| with no branch: the sign mask is all ones for a negative x.
+@bitvector
+fn abs(x: i32) -> i32
+    requires x != i32.MIN
+    ensures result == (if x < 0 { -x } else { x })
+{
+    let m = x >> 31
+    (x ^ m) - m
+}
+
+/// The floor of the mean, with no overflow: shared bits, then half the others. A ghost `int`
+/// holds the true sum, as wide as its values need.
+@bitvector
+fn average(a: u32, b: u32) -> u32
+    ensures result == (a + b) / 2
+{
+    ghost let sum = a + b
+    let r = (a & b) + ((a ^ b) >> 1)
+    assert(r == sum / 2)
+    r
+}
+
+/// A caller proven the usual way, from popcount's contract: its two results are `ones32` at the
+/// arguments, values of one function, so the sum is theirs.
+fn count_both(x: u32, y: u32) -> u64
+    ensures result == ones32(x) + ones32(y)
+= popcount(x) as u64 + popcount(y) as u64
+
+/// A caller that must prove a requires with bit operators is itself @bitvector.
+@bitvector
+fn page_of(addr: u64) -> u64
+    requires addr <= u64.MAX - 4095
+    ensures result >= addr && result & 4095 == 0
+= align_up(addr, 4096)
+
+/// Mixed signs: `x` is signed and 200 needs nine bits, so the comparison is made in a signed
+/// width that holds both.
+@bitvector
+fn below(x: i8) -> bool
+    ensures result == (x as int < 200)
+= true
+
+/// An `int` if whose branches need different widths (eight bits and eleven): each is widened to
+/// the if's.
+@bitvector
+fn pick(c: bool, x: u8) -> u32
+    ensures result == (if c { x as int } else { 1000 })
+= if c { x as u32 } else { 1000u32 }
+
+/// An `int` argument: the parameter takes the argument's interval, so `n + n` has a width.
+spec fn twice(n: int) -> int = n + n
+
+@bitvector
+fn double(x: u32) -> u64
+    ensures result == twice(x as int)
+= x as u64 + x as u64
+
+fn main() {}

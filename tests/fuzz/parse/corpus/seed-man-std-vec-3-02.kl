@@ -1,0 +1,2 @@
+pub fn Vec.new() -> Vec<T>
+    ensures result.view() == seq.empty()

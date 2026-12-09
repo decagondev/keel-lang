@@ -1,0 +1,11 @@
+# KEEL-083 (keel-layout(7) @section, @align, @naked): compiled freestanding with gcc and clang, the
+# Multiboot header is a 12-byte section at alignment 4 holding its three words, and the naked
+# entry is in `.text.boot` with no prologue or epilogue, even at -O0: its first instruction is
+# the asm's `cli`, and no `ret` follows.
+# RUN: %{keel} build --emit c %S/Inputs/layout/boot.kl > /dev/null && for cc in gcc clang; do $cc -ffreestanding -std=c11 -O0 -Wall -Wextra -Werror -pedantic -fcf-protection=none -c .keel/build/c/boot.c -o b.o && objdump -h b.o | awk '$2 == ".multiboot" { print "'$cc' .multiboot size " $3 " align " $7 }' && objdump -s -j .multiboot b.o | grep -o '02b0ad1b 00000000 fe4f52e4' && objdump -d -j .text.boot b.o | grep -m1 -E '^\s+0:' | grep -q cli && ! objdump -d -j .text.boot b.o | grep -qw ret && echo "$cc naked start: cli first, no ret"; done
+# EXPECT-OUT: gcc .multiboot size 0000000c align 2**2
+# EXPECT-OUT: 02b0ad1b 00000000 fe4f52e4
+# EXPECT-OUT: gcc naked start: cli first, no ret
+# EXPECT-OUT: clang .multiboot size 0000000c align 2**2
+# EXPECT-OUT: 02b0ad1b 00000000 fe4f52e4
+# EXPECT-OUT: clang naked start: cli first, no ret

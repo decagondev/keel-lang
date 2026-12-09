@@ -1,0 +1,26 @@
+// A module of package `ok`: `shapes.geom`, from its path.
+pub struct Pt {
+    pub x: u32
+    pub y: u32
+} invariant x <= 1000 && y <= 1000
+
+pub enum Turn { Left, Right }
+
+impl Pt {
+    pub fn origin() -> Pt = Pt { x: 0, y: 0 }
+    pub fn sum(&self) -> u32
+        ensures result == self.x + self.y
+    = self.x + self.y
+}
+
+pub spec fn dist(p: Pt) -> int = p.x + p.y
+
+pub law sum_small(p: Pt): dist(p) <= 2000          // a fact for every module that uses this one
+
+fn helper() -> u32
+    ensures result == 2
+= 2
+
+pub fn two() -> u32
+    ensures result == 2
+= helper()

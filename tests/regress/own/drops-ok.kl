@@ -1,0 +1,56 @@
+// Values that need dropping, checked as keel-ownership(7) DROP allows (KEEL-073): a field moved
+// out of a struct with no Drop of its own (the rest is dropped with it), a Copy field read from
+// one with, a payload bound by value (the arm takes the subject), moved on one path and not on
+// another, given back by reassigning, and borrowed while it is there.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 0
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+    }
+}
+
+struct Pair {
+    a: N
+    b: N
+}
+
+fn take(n: N) {}
+
+fn id_of(n: &N) -> u8 = n.id
+
+fn field_out(p: Pair) {
+    take(p.a)
+}
+
+fn copy_field(n: N) -> u8 = n.id
+
+fn payload(o: Option<N>) {
+    match o {
+        Some(n) => take(n)
+        None => {}
+    }
+}
+
+fn one_path(n: N, c: bool) {
+    if c {
+        take(n)
+    }
+}
+
+fn given_back(c: bool) {
+    var n = N { id: 1 }
+    if c {
+        take(n)
+        n = N { id: 2 }
+    }
+    take(n)
+}
+
+fn borrowed(n: N) -> u8 {
+    let r = &n
+    id_of(r)
+}

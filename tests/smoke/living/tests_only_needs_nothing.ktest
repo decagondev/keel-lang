@@ -1,0 +1,4 @@
+# LIVING-001: test-only changes need no entry.
+# RUN: sh %S/scenario.sh %t/r test
+# RUN: cd %t/r && %{python} %S/../../../tools/ci/check_living_docs.py --base main
+# EXPECT-OUT: living docs: nothing requires a DEVLOG entry (1 file changed)

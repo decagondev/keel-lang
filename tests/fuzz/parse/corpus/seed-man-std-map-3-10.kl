@@ -1,0 +1,22 @@
+use std.map.{HashMap}
+use std.alloc.{AllocError, SysAlloc}
+
+/// How many times each byte occurs, and how many distinct bytes there are.
+fn distinct(text: &[u8]) -> usize {
+    var heap = SysAlloc.new()
+    let made: Result<HashMap<u8, u64>, AllocError> = HashMap.new(&mut heap)
+    match made {
+        Ok(m) => {
+            var counts = m
+            for i in 0..text.len {
+                let n = match counts.get(text[i]) {
+                    Some(c) => *c
+                    None => 0
+                }
+                if n < u64.MAX { let _ = counts.insert(&mut heap, text[i], n + 1) }
+            }
+            counts.len()
+        }
+        Err(_) => 0
+    }
+}

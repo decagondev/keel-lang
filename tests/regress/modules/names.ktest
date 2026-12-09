@@ -1,0 +1,43 @@
+# Names across modules (keel-modules(7) USE): an unknown module (with the closest suggested), an
+# item a module does not have, a name imported twice, and every private thing named from outside
+# its module: a fn by `{x}` and by `m.x`, a field read and given, a method, a type's function,
+# and a name a module only imported (no re-exports)
+# (N0003, each at the name, with where it is defined) (KEEL-025).
+# RUN: cd %S/Inputs/names && %{keel} check 2>&1 | grep -E '^(error|warning)|-->|= help'
+# EXPECT-OUT: error[N0003]: `hidden` is private to module `geo`
+# EXPECT-OUT:  --> src/main.kl:2:17
+# EXPECT-OUT:  --> src/geo.kl:9:4
+# EXPECT-OUT:   = help: mark it `pub` in `geo`, or use something that is
+# EXPECT-OUT: error[N0001]: no module `goe` in this package
+# EXPECT-OUT:  --> src/main.kl:3:5
+# EXPECT-OUT:   = help: did you mean `geo`?
+# EXPECT-OUT: error[N0002]: `shown` is defined twice
+# EXPECT-OUT:  --> src/main.kl:4:10
+# EXPECT-OUT: error[N0001]: no `nothing` in module `geo`
+# EXPECT-OUT:  --> src/main.kl:5:10
+# EXPECT-OUT: error[N0001]: no `Pt` in module `relay`
+# EXPECT-OUT:  --> src/main.kl:6:12
+# EXPECT-OUT: error[N0003]: `y` is a private field of module `geo`
+# EXPECT-OUT:   --> src/main.kl:10:28
+# EXPECT-OUT:   --> src/geo.kl:1:29
+# EXPECT-OUT:    = help: mark it `pub` in `geo`, or use something that is
+# EXPECT-OUT: error[N0003]: `y` is a private field of module `geo`
+# EXPECT-OUT:   --> src/main.kl:11:15
+# EXPECT-OUT:   --> src/geo.kl:1:29
+# EXPECT-OUT:    = help: mark it `pub` in `geo`, or use something that is
+# EXPECT-OUT: error[N0003]: `secret` is a private method of module `geo`
+# EXPECT-OUT:   --> src/main.kl:12:15
+# EXPECT-OUT:   --> src/geo.kl:5:8
+# EXPECT-OUT:    = help: mark it `pub` in `geo`, or use something that is
+# EXPECT-OUT: error[N0003]: `make` is a private function of module `geo`
+# EXPECT-OUT:   --> src/main.kl:13:20
+# EXPECT-OUT:   --> src/geo.kl:6:8
+# EXPECT-OUT:    = help: mark it `pub` in `geo`, or use something that is
+# EXPECT-OUT: error[N0003]: `hidden` is private to module `geo`
+# EXPECT-OUT:   --> src/main.kl:14:17
+# EXPECT-OUT:   --> src/geo.kl:9:4
+# EXPECT-OUT:    = help: mark it `pub` in `geo`, or use something that is
+# EXPECT-OUT: error[N0001]: no `nothing` in module `geo`
+# EXPECT-OUT:   --> src/main.kl:15:17
+# EXPECT-OUT: error[N0001]: no `Pt` in module `relay`
+# EXPECT-OUT:  --> src/zz.kl:1:12

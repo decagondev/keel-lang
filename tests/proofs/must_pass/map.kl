@@ -1,0 +1,120 @@
+// must_pass: std.map used from outside it (std.map(3), KEEL-095). A client reasons about a
+// HashMap as about its model, a map<K, V>: what insert returns for a new and an old key, get and
+// contains after insert and remove, len counting distinct keys, a counting loop whose invariant
+// is stated in the model, and a key type of the client's own whose Hash impl proves its law.
+// RUN: %{keel} prove --diag=json %s
+use std.map.{HashMap, Hash}
+use std.alloc.{Alloc, AllocError, SysAlloc}
+
+struct Point {
+    x: u32
+    y: u32
+}
+
+impl Hash for Point {
+    fn hash(&self) -> u64 = (self.x as u64) * 1000003 + self.y as u64
+
+    fn same(&self, other: &Self) -> bool = self.x == other.x && self.y == other.y
+}
+
+/// Two inserts of one key and one of another: the second insert returns the first value.
+fn twice<A: Alloc>(a: &mut A, m: &mut HashMap<u64, u64>)
+    requires m.view() == map.empty()
+{
+    match m.insert(a, 1, 10) {
+        Ok(r) => {
+            assert r.is_none()
+            match m.insert(a, 1, 20) {
+                Ok(Some(prev)) => {
+                    assert prev == 10
+                    assert m.view()[1] == 20
+                    assert m.view().len == 1
+                    match m.insert(a, 2, 30) {
+                        Ok(None) => {
+                            assert m.view().len == 2
+                            assert m.get(1).is_some() && m.view()[1] == 20
+                            assert m.contains(2)
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(None) => { assert false } // 1 was a key
+                Err(_) => { assert m.view().len == 1 && m.view()[1] == 10 }
+            }
+        }
+        Err(_) => { assert m.view() == map.empty() }
+    }
+}
+
+/// After remove, the key is gone and the others stay.
+fn remove_one(m: &mut HashMap<u32, bool>)
+    requires m.view().contains(3) && m.view().contains(4) && m.view()[4]
+{
+    let r = m.remove(3)
+    assert r.is_some()
+    assert !m.contains(3)
+    assert m.get(4).is_some() && m.view()[4] == true
+    assert m.remove(3).is_none()
+}
+
+/// Counting with a map: every key the loop put in is there.
+fn count<A: Alloc>(a: &mut A, text: &[u8]) -> Result<HashMap<u8, u64>, AllocError> {
+    let made: Result<HashMap<u8, u64>, AllocError> = HashMap.new(a)
+    match made {
+        Ok(fresh) => {
+            var m: HashMap<u8, u64> = fresh
+            for i in 0..text.len
+                invariant forall j in 0..i: m.view().contains(text[j])
+            {
+                let n = match m.get(text[i]) {
+                    Some(c) => *c
+                    None => 0
+                }
+                if n < u64.MAX {
+                    match m.insert(a, text[i], n + 1) {
+                        Ok(_) => {}
+                        Err(e) => { return Err(e) }
+                    }
+                } else { assert m.view().contains(text[i]) }
+            }
+            Ok(m)
+        }
+        Err(e) => Err(e)
+    }
+}
+
+/// A key type of the client's own.
+fn points<A: Alloc>(a: &mut A) -> bool {
+    let made: Result<HashMap<Point, u8>, AllocError> = HashMap.new(a)
+    match made {
+        Ok(fresh) => {
+            var m: HashMap<Point, u8> = fresh
+            let p = Point { x: 1, y: 2 }
+            match m.insert(a, p, 7) {
+                Ok(_) => {
+                    assert m.get(Point { x: 1, y: 2 }).is_some() &&
+                        m.view()[Point { x: 1, y: 2 }] == 7
+                    assert !m.contains(Point { x: 2, y: 1 })
+                    true
+                }
+                Err(_) => false
+            }
+        }
+        Err(_) => false
+    }
+}
+
+fn main() {
+    var heap = SysAlloc.new()
+    let made: Result<HashMap<u64, u64>, AllocError> = HashMap.new(&mut heap)
+    match made {
+        Ok(fresh) => {
+            var m: HashMap<u64, u64> = fresh
+            twice(&mut heap, &mut m)
+        }
+        Err(_) => {}
+    }
+    let text: [u8; 3] = [104, 105, 104]
+    let _ = count(&mut heap, &text)
+    let _ = points(&mut heap)
+}

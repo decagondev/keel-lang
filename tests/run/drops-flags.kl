@@ -1,0 +1,87 @@
+// run: drop flags field by field, and loops (KEEL-073): each branch moving a different field (each
+// field keeps its own flag), a field moved and then, on one path, the other field and on the
+// other the whole struct given again (the old field dropped first), and a value moved before a
+// loop and given a new one each round (its old value dropped from the second round on: the state
+// at the loop's head is the fixpoint of going round).
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: take
+// EXPECT-OUT: d2
+// EXPECT-OUT: fields
+// EXPECT-OUT: d1
+// EXPECT-OUT: take
+// EXPECT-OUT: d1
+// EXPECT-OUT: fields
+// EXPECT-OUT: d2
+// EXPECT-OUT: take
+// EXPECT-OUT: d3
+// EXPECT-OUT: take
+// EXPECT-OUT: d4
+// EXPECT-OUT: whole
+// EXPECT-OUT: take
+// EXPECT-OUT: d3
+// EXPECT-OUT: d4
+// EXPECT-OUT: whole
+// EXPECT-OUT: d5
+// EXPECT-OUT: d6
+// EXPECT-OUT: take
+// EXPECT-OUT: d7
+// EXPECT-OUT: d8
+// EXPECT-OUT: rounds
+// EXPECT-OUT: d9
+use std.io
+
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+        io.print("d")
+        io.println_u64(self.id as u64)
+    }
+}
+
+struct P {
+    a: N
+    b: N
+}
+
+fn mk(id: u8) -> N = N { id: id }
+
+fn take(n: N) {
+    io.println("take")
+}
+
+fn each_field(c: bool) {
+    let p = P { a: mk(1), b: mk(2) }
+    if c { take(p.b) } else { take(p.a) }
+    io.println("fields")
+}
+
+fn field_then_whole(d: bool) {
+    var p = P { a: mk(3), b: mk(4) }
+    take(p.a)
+    if d { take(p.b) } else { p = P { a: mk(5), b: mk(6) } }
+    io.println("whole")
+}
+
+fn round_and_round() {
+    var x = mk(7)
+    take(x)
+    var i = 0u8
+    while i < 2
+        decreases 2 - i
+    {
+        x = mk(8 + i)
+        i += 1
+    }
+    io.println("rounds")
+}
+
+fn main() {
+    each_field(true)
+    each_field(false)
+    field_then_whole(true)
+    field_then_whole(false)
+    round_and_round()
+}

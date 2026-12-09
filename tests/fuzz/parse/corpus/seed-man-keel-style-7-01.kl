@@ -1,0 +1,14 @@
+// Bad: ten lines, a comment that repeats the code, a flag variable
+/// Returns true if x is between lo and hi inclusive.
+fn in_range(x: u32, lo: u32, hi: u32) -> bool {
+    var ok = false
+    if x >= lo {
+        if x <= hi {
+            ok = true
+        }
+    }
+    return ok
+}
+
+// Good
+fn in_range(x: u32, lo: u32, hi: u32) -> bool = lo <= x <= hi

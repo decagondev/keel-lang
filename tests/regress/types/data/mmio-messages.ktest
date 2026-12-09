@@ -1,0 +1,13 @@
+# What std.mmio(3)'s refusals say (KEEL-085); mmio.kl and mmio-at.kl pin codes and places.
+# RUN: { %{keel} check %S/mmio.kl; %{keel} check %S/mmio-at.kl; } 2>&1 | grep -E '^error|help:' | sed 's/^ *//' | sort -u
+# EXPECT-OUT: = help: a register is u8, u16, u32 or u64, written out (std.mmio(3))
+# EXPECT-OUT: = help: get its register block with `mmio.at(address)` (std.mmio(3))
+# EXPECT-OUT: = help: its generic code measures a type argument; pass integers, `bool`, raw pointers, arrays of them, @repr(C) types or `Reg`s (keel-layout(7))
+# EXPECT-OUT: error[T0001]: a `Reg` is a device's, not made by a program
+# EXPECT-OUT: error[T0001]: a `Reg` of `T`
+# EXPECT-OUT: error[T0001]: a `Reg` of `[u8; 4]`
+# EXPECT-OUT: error[T0001]: a `Reg` of `bool`
+# EXPECT-OUT: error[T0001]: a `Reg` of `i32`
+# EXPECT-OUT: error[T0001]: a `Reg` of `usize`
+# EXPECT-OUT: error[T0001]: this call asks `align_of` of `AlsoNotC`, which has no C layout
+# EXPECT-OUT: error[T0001]: this call asks `align_of` of `NotC`, which has no C layout

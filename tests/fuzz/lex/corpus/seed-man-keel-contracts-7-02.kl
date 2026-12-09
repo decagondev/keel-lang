@@ -1,0 +1,6 @@
+fn inc(x: &mut u32)
+    requires *x < u32.MAX
+    ensures *x == old(*x) + 1
+{
+    *x += 1
+}

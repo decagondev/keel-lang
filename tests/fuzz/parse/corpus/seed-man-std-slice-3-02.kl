@@ -1,0 +1,2 @@
+pub fn contains<T: Eq>(a: &[T], x: &T) -> bool
+    ensures result == exists i in 0..a.len: a[i].eq(x)

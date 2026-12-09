@@ -1,0 +1,16 @@
+@repr(C)
+struct GdtEntry {
+    limit: u16
+    base_lo: u16
+    base_mid: u8
+    access: u8
+    flags: u8
+    base_hi: u8
+}
+
+@repr(C)
+enum Color { Red, Green, Blue }
+
+const _ = assert(size_of::<GdtEntry>() == 8)
+
+const _ = assert(size_of::<Color>() == 4)

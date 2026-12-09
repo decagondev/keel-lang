@@ -1,0 +1,8 @@
+// T0004: no such field or member. Integer types have only MIN and MAX.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0004 @ 7:27
+// EXPECT-CODE: T0004 @ 8:25
+fn ok() -> u32 = u32.MAX - u32.MIN
+fn f(n: u32) -> u32 = u32.MID
+fn g(n: u32) -> u32 = n.len

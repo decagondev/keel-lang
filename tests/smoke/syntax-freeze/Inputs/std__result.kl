@@ -1,0 +1,60 @@
+// std.result: the methods of Result<T, E> (std.result(3), KEEL-090). Result itself is declared by
+// the compiler, in every module's prelude. Each method is proven for each type it is used at.
+
+impl<T, E> Result<T, E> {
+    /// It is a value.
+    pub fn is_ok(&self) -> bool
+        ensures result == (match *self {
+            Ok(_) => true
+            Err(_) => false
+        })
+    = match *self {
+        Ok(_) => true
+        Err(_) => false
+    }
+
+    /// It is an error.
+    pub fn is_err(&self) -> bool
+        ensures result == (match *self {
+            Ok(_) => false
+            Err(_) => true
+        })
+    = match *self {
+        Ok(_) => false
+        Err(_) => true
+    }
+
+    /// The value: the caller proves it is one.
+    pub fn unwrap(self) -> T
+        requires match self {
+            Ok(_) => true
+            Err(_) => false
+        }
+        ensures Ok(result) == self
+    = match self {
+        Ok(v) => v
+        Err(_) => unreachable()
+    }
+
+    /// The value, or `d` when it is an error.
+    pub fn unwrap_or(self, d: T) -> T
+        ensures match self {
+            Ok(v) => result == v
+            Err(_) => result == d
+        }
+    = match self {
+        Ok(v) => v
+        Err(_) => d
+    }
+
+    /// The value as `Some`, or `None` when it is an error.
+    pub fn ok(self) -> Option<T>
+        ensures match self {
+            Ok(v) => result == Some(v)
+            Err(_) => result == None
+        }
+    = match self {
+        Ok(v) => Some(v)
+        Err(_) => None
+    }
+}

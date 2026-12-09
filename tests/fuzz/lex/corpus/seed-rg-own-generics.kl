@@ -1,0 +1,28 @@
+// Ownership in generic code (keel-generics(7), KEEL-027): each instance is checked, so a body
+// that is fine for a Copy type and not for another is reported at the body, once per instance
+// that breaks it (with a note naming the instance), and not for the instances that are fine.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: O0007 @ 9:13
+// EXPECT-CODE: O0001 @ 14:13
+fn take<T>(a: &mut T) -> T {
+    let t = *a
+    t
+}
+fn twice<T>(x: T) -> T {
+    let y = x
+    let z = x
+    z
+}
+fn fine(n: u32) -> u32 {
+    var m: u32 = n
+    let a = take(&mut m)
+    twice(a)
+}
+fn not_fine(n: u32) -> u32 {
+    var m: u32 = n
+    var o: Option<&mut u32> = Some(&mut m)
+    let p = take(&mut o)
+    let q = twice(p)
+    0
+}

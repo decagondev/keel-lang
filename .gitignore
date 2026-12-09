@@ -1,0 +1,10 @@
+/build/
+.keel/
+/out/
+*.o
+*.a
+compile_commands.json
+.cache/
+__pycache__/
+CMakeUserPresets.json
+*.actual

@@ -1,0 +1,22 @@
+fn f(a: u8, b: u8, c: u8) -> bool {
+    var x: u8 = 1
+    x += a
+    x <<= 1
+    a < b <= c
+}
+
+fn g() -> i64 = i64.MIN
+
+lemma bigger(n: u32)
+    ensures n + 1 > n
+{}
+
+fn h(n: u32) -> u32
+    requires n < u32.MAX
+    ensures result == n + 1
+{
+    ghost let before = n
+    assert before == n
+    bigger(n)
+    n + 1
+}

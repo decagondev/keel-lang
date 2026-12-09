@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-lexical(7) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a class="current" href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-LEXICAL(7)</span><span>Keel Manual</span><span>KEEL-LEXICAL(7)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-lexical7">keel-lexical(7)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-lexical: how Keel source text is split into tokens</p>
+<p><strong>Available:</strong> W1</p>
+<h2 id="source-text">SOURCE TEXT</h2>
+<p>Source files are UTF-8 with the extension <code>.kl</code>. Invalid UTF-8 is an error anywhere in the file, including strings and comments.</p>
+<p>Whitespace is space, tab and newline. A newline is LF or CR LF. A <strong>lone CR is an error</strong>, so a file never contains a line break that some tools see and others do not. Other control characters, including form feed and DEL, are errors outside escapes. A UTF-8 byte order mark at the very start of the file is ignored.</p>
+<h2 id="comments">COMMENTS</h2>
+<pre><code class="language-keel">// line comment
+/// doc comment, attached to the next item and shown by keel doc
+</code></pre>
+<p>A comment runs to the end of the line. <code>///</code> followed by anything but <code>/</code> starts a doc comment. <code>////</code> is an ordinary comment. There are no block comments.</p>
+<h2 id="identifiers-and-keywords">IDENTIFIERS AND KEYWORDS</h2>
+<p><code>[A-Za-z_][A-Za-z0-9_]*</code>. By convention types are <code>PascalCase</code> and everything else is <code>snake_case</code>. Identifiers are ASCII, so <code>café</code> is an error and no two names can look the same.</p>
+<p>A lone <code>_</code> is the wildcard pattern, not an identifier. <code>_x</code> is an identifier.</p>
+<p>Reserved words:</p>
+<pre><code class="language-text">as asm assert assume break by const continue decreases effects else ensures enum
+exists extern false fn for forall fuel ghost if impl in invariant law lemma let
+loop match mut never old pub requires result return reveal self spec struct test
+trait true trusted type use var where while with
+</code></pre>
+<h2 id="integer-literals">INTEGER LITERALS</h2>
+<pre><code class="language-ebnf">int     = ( dec | &quot;0x&quot; hex | &quot;0o&quot; oct | &quot;0b&quot; bin ) [ suffix ] ;
+dec     = &quot;0&quot; | nonzero { [ &quot;_&quot; ] digit } ;
+hex     = hexdigit { [ &quot;_&quot; ] hexdigit } ;              (* a-f or A-F *)
+suffix  = &quot;u8&quot; | &quot;u16&quot; | &quot;u32&quot; | &quot;u64&quot; | &quot;usize&quot;
+        | &quot;i8&quot; | &quot;i16&quot; | &quot;i32&quot; | &quot;i64&quot; | &quot;isize&quot; ;
+</code></pre>
+<!-- test: check W1 -->
+
+<pre><code class="language-keel">fn literals() {
+    let a = 42
+    let b = 0xFF_FF
+    let c = 0o755
+    let d = 0b1010_0101u8
+    let e = 1_000_000usize
+}
+</code></pre>
+<p>The rules are deliberately strict. Each one removes a way to misread a number:</p>
+<ul>
+<li><strong>No leading zeros.</strong> <code>017</code> is an error, because in C it means 15. Write <code>17</code> or <code>0o17</code>.</li>
+<li><strong>Prefixes are lowercase.</strong> <code>0X1F</code> is an error.</li>
+<li><strong><code>_</code> goes between two digits</strong>, never doubled, first, or last: <code>1__0</code>, <code>0x_FF</code> and <code>1_u8</code> are errors.</li>
+<li><strong>There are no floating-point literals.</strong> <code>1.5</code> is three tokens.</li>
+</ul>
+<p>An unsuffixed literal takes its type from context (default <code>i32</code>) and may be any size; the type checker checks it fits. A suffixed literal must fit its type, or the lexer reports L0004. For signed types the lexer allows one more than the maximum, because <code>-128i8</code> is the literal <code>128i8</code> negated; <code>128i8</code> on its own is rejected by the type checker. <code>usize</code> and <code>isize</code> are checked as 64-bit here, and against the target's width later.</p>
+<h2 id="other-literals">OTHER LITERALS</h2>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Examples</th>
+<th>Type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Boolean</td>
+<td><code>true</code>, <code>false</code></td>
+<td><code>bool</code></td>
+</tr>
+<tr>
+<td>Byte</td>
+<td><code>b'a'</code>, <code>b'\n'</code>, <code>b'\xFF'</code></td>
+<td><code>u8</code></td>
+</tr>
+<tr>
+<td>String</td>
+<td><code>"hi\n"</code>, <code>"\u{1F600}"</code></td>
+<td><code>str</code></td>
+</tr>
+<tr>
+<td>Array</td>
+<td><code>[1, 2, 3]</code>, <code>[0; 64]</code></td>
+<td>see keel-types(7)</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Escape</th>
+<th>Meaning</th>
+<th>In strings</th>
+<th>In bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>\n \r \t \0</code></td>
+<td>LF, CR, tab, NUL</td>
+<td>yes</td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>\\ \" \'</code></td>
+<td>backslash, quotes</td>
+<td>yes</td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>\xHH</code></td>
+<td>the byte <code>0xHH</code></td>
+<td>up to <code>\x7F</code> (a <code>str</code> is UTF-8)</td>
+<td>any</td>
+</tr>
+<tr>
+<td><code>\u{H…}</code></td>
+<td>Unicode scalar value, 1 to 6 hex digits, not a surrogate</td>
+<td>yes</td>
+<td>no</td>
+</tr>
+</tbody>
+</table>
+<p>Strings end on the line they start; use <code>\n</code> for line breaks. A byte literal holds exactly one byte: one ASCII character or one escape.</p>
+<!-- test: check W1 -->
+
+<pre><code class="language-keel">fn escapes() {
+    let greeting = &quot;caf\u{E9} \u{2603}\n&quot;
+    let tab = b'\t'
+    let max = b'\xFF'
+}
+</code></pre>
+<h2 id="operators-and-punctuation">OPERATORS AND PUNCTUATION</h2>
+<pre><code class="language-text">+  -  *  /  %  +%  -%  *%       arithmetic (+% wraps)
+== != &lt;  &lt;= &gt;  &gt;=               comparison (chained, see keel-syntax(7))
+&amp;&amp; || !  ==&gt; &lt;==&gt;               logic (==&gt; and &lt;==&gt; in specs)
+&amp;  |  ^  &lt;&lt; &gt;&gt;                  bits
+=  += -= *= /= %= &amp;= |= ^= &lt;&lt;= &gt;&gt;=
+-&gt; =&gt; .  .. ..= :  ,  ;  @  ?
+(  )  [  ]  {  }
+</code></pre>
+<p>The lexer always takes the <strong>longest</strong> operator that matches: <code>&lt;==&gt;</code> before <code>&lt;=</code>, <code>..=</code> before <code>..</code>, <code>&lt;&lt;=</code> before <code>&lt;&lt;</code>. So <code>a&lt;==&gt;b</code> is <code>a &lt;==&gt; b</code>. Precedence is in keel-syntax(7).</p>
+<h2 id="newlines">NEWLINES</h2>
+<p>A newline ends a statement <strong>unless</strong>:</p>
+<ol>
+<li>the line ends with a binary or assignment operator, <code>as</code>, <code>,</code>, <code>(</code>, <code>[</code>, <code>{</code>, <code>-&gt;</code>, <code>=&gt;</code>, <code>:</code> or <code>.</code>; or</li>
+<li>the newline is inside <code>( )</code> or <code>[ ]</code> (the innermost open bracket decides, so a <code>{ }</code> block inside parentheses still has statements); or</li>
+<li>the next line starts with a clause keyword (<code>requires</code>, <code>ensures</code>, <code>decreases</code>, <code>invariant</code>, <code>effects</code>, <code>where</code>, <code>by</code>), <code>=</code>, <code>.</code> or <code>else</code>.</li>
+</ol>
+<p>That is the whole rule, applied the same way by the compiler, <code>keel fmt</code> and the language server. A newline that ends a statement also ends the expression in progress. That is why a function body may start on its own line after the contracts: the newline ends the last contract, and the parser expects the body there.</p>
+<pre><code class="language-keel">let total = price +
+    tax                                  // rule 1
+let m = max(first,
+            second)                      // rule 2
+fn f(x: u32) -&gt; u32
+    requires x &gt; 0                       // rule 3
+= x - 1
+if ok { a() }
+else { b() }                             // rule 3
+</code></pre>
+<p><strong>Put the operator at the end of the line, not the start.</strong> A line that starts with <code>-</code>, <code>*</code>, <code>&amp;</code> or <code>!</code> is a new statement, because those are also prefix operators:</p>
+<pre><code class="language-keel">let a = b
+    - c          // two statements: `let a = b`, then `-c`
+let a = b -
+    c            // one statement
+</code></pre>
+<p>In comma-separated declaration lists inside braces (struct fields, enum variants, struct literals, match arms), a newline also acts as a separator. Trailing commas are allowed. <code>;</code> may separate two statements on one line.</p>
+<p><strong>Items always start fresh.</strong> A line that starts with an item keyword (<code>fn</code>, <code>pub</code>, <code>use</code>, <code>const</code>, <code>spec</code>, <code>struct</code>, <code>enum</code>, <code>type</code>, <code>trait</code>, <code>impl</code>, <code>law</code>, <code>lemma</code>, <code>extern</code>, <code>test</code>) closes any brackets still open before it and ends the statement before it, even when the line before ends with an operator. A correct program never has such a line inside <code>( )</code> or <code>[ ]</code>, or continuing an expression, so this changes nothing for it; for a program with an unclosed <code>(</code>, it keeps the mistake from swallowing the rest of the file, and after <code>x: Option&lt;u8&gt;</code>, whose <code>&gt;</code> looks like an operator, the next item still starts fresh.</p>
+<p>The same holds between the elements of a list in braces (struct fields, struct literal fields, enum variants, match arms): a line break separates them even after a closing <code>&gt;</code>.</p>
+<p><code>keel check --dump-tokens</code> shows the rule's decision: <code>end</code> marks a newline that ends a statement, and <code>nl</code> one that does not.</p>
+<h2 id="operators-and-punctuation_1">OPERATORS AND PUNCTUATION</h2>
+<pre><code class="language-text">+  -  *  /  %  +%  -%  *%       arithmetic (+% wraps)
+== != &lt;  &lt;= &gt;  &gt;=               comparison (chained, see keel-syntax(7))
+&amp;&amp; || !  ==&gt; &lt;==&gt;               logic (==&gt; and &lt;==&gt; in specs)
+&amp;  |  ^  &lt;&lt; &gt;&gt;                  bits
+=  += -= *= /= %= &amp;= |= ^= &lt;&lt;= &gt;&gt;=
+-&gt; =&gt; .  .. ..= :  ,  ;  @  ?
+(  )  [  ]  {  }
+</code></pre>
+<p>The lexer always takes the <strong>longest</strong> operator that matches: <code>&lt;==&gt;</code> before <code>&lt;=</code>, <code>..=</code> before <code>..</code>, <code>&lt;&lt;=</code> before <code>&lt;&lt;</code>. So <code>a&lt;==&gt;b</code> is <code>a &lt;==&gt; b</code>. Precedence is in keel-syntax(7).</p>
+<h2 id="newlines_1">NEWLINES</h2>
+<p>A newline ends a statement <strong>unless</strong>:</p>
+<ol>
+<li>the line ends with a binary operator, <code>,</code>, <code>(</code>, <code>[</code>, <code>{</code>, <code>-&gt;</code>, <code>=&gt;</code>, <code>=</code>, <code>:</code> or <code>.</code>; or</li>
+<li>the newline is inside <code>( )</code> or <code>[ ]</code>; or</li>
+<li>the next line starts with <code>requires</code>, <code>ensures</code>, <code>invariant</code>, <code>decreases</code>, <code>.</code> or <code>else</code>.</li>
+</ol>
+<p>In comma-separated declaration lists inside braces (struct fields, enum variants, struct literals, match arms), a newline also acts as a separator. Trailing commas are allowed. <code>;</code> may separate two statements on one line.</p>
+<pre><code class="language-keel">let total = price +
+    tax                                  // rule 1
+let m = max(first,
+            second)                      // rule 2
+fn f(x: u32) -&gt; u32
+    requires x &gt; 0                       // rule 3
+= x - 1
+if ok { a() }
+else { b() }                             // rule 3
+</code></pre>
+<h2 id="operators">OPERATORS</h2>
+<p>See <a href="keel-syntax.7.html">keel-syntax(7)</a> for precedence.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p>The lexer reports every error in the file and keeps going, so the parser still sees a complete token stream:</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>For</th>
+<th>Recovery</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>L0001</code></td>
+<td>A character that cannot start a token, invalid UTF-8, a control character, a malformed number (<code>017</code>, <code>0b102</code>, <code>1__0</code>, <code>5u7</code>)</td>
+<td>A run of bad characters becomes one error token</td>
+</tr>
+<tr>
+<td><code>L0002</code></td>
+<td>A string or byte literal with no closing quote on its line</td>
+<td>The literal ends at the end of the line</td>
+</tr>
+<tr>
+<td><code>L0003</code></td>
+<td>An unknown or out-of-range escape (<code>\q</code>, <code>"\xFF"</code>, <code>\u{D800}</code>)</td>
+<td>The escape is kept as written</td>
+</tr>
+<tr>
+<td><code>L0004</code></td>
+<td>A suffixed literal too big for its type (<code>256u8</code>), a byte literal that is not one byte (<code>b'ab'</code>, <code>b'é'</code>)</td>
+<td>The literal is kept</td>
+</tr>
+</tbody>
+</table>
+<!-- test: fail:L0004 W1 -->
+
+<pre><code class="language-keel">fn f() -&gt; u8 = 256u8
+</code></pre>
+<p><code>keel check --dump-tokens</code> prints the token stream, one token per line.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-syntax.7.html">keel-syntax(7)</a></p><p class="srcline">Source: <code>manual/keel-lexical.7.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#source-text">SOURCE TEXT</a></li><li class="l2"><a href="#comments">COMMENTS</a></li><li class="l2"><a href="#identifiers-and-keywords">IDENTIFIERS AND KEYWORDS</a></li><li class="l2"><a href="#integer-literals">INTEGER LITERALS</a></li><li class="l2"><a href="#other-literals">OTHER LITERALS</a></li><li class="l2"><a href="#operators-and-punctuation">OPERATORS AND PUNCTUATION</a></li><li class="l2"><a href="#newlines">NEWLINES</a></li><li class="l2"><a href="#operators-and-punctuation_1">OPERATORS AND PUNCTUATION</a></li><li class="l2"><a href="#newlines_1">NEWLINES</a></li><li class="l2"><a href="#operators">OPERATORS</a></li><li class="l2"><a href="#diagnostics">DIAGNOSTICS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,8 @@
+# KEEL-084 (keel-build(1) TARGETS): a freestanding riscv64 package with a linker script and boot
+# code links into an ELF that boots on qemu's virt machine: kmain prints over the UART and
+# returns, and the boot code ends qemu with status 0. The ELF is statically linked, for riscv64.
+# RUN: cp -R %S/Inputs/virt/. . && %{keel} build -q && file -b .keel/build/virt.elf | cut -d, -f1,2 && timeout 20 %{qemu_riscv64} -machine virt -bios none -nographic -monitor none -kernel .keel/build/virt.elf; echo "qemu: exit $?"
+# EXPECT-OUT: ELF 64-bit LSB executable, UCB RISC-V
+# EXPECT-OUT: hi
+# EXPECT-OUT: 3
+# EXPECT-OUT: qemu: exit 0

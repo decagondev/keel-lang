@@ -1,0 +1,46 @@
+// must_pass: methods: `&self` reads, `&mut self` writes through, with old() its value at entry,
+// and the invariant restored at each return (KEEL-040).
+// RUN: %{keel} prove --diag=json %s
+struct Counter {
+    n: u32
+    max: u32
+} invariant n <= max
+
+impl Counter {
+    fn new(max: u32) -> Counter
+        ensures result.n == 0 && result.max == max
+    = Counter { n: 0, max: max }
+
+    fn get(&self) -> u32
+        ensures result <= self.max
+    = self.n
+
+    fn bump(&mut self) -> bool
+        ensures result == (old(self.n) < old(self.max))
+        ensures result ==> self.n == old(self.n) + 1
+        ensures !result ==> self.n == old(self.n)
+        ensures self.max == old(self.max)
+    {
+        if self.n == self.max { return false }
+        self.n += 1
+        true
+    }
+
+    fn reset(&mut self)
+        ensures self.n == 0
+    {
+        self.n = self.max // the invariant may break in between...
+        self.n = 0 // ...and holds again at the return
+    }
+}
+
+fn use_counter() -> u32
+    ensures result <= 2
+{
+    var c = Counter.new(2)
+    let a = c.bump()
+    let b = c.bump()
+    let d = c.bump()
+    assert a && b && !d
+    c.get()
+}

@@ -1,0 +1,40 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> open diag.kl
+> proof diag.kl
+  same line 1: empty
+  half line 6: failed V0002
+  main line 10: empty
+> diags
+  <dir>/diag.kl: 2
+    2:9-2:10 W0003 2 `x` hides a parameter
+      help: rename it, so `old(x)` keeps meaning the parameter
+    7:13-7:28 V0002 1 postcondition may not hold
+      help: check the counterexample's path: fix the code, or the contract
+      counterexample: x = 1
+      related <dir>/diag.kl 7:13-7:28: this ensures
+      related <dir>/diag.kl 8:3-8:8: on this return
+> replace diag.kl "let h = half(4)" "let h: bool = half(4)"
+> diags
+  <dir>/diag.kl: 2
+    2:9-2:10 W0003 2 `x` hides a parameter
+      help: rename it, so `old(x)` keeps meaning the parameter
+    11:19-11:26 T0001 1 expected `bool`, found `u32`
+> proof diag.kl
+  same line 1: blocked
+  half line 6: blocked
+  main line 10: blocked
+> replace diag.kl "let h: bool = half(4)" "let h = half(4)\n    let k = h +"
+> diags
+  <dir>/diag.kl: 2
+    2:9-2:10 W0003 2 `x` hides a parameter
+      help: rename it, so `old(x)` keeps meaning the parameter
+    13:1-13:2 P0001 1 expected an expression, found `}`
+> set diag.kl "fn main() {}\n"
+> proof diag.kl
+  main line 1: empty
+> diags
+  <dir>/diag.kl: 0
+> shutdown
+  null
+  exit 0

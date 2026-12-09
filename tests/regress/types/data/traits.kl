@@ -1,0 +1,127 @@
+// Traits' mistakes (keel-generics(7) TRAITS, KEEL-028), each at its place with its code: in a
+// trait, a body, type parameters, a method without `self`, an item that is not a method or law;
+// in an impl, a method missing, extra, of another signature or with a contract of its own, Ord
+// without Eq, Copy, a trait not available yet, a generic impl, a type that cannot have one, a
+// second impl, and an impl of something that is not a trait; and in generic code, a method no
+// bound gives, a bound that is not a trait or is Drop, and a type argument without the impl.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 28:8
+// EXPECT-CODE: T0001 @ 31:15
+// EXPECT-CODE: T0001 @ 36:8
+// EXPECT-CODE: T0001 @ 48:16
+// EXPECT-CODE: T0004 @ 59:8
+// EXPECT-CODE: T0001 @ 67:8
+// EXPECT-CODE: T0001 @ 77:9
+// EXPECT-CODE: T0001 @ 86:14
+// EXPECT-CODE: T0001 @ 90:15
+// EXPECT-CODE: T0001 @ 93:15
+// EXPECT-CODE: T0001 @ 100:19
+// EXPECT-CODE: T0001 @ 105:16
+// EXPECT-CODE: T0001 @ 110:16
+// EXPECT-CODE: T0001 @ 115:13
+// EXPECT-CODE: T0004 @ 119:34
+// EXPECT-CODE: T0001 @ 121:19
+// EXPECT-CODE: T0001 @ 123:18
+// EXPECT-CODE: T0001 @ 127:20
+trait WithBody {
+    fn f(&self) -> u8 = 1
+}
+
+trait Generic<T> {
+    fn g(&self) -> u8
+}
+
+trait NoSelf {
+    fn make() -> u8
+}
+
+trait Shape {
+    fn area(&self) -> u32
+    fn sides(&self) -> u8
+}
+
+struct Sq {
+    s: u8
+}
+
+impl Shape for Sq {
+    fn area(&self) -> u32 = self.s as u32
+}
+
+struct Tri {
+    s: u8
+}
+
+impl Shape for Tri {
+    fn area(&self) -> u32 = 1
+    fn sides(&self) -> u8 = 3
+    fn colour(&self) -> u8 = 0
+}
+
+struct Hex {
+    s: u8
+}
+
+impl Shape for Hex {
+    fn area(&self) -> u64 = 1
+    fn sides(&self) -> u8 = 6
+}
+
+struct Oct {
+    s: u8
+}
+
+impl Shape for Oct {
+    fn area(&self) -> u32
+        ensures result == 8
+    = 8
+    fn sides(&self) -> u8 = 8
+}
+
+struct Ver {
+    n: u8
+}
+
+impl Ord for Ver {
+    fn cmp(&self, other: &Self) -> Ordering = Equal
+}
+
+impl Copy for Ver {
+}
+
+impl Hash for Ver {
+}
+
+struct Wrap<T> {
+    v: T
+}
+
+impl<T> Shape for Wrap<T> {
+    fn area(&self) -> u32 = 1
+    fn sides(&self) -> u8 = 4
+}
+
+impl Shape for [u8; 4] {
+    fn area(&self) -> u32 = 1
+    fn sides(&self) -> u8 = 4
+}
+
+impl Shape for Tri {
+    fn area(&self) -> u32 = 1
+    fn sides(&self) -> u8 = 3
+}
+
+impl Sq for Tri {
+    fn area(&self) -> u32 = 1
+}
+
+fn no_bound<T>(x: &T) -> u32 = x.area()
+
+fn not_a_trait<T: Sq>(x: T) -> T = x
+
+fn drop_bound<T: Drop>(x: T) -> T = x
+
+fn sides_of<T: Shape>(x: &T) -> u8 = x.sides()
+
+fn calls() -> u8 = sides_of(&7u8)

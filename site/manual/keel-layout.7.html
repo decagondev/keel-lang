@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-layout(7) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a class="current" href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-LAYOUT(7)</span><span>Keel Manual</span><span>KEEL-LAYOUT(7)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-layout7">keel-layout(7)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-layout: controlling layout and linkage with attributes</p>
+<p><strong>Available:</strong> W5 (KEEL-081, KEEL-083, KEEL-084): <code>@export</code>, <code>@repr(C)</code>, <code>@packed</code>, <code>@align(N)</code>, <code>@section(".name")</code>, <code>@naked</code> and <code>@panic_handler</code>; <code>@bitvector</code> (KEEL-088, keel-proving(7)); and the built-ins <code>size_of</code> and <code>align_of</code>. Attributes are parsed on every item. Each one the table lists that a later ticket implements is <code>T0001</code> (not available yet), and an attribute the table does not list is <code>T0001</code> (unknown attribute).</p>
+<h2 id="attributes">ATTRIBUTES</h2>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Applies to</th>
+<th>Effect</th>
+<th>Available</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>@repr(C)</code></td>
+<td>struct, fieldless enum</td>
+<td>C's layout, and allowed across the C ABI</td>
+<td>W5</td>
+</tr>
+<tr>
+<td><code>@packed</code></td>
+<td><code>@repr(C)</code> struct</td>
+<td>No padding: every field at alignment 1</td>
+<td>W5</td>
+</tr>
+<tr>
+<td><code>@align(N)</code></td>
+<td>struct, const</td>
+<td>Minimum alignment <code>N</code>, a power of two from 1 to 4096</td>
+<td>W5</td>
+</tr>
+<tr>
+<td><code>@export("name")</code></td>
+<td>fn</td>
+<td>Callable from C as the symbol <code>name</code>, its <code>requires</code> checked at run time (keel-trusted(7))</td>
+<td>W5</td>
+</tr>
+<tr>
+<td><code>@section(".name")</code></td>
+<td>fn, const</td>
+<td>Placed in the linker section <code>.name</code></td>
+<td>W5</td>
+</tr>
+<tr>
+<td><code>@naked</code></td>
+<td>trusted fn</td>
+<td>No prologue or epilogue</td>
+<td>W5</td>
+</tr>
+<tr>
+<td><code>@copy</code></td>
+<td>struct, enum</td>
+<td>Type is copied, not moved (all fields must be <code>Copy</code>)</td>
+<td>later</td>
+</tr>
+<tr>
+<td><code>@inline</code>, <code>@noinline</code></td>
+<td>fn</td>
+<td>Inlining hints</td>
+<td>later</td>
+</tr>
+<tr>
+<td><code>@panic_handler</code></td>
+<td>fn</td>
+<td>Called on panic in freestanding programs</td>
+<td>W5</td>
+</tr>
+<tr>
+<td><code>@may_diverge</code></td>
+<td>fn</td>
+<td>Exempt from the termination proof</td>
+<td>later</td>
+</tr>
+<tr>
+<td><code>@bitvector</code></td>
+<td>fn, lemma</td>
+<td>Exact bit-level proofs (keel-proving(7) BIT-VECTOR PROOFS)</td>
+<td>W5</td>
+</tr>
+<tr>
+<td><code>@timeout(ms)</code></td>
+<td>fn</td>
+<td>Per-function proof timeout</td>
+<td>later</td>
+</tr>
+</tbody>
+</table>
+<p>An item takes each attribute at most once (<code>T0001</code>).</p>
+<h2 id="reprc">@repr(C)</h2>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">@repr(C)
+struct GdtEntry {
+    limit: u16
+    base_lo: u16
+    base_mid: u8
+    access: u8
+    flags: u8
+    base_hi: u8
+}
+
+@repr(C)
+enum Color { Red, Green, Blue }
+
+const _ = assert(size_of::&lt;GdtEntry&gt;() == 8)
+
+const _ = assert(size_of::&lt;Color&gt;() == 4)
+</code></pre>
+<p>A <code>@repr(C)</code> struct is laid out as C lays out the same struct on the target: fields in written order, each at the next offset that is a multiple of its alignment, and the size rounded up to the struct's alignment, the largest of its fields'.</p>
+<p>Its fields are of <strong>C-layout types</strong>:
+- integers, <code>bool</code>, and raw pointers <code>*T</code> and <code>*mut T</code> (to any <code>T</code>);
+- arrays <code>[T; N]</code> of C-layout types with <code>N</code> &gt; 0;
+- other <code>@repr(C)</code> structs and enums;
+- std.mmio(3)'s device registers <code>Reg&lt;T&gt;</code>, laid out as their <code>T</code>.</p>
+<p>A reference, a slice, <code>str</code>, a <code>Vec</code>, <code>()</code>, or a struct or enum without <code>@repr(C)</code> is <code>T0001</code>. So is a generic <code>@repr(C)</code> struct, or one with no fields (C has no empty structs).</p>
+<p>A <code>@repr(C)</code> enum has no payloads (<code>T0001</code> otherwise): it is a C enum, 4 bytes at alignment 4, its variants numbered 0, 1, 2 in written order.</p>
+<p><code>@repr(C)</code> structs and enums may cross the C ABI (keel-trusted(7) THE C ABI): by value and as <code>*S</code> or <code>*mut S</code>, in extern and <code>@export</code> signatures. Asm operands stay scalars.</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Size</th>
+<th>Alignment</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>i8</code>, <code>u8</code>, <code>bool</code></td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td><code>i16</code>, <code>u16</code></td>
+<td>2</td>
+<td>2</td>
+</tr>
+<tr>
+<td><code>i32</code>, <code>u32</code>, a <code>@repr(C)</code> enum</td>
+<td>4</td>
+<td>4</td>
+</tr>
+<tr>
+<td><code>i64</code>, <code>u64</code>, <code>isize</code>, <code>usize</code>, <code>*T</code>, <code>*mut T</code></td>
+<td>8</td>
+<td>8</td>
+</tr>
+<tr>
+<td><code>[T; N]</code></td>
+<td><code>N</code> × size of <code>T</code></td>
+<td>alignment of <code>T</code></td>
+</tr>
+</tbody>
+</table>
+<p>These are the sizes on x86_64 and riscv64, the targets Keel builds for. Every build checks Keel's layout of each <code>@repr(C)</code> type against the C compiler's: the generated C asserts both numbers (<code>_Static_assert</code>), so a difference stops the build.</p>
+<h2 id="packed-and-alignn">@packed and @align(N)</h2>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">@repr(C)
+@packed
+struct Header {
+    magic: u32
+    kind: u8
+    len: u16
+}
+
+@repr(C)
+@align(64)
+struct Line {
+    data: [u8; 48]
+}
+
+const _ = assert(size_of::&lt;Header&gt;() == 7)
+
+const _ = assert(align_of::&lt;Line&gt;() == 64)
+
+const _ = assert(size_of::&lt;Line&gt;() == 64)
+</code></pre>
+<ul>
+<li><strong><code>@packed</code></strong> puts every field at alignment 1: no padding, and the struct's alignment is 1. It needs <code>@repr(C)</code>, cannot be combined with <code>@align</code>, and cannot contain an <code>@align</code> type, even inside a field or an array (<code>T0001</code>): packing it would break that type's alignment. A field of a packed struct may be unaligned, so it is read and written by value only: a reference to it (<code>&amp;h.len</code>, <code>&amp;mut h.len</code>) is <code>T0001</code>.</li>
+<li><strong><code>@align(N)</code></strong> raises a struct's alignment to at least <code>N</code>, and its size rounds up to a multiple of it.</li>
+<li>On a <code>const</code>, it places the const's value in memory at that alignment.</li>
+<li><code>N</code> is a power of two from 1 to 4096 (<code>T0001</code>).</li>
+</ul>
+<h2 id="sectionname">@section(".name")</h2>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">@section(&quot;.multiboot&quot;)
+@align(4)
+const MULTIBOOT: [u32; 3] = [0x1BADB002, 0, 0xE4524FFE]
+</code></pre>
+<ul>
+<li><strong>On a fn:</strong> puts its code in the linker section <code>.name</code>.</li>
+<li><strong>On a const:</strong> puts its value there, kept in the binary even if no code reads it. The const must have a C-layout type.</li>
+<li><strong>Uses of a const:</strong> Keel code still sees its value, as for every const.</li>
+<li><strong>The name</strong> starts with <code>.</code> and has letters, digits, <code>.</code>, <code>_</code> and <code>$</code> only (<code>T0001</code>). Which sections exist is the linker script's business (KEEL-084).</li>
+</ul>
+<h2 id="panic_handler">@panic_handler</h2>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">@panic_handler
+fn on_panic(msg: str, at: str) {}
+</code></pre>
+<p>In a freestanding program (keel-build(1) TARGETS), each panic calls this function with its message and its source position, or an empty <code>at</code> when there is none. Panics come from <code>panic</code>, a failed <code>--paranoid</code> check, or an <code>unreachable</code> reached; only a failed check has a position: the file as keel names it, then line and column (<code>src/main.kl:12:5</code>).
+- <strong>When it returns,</strong> the runtime halts by spinning forever. A handler usually writes the message to a UART and halts the machine itself.
+- <strong>What it is:</strong> an exec fn taking <code>(str, str)</code> and returning <code>()</code>, not generic and not a method, and at most one in a program (<code>T0001</code>).
+- <strong>In a native program</strong> it is not called: a panic prints <code>panic: &lt;msg&gt;</code> and exits with status 101 there.
+- <strong>A panic inside the handler</strong> calls nothing again: the runtime halts at once.</p>
+<h2 id="naked">@naked</h2>
+<!-- test: check W5 -->
+
+<pre><code class="language-keel">@naked
+trusted fn spin() {
+    asm(&quot;1: pause&quot;)
+    asm(&quot;jmp 1b&quot;)
+}
+</code></pre>
+<p>A naked function has no prologue or epilogue: the C compiler emits nothing but its asm, so the asm must read its arguments from where the ABI puts them, and return itself.
+- <strong>What it is:</strong> a <code>trusted fn</code> returning <code>()</code>.
+- <strong>Its body:</strong> asm with no operands, and nothing else (<code>T0001</code>).
+- <strong>Its templates</strong> reach the assembler exactly as written: there are no operands, so there are no placeholders, and <code>{</code> and <code>%</code> are not special.</p>
+<h2 id="static-checks">STATIC CHECKS</h2>
+<p><code>size_of::&lt;T&gt;()</code> and <code>align_of::&lt;T&gt;()</code> are a C-layout type's size and alignment, as <code>usize</code> constants. Code and contracts may use them, and they are <code>T0001</code> on any other type: Keel's own layout of other types is not a promise.</p>
+<p>In a generic function they may ask of a type parameter. Each instance asks of its own type argument, so an instance at a type with no C layout is <code>T0001</code>, reported at the call that makes it (std.mmio(3) <code>at</code> relies on this).</p>
+<p><code>const _ = assert(cond)</code> checks <code>cond</code> when the program is compiled.
+- <strong>The condition</strong> is a <code>bool</code> computed from literals, consts, <code>size_of</code> and <code>align_of</code>, with arithmetic, comparisons and <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>.
+- <strong>When it is false,</strong> the build stops with <code>T0013</code>, naming both sides of a false comparison.
+- <strong>The name:</strong> a <code>const _</code> holds nothing and may appear any number of times; it must be an <code>assert</code>.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<ul>
+<li><strong><code>T0001</code>:</strong></li>
+<li>an attribute on an item it does not apply to, or given twice;</li>
+<li>a <code>@repr(C)</code> type that breaks a rule of @repr(C), or a <code>@packed</code> or <code>@align</code> that breaks theirs (a packed struct containing an <code>@align</code> type included);</li>
+<li>a reference to a packed field;</li>
+<li>a bad section name;</li>
+<li>a <code>@naked</code> function that is not trusted, returns a value, or has anything but operand-free asm in its body;</li>
+<li>a <code>@panic_handler</code> with the wrong signature, or a second one;</li>
+<li><code>size_of</code> or <code>align_of</code> of a type without a C layout, or a generic instance that asks it of one;</li>
+<li>a <code>const _</code> that is not an <code>assert</code>, or whose condition cannot be computed at compile time.</li>
+<li><strong><code>T0013</code>:</strong> a static assertion that is false.</li>
+</ul>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-trusted.7.html">keel-trusted(7)</a>, <a href="keel-types.7.html">keel-types(7)</a></p><p class="srcline">Source: <code>manual/keel-layout.7.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#attributes">ATTRIBUTES</a></li><li class="l2"><a href="#reprc">@repr(C)</a></li><li class="l2"><a href="#packed-and-alignn">@packed and @align(N)</a></li><li class="l2"><a href="#sectionname">@section(".name")</a></li><li class="l2"><a href="#panic_handler">@panic_handler</a></li><li class="l2"><a href="#naked">@naked</a></li><li class="l2"><a href="#static-checks">STATIC CHECKS</a></li><li class="l2"><a href="#diagnostics">DIAGNOSTICS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

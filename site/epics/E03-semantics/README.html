@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E03: Semantic Analysis · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a class="current" href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E03</h4><a href="../../epics/E03-semantics/KEEL-020-resolver-scopes-and-defids-single-module.html">KEEL-020: Resolver: scopes and DefIds (single module)</a><a href="../../epics/E03-semantics/KEEL-021-type-checker-core.html">KEEL-021: Type checker core</a><a href="../../epics/E03-semantics/KEEL-022-modes-exec-vs-spec-mathematical-arithmetic-in-sp.html">KEEL-022: Modes: exec vs spec, mathematical arithmetic in specs</a><a href="../../epics/E03-semantics/KEEL-023-hir-and-hir-validator.html">KEEL-023: HIR and HIR validator</a><a href="../../epics/E03-semantics/KEEL-024-types-arrays-slices-ranges-for-desugaring.html">KEEL-024: Types: arrays, slices, ranges, for-desugaring</a><a href="../../epics/E03-semantics/KEEL-025-modules-use-pub-multi-file-prelude.html">KEEL-025: Modules: use, pub, multi-file, prelude</a><a href="../../epics/E03-semantics/KEEL-026-types-structs-enums-match-refinements.html">KEEL-026: Types: structs, enums, match, refinements</a><a href="../../epics/E03-semantics/KEEL-027-generics-and-monomorphization.html">KEEL-027: Generics and monomorphization</a><a href="../../epics/E03-semantics/KEEL-028-traits-with-laws.html">KEEL-028: Traits with laws</a><a href="../../epics/E03-semantics/KEEL-125-const-generic-parameters.html">KEEL-125: Const generic parameters</a><a href="../../epics/E03-semantics/KEEL-129-recursive-types-through-box-and-vec.html">KEEL-129: Recursive types through Box and Vec</a><a href="../../epics/E03-semantics/KEEL-131-function-types.html">KEEL-131: Function types</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E03-semantics</div><h1 id="e03-semantic-analysis">E03: Semantic Analysis</h1>
+<p><strong>Goal:</strong> Resolve names, check types and modes, and produce a validated HIR that later stages can trust.</p>
+<h2 id="user-stories">User stories</h2>
+<ul>
+<li><strong>US-03.1</strong>: As a Keel programmer, I want type errors that say what was expected and what was found, so that I understand mistakes immediately.</li>
+<li><strong>US-03.2</strong>: As a Keel programmer, I want spec arithmetic to be mathematical, so that my contracts read like maths.</li>
+<li><strong>US-03.3</strong>: As a library author, I want generics and traits with laws, so that I can write verified reusable code.</li>
+<li><strong>US-03.4</strong>: As a Keel programmer, I want modules with explicit imports, so that I always know where a name comes from.</li>
+</ul>
+<h2 id="tickets">Tickets</h2>
+<table>
+<thead>
+<tr>
+<th>Ticket</th>
+<th>Title</th>
+<th>Wave</th>
+<th>Slice</th>
+<th>Depends on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="KEEL-020-resolver-scopes-and-defids-single-module.html">KEEL-020</a></td>
+<td>Resolver: scopes and DefIds (single module)</td>
+<td>W1</td>
+<td>S1.2</td>
+<td>KEEL-012</td>
+</tr>
+<tr>
+<td><a href="KEEL-021-type-checker-core.html">KEEL-021</a></td>
+<td>Type checker core</td>
+<td>W1</td>
+<td>S1.2</td>
+<td>KEEL-020</td>
+</tr>
+<tr>
+<td><a href="KEEL-023-hir-and-hir-validator.html">KEEL-023</a></td>
+<td>HIR and HIR validator</td>
+<td>W1</td>
+<td>S1.2</td>
+<td>KEEL-021</td>
+</tr>
+<tr>
+<td><a href="KEEL-022-modes-exec-vs-spec-mathematical-arithmetic-in-sp.html">KEEL-022</a></td>
+<td>Modes: exec vs spec, mathematical arithmetic in specs</td>
+<td>W1</td>
+<td>S1.3</td>
+<td>KEEL-021</td>
+</tr>
+<tr>
+<td><a href="KEEL-024-types-arrays-slices-ranges-for-desugaring.html">KEEL-024</a></td>
+<td>Types: arrays, slices, ranges, for-desugaring</td>
+<td>W2</td>
+<td>S2.1</td>
+<td>KEEL-016, KEEL-023</td>
+</tr>
+<tr>
+<td><a href="KEEL-026-types-structs-enums-match-refinements.html">KEEL-026</a></td>
+<td>Types: structs, enums, match, refinements</td>
+<td>W3</td>
+<td>S3.1</td>
+<td>KEEL-017, KEEL-024</td>
+</tr>
+<tr>
+<td><a href="KEEL-025-modules-use-pub-multi-file-prelude.html">KEEL-025</a></td>
+<td>Modules: use, pub, multi-file, prelude</td>
+<td>W3</td>
+<td>S3.3</td>
+<td>KEEL-020, KEEL-055</td>
+</tr>
+<tr>
+<td><a href="KEEL-027-generics-and-monomorphization.html">KEEL-027</a></td>
+<td>Generics and monomorphization</td>
+<td>W4</td>
+<td>S4.3</td>
+<td>KEEL-026</td>
+</tr>
+<tr>
+<td><a href="KEEL-028-traits-with-laws.html">KEEL-028</a></td>
+<td>Traits with laws</td>
+<td>W4</td>
+<td>S4.3</td>
+<td>KEEL-027, KEEL-041</td>
+</tr>
+<tr>
+<td><a href="KEEL-125-const-generic-parameters.html">KEEL-125</a></td>
+<td>Const generic parameters</td>
+<td>W5</td>
+<td>S5.2</td>
+<td>KEEL-027</td>
+</tr>
+<tr>
+<td><a href="KEEL-129-recursive-types-through-box-and-vec.html">KEEL-129</a></td>
+<td>Recursive types through Box and Vec</td>
+<td>W7</td>
+<td>S7.4</td>
+<td>KEEL-110</td>
+</tr>
+<tr>
+<td><a href="KEEL-131-function-types.html">KEEL-131</a></td>
+<td>Function types</td>
+<td>W7</td>
+<td>S7.3</td>
+<td>KEEL-110</td>
+</tr>
+</tbody>
+</table>
+<h2 id="dependency-graph">Dependency graph</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    KEEL_020[&quot;KEEL-020: Resolver: scopes and DefIds (singl&quot;]
+    KEEL_021[&quot;KEEL-021: Type checker core&quot;]
+    KEEL_023[&quot;KEEL-023: HIR and HIR validator&quot;]
+    KEEL_022[&quot;KEEL-022: Modes: exec vs spec, mathematical &quot;]
+    KEEL_024[&quot;KEEL-024: Types: arrays, slices, ranges, for&quot;]
+    KEEL_026[&quot;KEEL-026: Types: structs, enums, match, refi&quot;]
+    KEEL_025[&quot;KEEL-025: Modules: use, pub, multi-file, pre&quot;]
+    KEEL_027[&quot;KEEL-027: Generics and monomorphization&quot;]
+    KEEL_028[&quot;KEEL-028: Traits with laws&quot;]
+    KEEL_125[&quot;KEEL-125: Const generic parameters&quot;]
+    KEEL_012([&quot;KEEL-012&quot;]) -.-&gt; KEEL_020
+    KEEL_020 --&gt; KEEL_021
+    KEEL_021 --&gt; KEEL_023
+    KEEL_021 --&gt; KEEL_022
+    KEEL_016([&quot;KEEL-016&quot;]) -.-&gt; KEEL_024
+    KEEL_023 --&gt; KEEL_024
+    KEEL_017([&quot;KEEL-017&quot;]) -.-&gt; KEEL_026
+    KEEL_024 --&gt; KEEL_026
+    KEEL_020 --&gt; KEEL_025
+    KEEL_055([&quot;KEEL-055&quot;]) -.-&gt; KEEL_025
+    KEEL_026 --&gt; KEEL_027
+    KEEL_027 --&gt; KEEL_028
+    KEEL_041([&quot;KEEL-041&quot;]) -.-&gt; KEEL_028
+    KEEL_027 --&gt; KEEL_125
+    KEEL_129[&quot;KEEL-129: Recursive types through Box and &quot;]
+    KEEL_131[&quot;KEEL-131: Function types&quot;]
+</pre></div><p class="srcline">Source: <code>epics/E03-semantics/README.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#user-stories">User stories</a></li><li class="l2"><a href="#tickets">Tickets</a></li><li class="l2"><a href="#dependency-graph">Dependency graph</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

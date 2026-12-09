@@ -1,0 +1,255 @@
+---
+title: Changelog
+section: living
+summary: User-visible changes, release by release.
+---
+
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/). One release per wave exit.
+
+## [Unreleased]
+
+### Added
+- Design baseline: manual, architecture, PRD, epics and tickets, docs site.
+- Build system (KEEL-001): CMake presets `dev`, `release`, `asan-ubsan` and `coverage`. 18 compiler libraries with enforced layering. Z3 detection with a minimum of 4.13 (ADR-0012). `.clang-tidy`. Six smoke tests (`ctest -L smoke`).
+- CI (KEEL-002): GitHub Actions with GCC, Clang, release, ASan/UBSan and macOS jobs, plus format and site checks behind a single `ci-ok` gate. `tools/ci/lane.sh` runs every lane locally, and `tools/ci/protect-main.sh` sets up branch protection (ADR-0013).
+- Support library (KEEL-003): `Arena`, `Interner`/`Symbol`, `Span`, `SourceMap` (UTF-8 columns), `Result<T,E>`, `Id<Tag>`, `KEEL_ASSERT`. The test harness has doctest and RapidCheck (`ctest -L unit`, `ctest -L prop`) and the `LAW(...)` macro.
+- Diagnostics (KEEL-004): `--diag=json` contract (schema 1) with a published JSON Schema, a human format with source snippets and colour, stable codes from one table that matches keel-errors(7), and deterministic ordering with duplicate removal.
+- ktest(1) (KEEL-005): a directive-driven test runner for `tests/regress/` and `tests/smoke/` (`ctest -L regress`). It supports golden files, `--update`, exact diagnostic matching and XFAIL with tickets. The diagnostics golden tests now run on it.
+- Assurance Ledger checking (KEEL-006): every build verifies the ledger against the code and the real test list (LEDGER-001 to 006).
+- Site pipeline (KEEL-007): CI fails on broken internal links, and the site is published to GitHub Pages from `main`. Manual examples can be tagged `<!-- test: check|run|fail:CODE W<n> -->` and become tests (`ctest -L manual`) once their wave is implemented.
+- Living-docs check (KEEL-008): CI requires a DEVLOG entry (dated heading and Learned line) for code changes, and warns for doc-only changes.
+- Lexer (KEEL-010): the full token set from keel-lexical(7), integer, string and byte literals with strict rules, doc comments, and recovery for L0001 to L0004 with specific messages and help. `mut`, `assert` and `assume` are now reserved words.
+- Newline rule (KEEL-011): a newline ends a statement unless the line ends with an operator or opener, is inside `( )` / `[ ]`, or the next line starts with a clause keyword, `=`, `.` or `else`. `keel check --dump-tokens` marks each newline `end` or `nl`.
+- Parser (KEEL-012): `fn` (block and `=` bodies), `use`, parameters, path types, `requires`/`ensures`/`decreases`, `let`/`var`, assignment, `return`, `assert`, `if`/`else`, blocks, calls, fields, and every binary operator with chained comparisons. Errors P0001 to P0006 (P0006 is new: nesting deeper than 256 levels). `examples/add.kl` added.
+- Expressions (KEEL-013): prefix `- ! * & &mut`, casts `x as T`, indexing and slicing `a[i]`, `a[i..j]`, and `?`. `examples/basics.kl` parses.
+- Canonical printer (KEEL-014): the layout `keel fmt` will produce, written down in keel-fmt(1) LAYOUT. Comments other than `///`, and line breaking, come with KEEL-100.
+- Error recovery (KEEL-015): one mistake, one message. An unclosed bracket no longer breaks the rest of the file, and misspelled keywords (`require`, `lte`, `fun`) get a did-you-mean hint.
+- `keel explain CODE` (KEEL-103): prints a diagnostic's keel-errors(7) entry (meaning, fix, example) from the manual built into keel. Any case is accepted, and `--diag=json` prints it as JSON.
+- seq, set and map, and std.spec (KEEL-096):
+  - `seq<T>`, `set<T>` and `map<K, V>` work in contracts, laws, lemmas and ghost code. Operations: `s[i]`, `s[a..b]`, `s + t`, `push`, `update`, `seq.of(a)`, `contains`, `insert`, `remove`, `subset`, `keys`, `m[k]`, `.len` and `.empty()`. Equality is by elements.
+  - `use std.spec.{sorted, sum, count, is_permutation, sorted_sub, sum_split, perm_trans}`: the standard library's first module written in Keel, embedded in keel and proven wherever it is used.
+  - What an `if` branch learns now holds after it, under the branch's condition, so a lemma can prove by induction.
+- Generics of your own (KEEL-027, keel-generics(7)): type parameters on functions, structs, enums and `impl` blocks, with the built-in bounds `Eq`, `Ord` and `Copy` until traits; type arguments inferred from arguments, receivers, the expected type and struct literals, or written as `f::<u32>(x)`; each instance checked for ownership, proven and compiled; `keel prove` names generics no code uses, which are not proved.
+- Traits with laws (KEEL-028, keel-generics(7) TRAITS): `trait` with method signatures, contracts and laws; `impl Trait for Type` for non-generic structs, enums, integers and `bool`, each law proven per impl (T0020) and then relied on by generic code; any trait as a bound; std.core's `Eq` and `Ord` (with their laws, implemented for every integer type and `bool`) and `Drop` (declared); `==`, `!=`, `<`, `<=`, `>`, `>=` on a type with `impl Eq` or `impl Ord` call its `eq` or `cmp`.
+- Type arguments may be closed by part of a token (KEEL-126, keel-syntax(7) TYPES): `fn f() -> Option<u32>= None` and `let x: Option<Option<u8>>= None` parse, as `Option<Option<u8>>` did; `>=`, `>>` and `>>=` elsewhere are unchanged.
+- Drops (KEEL-073, keel-ownership(7) DROP): a value whose type has an `impl Drop` (or contains one) is dropped exactly once when its owner's scope ends, in reverse order, unless it moved; temporaries at the end of their statement; an assignment's old value; flags where a move depends on the path. A type with a Drop is not `Copy`; `x.drop()` and `[x; n]` of one are `T0001`; moving a part out of a type with its own Drop is `O0007`.
+- Vec, Box and allocators (KEEL-074, std.vec(3), std.box(3), std.alloc(3)): `Vec<T>` (`new`, `with_capacity`, `len`, `push`, `pop`, `get`, `set`, `as_slice`) specified as a `seq<T>`, and `Box<T>` (`new`, `get`, `set`, `into_inner`) as its value; code allocates through `a: &mut A` with `A: Alloc` (`SysAlloc` in W4), and running out of memory is a `Result`; both free their memory when dropped. Their internals are trusted C the compiler writes, 300 lines at most with their contracts. A Vec or Box of a reference is `O0005`; `trusted` outside std is `T0001` until W5.
+- std.num and std.mem (KEEL-091, std.num(3), std.mem(3)): `checked_add`/`sub`/`mul`/`div` (an `Option`), `saturating_add`/`sub`/`mul`, `trunc` (the narrowing `as` refuses), `pow2`, `is_pow2`, `align_up`, and `leading_zeros`, `trailing_zeros` and `count_ones`, generic over every integer type. `mem.swap`, `mem.replace` and `mem.drop`. Each is proven at every type it is used at, with nothing trusted.
+- The `Int` bound (keel-generics(7) BOUNDS): a `T: Int` allows arithmetic, comparisons, casts, `T.MIN`, `T.MAX` and literals from 0 to 127, and is also `Eq`, `Ord` and `Copy`. A type argument that is not a machine integer type is T0001, "`bool` is not `Int`".
+- The refill rule (keel-ownership(7) MOVES): a value may move out of `*r` or `a[i]` when the same or the next statement puts one back. Reading the place before it is back is O0001; O0007's help now names the rule and `mem.replace`.
+- std.slice (KEEL-092, std.slice(3)): `contains`, `binary_search`, `fill`, `copy_from`, `swap`, `reverse`, `insertion_sort` (stable) and `sort` (heap sort, O(n log n), in place), generic over the element type and proven for each type used. Both sorts are proven `sorted(a) && is_permutation(a, old(*a))`, for any `T: Ord`, Drop types included. Only `swap` is trusted; it is written by the compiler. The model is `le`, `sorted`, `sorted_between`, `count` and `is_permutation`, with the lemmas `perm_refl`, `perm_trans` and `swap_perm`.
+- Bit-vector proofs, `@bitvector` (KEEL-088, keel-proving(7) BIT-VECTOR PROOFS): a function or lemma marked `@bitvector` is proven with its integers as bit-vectors, so `&`, `|`, `^`, `!`, `<<` and `>>` have their exact meaning. Contracts keep their mathematical arithmetic, exactly, and every obligation is the same. A SWAR popcount, alignment helpers, flags and a branch-free `abs` prove; spec functions that are not recursive are expanded where it uses them. Counterexamples show signed values as Keel does.
+- `keel audit` (KEEL-087, keel-audit(1)): lists everything a program takes on trust: `trusted fn`s, `trusted` blocks, `assume`s, `extern "C"` functions, std.mmio's `at` calls, each with its place and code lines; then the share of code lines trusted, for the program and for the std modules it uses. `--json`; `--max-trusted <percent>` exits 1 above it, for CI; `--std` audits all of std, 4.6% trusted.
+- A bootable kernel, examples/kernel/hello (KEEL-086, keel-examples(7) TUTORIAL): an x86_64 kernel that a multiboot 1 loader such as `qemu-system-x86_64 -kernel` starts, which prints `hello from keel` over the serial port and ends QEMU with status 33. Its only trusted code is `outb` and `inb`; the rest is proven. CI boots it in a new lane, `tools/ci/lane.sh boot`, and shows its serial output.
+- Device registers, std.mmio(3) (KEEL-085):
+  - `Reg<T>`, a register of `u8`, `u16`, `u32` or `u64`, with `read` and `write`: each one volatile access of that width, kept as written by the C compiler. In proofs a read is a value nothing is known about.
+  - `mmio.at(addr)` gives the `@repr(C)` register block at a device address, proven non-zero and aligned.
+  - examples/uart.kl is now a proven 16550 UART driver with no trusted code of its own; it prints on qemu's riscv64 `virt` machine.
+  - `size_of` and `align_of` may ask of a type parameter in generic code; an instance at a type with no C layout is `T0001` at the call (keel-layout(7)).
+- Freestanding targets (KEEL-084, keel-build(1) TARGETS):
+  - `--target freestanding-x86_64` and `--target freestanding-riscv64`, or keel.toml's `build.target`, build code with no operating system: one relocatable `.o`, or with keel.toml's `linker_script` (and `boot`, assembly linked first) a static `.elf`.
+  - A freestanding program exports its entry point and has no `fn main()`, no `std.io` and no heap: each is the new code C0003, at its first use.
+  - `@panic_handler fn on_panic(msg: str, at: str)` is called on a panic, a failed `--paranoid` check or an `unreachable` reached, then the runtime halts.
+  - The freestanding runtime (`memcpy`, `memmove`, `memset`, `memcmp` and the panic paths) is proven memory-safe and correct with CBMC (`ctest -L cbmc`).
+  - `keel new --target freestanding-*` writes an exported `kmain` and a `@panic_handler`. `keel run` and `keel test` refuse a freestanding target.
+- Layout attributes (KEEL-083, keel-layout(7)):
+  - `@repr(C)` structs and fieldless enums are laid out as C lays them out, and may cross the C ABI by value and by pointer. Every build checks Keel's layout of each against the C compiler's.
+  - `@packed`, `@align(N)` and `@section(".name")` on fns and consts. A placed const is stored in the binary.
+  - `@naked` trusted fns of operand-free asm.
+  - `size_of::<T>()` and `align_of::<T>()` for C-layout types, and static assertions: `const _ = assert(cond)`, new code T0013 when false.
+  - A reference to a packed field is refused. A packed struct may not hold an `@align` type.
+- Inline assembly (KEEL-082, keel-trusted(7) INLINE ASSEMBLY):
+  - `asm("template", operands...)` in trusted code, compiled to `__asm__ volatile`.
+  - Operands are `in(reg) e`, `in("dx") e`, `out(...) place`, `inout(...) place` and `clobber("cc" | "memory" | register)`.
+  - In the template, `{n}` and `{}` refer to operands and `{{`/`}}` are braces. Everything else, `%` included, reaches the assembler as written.
+  - After an asm, its outputs are unknown to the prover.
+- Emitted C compiles with `-ffreestanding`: `keel_rt.h` includes `<stdlib.h>` only in a hosted build.
+- extern "C" and `@export` (KEEL-081, keel-trusted(7) EXTERN C):
+  - `extern "C" fn name(...) -> T` declares a C function by its symbol, with an optional contract. Callers prove its `requires` and assume its `ensures`, and it may write through pointers.
+  - `@export("name") fn` makes a Keel function callable from C. Its `requires` are checked at run time when C calls it, in every build mode, and a broken one panics with exit status 101. The `requires` must be runnable conditions.
+  - The C ABI is integers, `bool`, raw pointers to those, and `()` as a result. Variadics (`...`) are P0002.
+- Item attributes (`@name(args)`) are parsed on every item. `@export` is the only one with a meaning so far; the others listed in keel-layout(7) are T0001 "not available yet", and unlisted ones are T0001 "unknown attribute".
+- Trusted code and raw pointers (KEEL-080, keel-trusted(7)):
+  - `trusted fn`: its body is compiled but not proven, and callers assume its contract.
+  - `trusted { ... }` inside a verified function. Afterwards, what it wrote is unknown and its `assume P`s hold.
+  - `*T` and `*mut T` may appear anywhere; Copy, comparable and storable.
+  - Their operations are trusted-only: `*p` (Copy `T`), `p.add(n)`, casts from references, to and from `usize`, and `*mut T` to `*T`, and `slice_from_raw(_mut)`.
+  - Trusted code is still type-, ownership- and borrow-checked, and `--paranoid` keeps its run-time checks there.
+  - After trusted code runs, any local whose `&mut` was taken is unknown to the prover, since a pointer may have written it.
+- T0011 now means "trusted-only construct outside trusted code": a raw pointer operation or an `assume`.
+- `Ord` has a fourth law, `transitive_le` (std.core(3)): "at most" is transitive. Every `impl Ord` proves it (T0020 otherwise), as it does the other three.
+- std.core's `=`-bodied functions, such as the integers' `eq` and `cmp`, are visible in every module's proofs, and its laws are facts in every module (keel-modules(7)). `reveal f` of a generic spec function reveals its instances.
+- `?` on `Option` and `Result` (keel-control(7)): unwraps, or returns `None` / `Err(e)` early with the same error type; proved as the `match` it stands for.
+- Aliasing validator (KEEL-075): debug builds re-check every program the borrow checker accepts with a second, independently written checker. A disagreement stops `keel` with an internal compiler error (exit 3).
+- Proofs through references (KEEL-042): `let r = &mut x; *r = v` proves as a write to `x` (with `&mut x.f` and `&mut a[i]` too), where it was V0011.
+- Borrows (KEEL-072): `keel check` enforces keel-ownership(7) BORROWS. A loan lasts until its reference's last use, and conflicting uses are reported: O0002 for a conflicting borrow, O0003 for a use under `&mut`, O0004 for a move or write under `&`. A reference in a field, payload or array element is O0005. A returned reference that does not come from the first reference parameter is O0006.
+- Moves (KEEL-071): `keel check` reports a use of a moved value (O0001, with where it moved) and a move out of a reference or an array element (O0007). A type is Copy when all its parts are (keel-types(7) COPY AND MOVE); passing a `&mut` directly lends it again.
+- `keel check --dump-kir` (KEEL-070): prints the control-flow graph the ownership checker will read (keel-check(1)).
+- `keel test` (KEEL-060): proves the program, then runs its `test "name" { }` blocks, those whose names contain the filter when one is given. `expect(cond)` fails a test at run time; a failure or a panic ends only its test. Prints `ok`/`FAILED` per test and `<n> tests: <p> passed, <f> failed`, and exits 1 if a test failed. `keel prove` proves test blocks too.
+- `keel build --paranoid` and `keel run --paranoid` (KEEL-059): run-time checks on top of the proofs, for overflow, bounds, division, casts, shifts and simple asserts. A failed check prints `panic: <what> at <file>:<line>:<col>` and exits 101 (keel-build(1) PARANOID).
+- Structs, enums and `match` compile to C (KEEL-057): readable typedefs, enums as a tag and a union, `match` as an if-chain, enum `==`. Programs that use them build and run (`tests/run/ring.kl`, `tests/run/data.kl`). In proofs, `f(&mut s.field)` now keeps what is known of `s`'s other fields.
+- Option and Result methods (KEEL-090): `is_some`, `is_none`, `unwrap`, `unwrap_or`, `ok_or` and `is_ok`, `is_err`, `unwrap`, `unwrap_or`, `ok`, in every program, written in Keel with exact, proven contracts (`unwrap` requires `is_some()`). std's own generic code (`impl<T> Option<T>`) is monomorphized. What `a && b` learns in `b` now holds afterwards under `a`.
+- Packages of many modules (KEEL-025): every `.kl` file under `src/` is a module named by its path (`src/net/ipv4.kl` is `net.ipv4`).
+  - `use m` and `use m.{x, y}` import.
+  - Items, fields and methods are private to their module unless `pub` (N0003).
+  - An import cycle is N0004, named in full (`a -> b -> c -> a`).
+  - In proofs, another module's spec fn body is hidden unless revealed, and a `pub` law of an imported module is a fact.
+  - Same-named items of two modules stay apart, in proofs and in the C code.
+  - `examples/stats` is a package of three modules that proves, builds and runs.
+- Laws, fuel and transparent functions in `keel prove` (KEEL-041):
+  - A `law` is proven for every value of its parameters' types, after its `by` block (V0013 with a counterexample on failure). `examples/door.kl` and the ring's new laws prove.
+  - Every call of a `spec fn` is a value of one function, so a recursive spec fn can carry a loop invariant: counting, digit counts and grid sums now prove exact results.
+  - `reveal f with fuel n` unfolds `n` levels (`tri(3) == 6` needs fuel 4).
+  - In specs, a call of a pure function with an `=` body means its body.
+  - A quantifier over an enum or a struct tries every variant (`exists (e: Event): ...`).
+  - A lemma call may end a block, and a slice is borrowed implicitly where a spec fn takes `&[T]`.
+  - The manual's examples run as tests again (`ctest -L manual`), and two that were wrong are fixed.
+- Structs, enums, `match`, invariants and refinement types in `keel prove` (KEEL-040):
+  - Struct and enum values are proven like any other: fields, variants, `==` (field by field) and `match`, where each arm knows its pattern, its guard and that earlier arms did not match.
+  - A method may write through `&mut self` (and any `&mut` parameter): `self.head = 0`, with `old(self.head)` the value at entry.
+  - A struct's `invariant` and a refinement's `where` are proven wherever a value flows in (built, assigned, passed, returned) and assumed wherever one comes from (V0012). A `&mut self` method may break its struct's invariant and must restore it before it returns.
+  - Counterexamples show values: `p = P { x: 0, y: 1 }`, `e = C(3, true)`.
+  - `examples/ring.kl` proves, except its test block (KEEL-060), and `examples/bitmap_alloc.kl` proves.
+- Structs, enums, `match`, methods and refinement types type-check (KEEL-026):
+  - Struct literals and fields (through references), `impl` methods (`r.push(7)`, `Ring.new()`) and variants, bare or named.
+  - `Option` and `Result` take their type arguments from context.
+  - `match` checks every pattern and reports a missing case by example (T0005, `this match does not cover Rect(_, _)`) and an unreachable arm (W0004).
+  - Refinement aliases check as their base type.
+  - Until KEEL-040 proved them, `keel prove` reported them as not proved (V0011).
+  - Assigning to an element of a `let` array is now T0006, not an internal error.
+- Packages (KEEL-055): `keel new <name>` (`--lib`) creates a package that proves and runs as it is: `keel new demo && cd demo && keel run` prints `hello, demo`. With no file, every command finds the nearest `keel.toml` and works on that package from any directory inside it. keel.toml(5) sets the C compiler, the optimization level, and the proof timeout and workers. Unknown keys are D0002, with a did-you-mean. `keel prove --timings` now also shows the number of workers.
+- Generated-C lane (KEEL-058): every runnable test program is built by gcc and clang at -O0, -O1 and -O2 and under ASan and UBSan, and all builds must print the same (`tools/ci/lane.sh codegen`). `examples/hello.kl`, `add.kl` and `basics.kl` joined the run corpus.
+- Soundness corpora and mutation testing (KEEL-044): 33 programs that must prove and at least one that must fail per V-code. `tools/ci/lane.sh proofs` mutates every verified program (comparisons, constants, invariants) and requires 95% of mutants to fail to prove, with each survivor triaged; it runs on every pull request.
+- Proof introspection (KEEL-039): `keel prove --explain f` lists each obligation of `f` with its status, goal and what was known there, in Keel syntax (JSON with `--diag=json`). `--timings` shows totals, cache hits and the 10 slowest obligations. `--smt-out dir` writes each query as an `.smt2` file that replays with z3 to keel's verdict.
+- The proof cache (KEEL-038): `keel prove` remembers what it proved in `.keel/cache/proofs/`, so a second run proves only what changed. Editing a function's body re-proves only that function. Only proofs are cached, never failures. The cache is keyed by keel's and Z3's versions. `--no-cache` turns it off.
+- Parallel proving (KEEL-035): `keel prove -j <n>` proves `n` obligations at a time (default: the number of cores), smallest first. The output is the same for every `-j`, and `--fail-fast` reports the first failure in source order.
+- Arrays, slices and quantifiers in `keel prove` (KEEL-037): every index and slicing in compiled code is proven in bounds (V0004). Arrays are values: a write changes its element and nothing else. `forall` and `exists` over ranges (`..`, `..=`) and typed binders, with automatic triggers and `@trigger(e)`. After a call taking `&mut x`, `x` is what the callee's `ensures` says. Counterexamples show arrays as `[0, 0, 1]`. `keel run examples/max_of.kl` proves and prints 42.
+- Loops in `keel prove` (KEEL-036): `while` and `for` with invariants, proven on entry (V0005) and after each iteration (V0006), with `break` and `continue`. Every loop and every recursive call must terminate (V0007): `for` loops get their measure automatically, and a `while` or recursive function needs `decreases` (lexicographic with several). Programs with loops now build and run: `keel run examples/sum.kl` prints 55.
+- C code for loops, arrays and slices (KEEL-056): `while`, `for`, `break`, `continue`, arrays, slices, indexing, slicing, `&`, `&mut` and `*`. Indexing becomes buildable when KEEL-037 proves it.
+- `keel build` and `keel run` (KEEL-052 to KEEL-054): proven programs compile to C11 through `$CC` (or `cc`), with `#line` mapping back to the `.kl` file. Ghost code and contracts are erased first, and `--dump-exec` shows the erased form. Options `--release`, `--emit c` and `-o`. New C0002: no `fn main`. A failing C compiler is C0001 (exit 4).
+- `std.io` (KEEL-094): `use std.io` for `io.print`, `io.println`, `io.eprintln`, and print/println for `u64` and `i64`. A missing `use std.io` is N0001 with the import as its help.
+- `keel prove` (KEEL-032 to KEEL-034): `requires`, `ensures`, `assert`, calls by contract, spec functions, lemmas and `if`, with the safety of every machine operation proven: overflow (V0003), division by zero (V0009), casts (V0010) and shifts (V0015). Failures are V diagnostics with counterexamples in source names; constructs the prover does not handle yet (loops, indexing, quantifiers, structs) are V0011, never skipped. Options `--timeout` and `--fail-fast`.
+- Pass pipeline (KEEL-051): `keel check` runs as a pipeline of passes with an error barrier, `--time-passes` prints each pass's time, and an internal compiler error (including a failed assertion) exits 3 with a report instead of aborting.
+- The `keel` binary (KEEL-050): `keel --version` (with the running Z3's version), `--help`, `help <command>`, and a did-you-mean for unknown commands and options. `keel check <file>` lexes, parses, resolves and type-checks, and validates the HIR of programs with no errors. It has `--dump-tokens`, `--dump-ast`, `--dump-hir`, `--stop-after`, `--diag`, `--color`, `-q` and `-C`. Commands not built yet exit 2 naming their wave. Exit codes follow keel(1).
+- Arrays, slices, references and ranges (KEEL-024): `[T; n]`, `[T]`, `&T`, `&mut T` and ranges are type-checked, with indexing (`usize`, or a range for a slice), `.len`, `&[T; n]` passed as `&[T]`, and `for` over a range desugared to a `while` with its invariant and termination measure generated. A `str` indexes as its bytes.
+- HIR (KEEL-023): checked programs are lowered to a typed, desugared tree and checked again by an independent validator.
+- Modes (KEEL-022): compiled code may not use ghost variables, `spec fn`s, lemmas (except as statements), laws or spec-only operators (T0010), nor hold `int`, `nat`, `seq`, `set` or `map` (T0012).
+- Type checking (KEEL-021): integers, `bool`, `str`, `()`, `never` and functions, with literals typed from context (default `i32`), no implicit conversions, `as` between integer types, mathematical integers in contracts, and T0001 to T0004 and T0006 naming the expected and found types.
+- Name resolution (KEEL-020): every name in a module is bound to its definition, with N0001 (and a "did you mean"), N0002, N0005, N0006, the new N0007 (`self` outside a method) and W0003. Bare enum variants are left to the type checker.
+- Fuzzing (KEEL-019): the lex and parse fuzzers are seeded from every example, manual block and regress input and use a keyword dictionary; a failed nightly or long run files one `fuzz-crash` issue per distinct input; `fuzz-long.yml` runs a target for up to 330 minutes.
+- W3 spec syntax (KEEL-018): `spec fn`, `lemma`, `law name(params): rule` with an optional `by { }` proof, `ghost let` and `reveal f with fuel n`. `keel fmt` puts `by` on the line after the rule.
+- W3 syntax (KEEL-017): `struct` with `invariant`, `enum`, `type X = T where P`, `impl`, `test "name"`, `self` parameters, type arguments (`Option<u32>`), struct literals and `match` with patterns and guards. A struct literal in an `if`/`while`/`match` head needs parentheses (P0003). `keel fmt`: one struct field per line, one match arm per line, nothing aligned, a blank line between impl items.
+- W2 syntax (KEEL-016): `while` and `for` with `invariant`/`decreases`, `break`, `continue`, `const`, references, arrays and slices (`&T`, `[T; n]`, `[T]`, `[a, b]`, `[x; n]`), `old(e)`, and `forall`/`exists`. `keel fmt` layout: ranges are written `0..n`, and one-statement branches stay on one line.
+- Fuzzing (KEEL-009): a `fuzz` preset, `tools/ci/lane.sh fuzz <target>`, and a nightly 10-minute run per target. Committed corpora and crash regressions replay in every build as smoke tests.
+- Const parameters (KEEL-125, keel-generics(7) Const parameters): `struct Buf<const N: usize>`, `fn first<const N: usize>(a: &[u32; N])` and `impl<const N: usize> Buf<N>`, beside type parameters, on fns, structs, enums and impls. `N` is a `usize` in code and contracts and may be an array's length (`[u8; N]`, `[0; N]`). A const argument is a number, a `usize` const or another generic's const parameter (`Buf<64>`, `first::<3>(&a)`), or is inferred from an array's length or what is expected. Each instance is checked, compiled and proven for its number. A const parameter of another type, `[u8; N + 1]`, and a type where a length goes (or the reverse) are T0001.
+- `keel fmt [--check] [paths]` (KEEL-100, keel-fmt(1) rules 16 to 18): formats files, directories or the package in the one canonical style. It keeps `//` comments on their own lines and at line ends, and one blank line wherever there were any. Lines over 100 columns are broken: a fn's body or a law's rule onto the next line, a `&&`/`||`/`==>` chain after each operator, the outermost list one element per line. A comment it has no place for is F0001 and the file is left alone. It re-parses what it writes and refuses (exit 3) anything that would change the program or lose a comment. std, the examples and the manual's examples are fmt-clean.
+- `keel doc [--private] [--open] [-o dir] [file.kl | package-dir]` and `keel doc --std` (KEEL-101, keel-doc(1)): HTML API pages from declarations, contracts and `///` comments, in the docs site's style. It covers public items (with `--private`, all, marked), declarations as keel fmt lays them out without bodies, trusted, extern and compiler-written marks, and a Markdown subset in comments. std's API is published on the docs site under API.
+- `keel lsp` (KEEL-102, keel-lsp(1)): a language server over stdio, for any LSP client. It gives diagnostics on every edit, proof status per function as a code lens (and a `keel/proofStatus` notification), hover with declarations and contracts, go to definition, formatting and rename. Proving runs in the background after a pause, is cancelled by the next edit, and shares keel prove's proof cache. Rename compiles the renamed project first, and refuses a rename that would change what any name refers to. A sample VS Code extension is in `tools/editors/vscode`.
+- `--diag=sarif` (KEEL-104, keel-diagnostics(5)): one SARIF 2.1.0 log for `keel check`, `prove`, `build`, `fmt` and `doc`, for code-scanning tools. Rules link to keel-errors(7) on the docs site; paths are relative to the package's root (`SRCROOT`); labels are related locations; counterexamples, notes and help are kept. `run`, `test`, `explain`, `audit`, `new` and `lsp`, and options that print text on stdout, refuse it.
+- `keel guide` (KEEL-105, keel-agents(7)): prints the guide for AI agents: the loop, rules, commands, JSON fields, fixes for each V code, contracts precisely, and a syntax cheat sheet that proves. `keel new`'s AGENTS.md now holds the guide's loop and rules and points to `keel guide`. Every keel command is now implemented.
+- Self-hosting gap audit (KEEL-110, docs/architecture/13-bootstrap.md section 6): what the compiler needs from Keel, with each gap closed or ticketed (KEEL-127 to KEEL-133).
+- std.fs (KEEL-110, std.fs(3)): `read_file` and `write_file`, whole files on hosted targets, with `FsError`. Every loop in them is proven to end.
+- `StrBuf.push_u64` and `push_i64` (KEEL-110, std.str(3)): numbers in decimal, with contracts that state the exact bytes (`decimal(n)`, `signed_decimal(n)`).
+- `fn main() -> i32` and `fn main(args: &[str]) -> i32` now work, as keel-functions(7) said they did. An argument that is not UTF-8 stops the program with status 2 before `main` runs.
+- std.map holds values that own memory (KEEL-132, std.map(3)): a `HashMap<u32, Vec<u8>>`, of `StrBuf`s or `Box`es. `insert` moves a value in and gives back the one it replaces, `remove` moves it out, and the map drops what it holds when it goes. **Changed:** `get` returns `Option<&V>`, a loan of the value that borrows the map; for a `Copy` value write `*v`. The map's keys and values live in dense arrays with an index of positions, and growing moves no value. A lookup reads its slot once, so the hashmap benchmark runs fewer instructions than before (0.94 of C's, from 1.03).
+- `Vec.replace(i, x)` (std.vec(3), KEEL-132): element `i` replaced by `x`, and the old one moved out to the caller rather than dropped.
+- std.intern (KEEL-128, std.intern(3)): text as keys. `Interner` gives each distinct text a `u32` id and keeps the text, `get` finds a text's id by `str`, and `text` gives it back; `StrMap<V>` keeps a value per text. Both own their text, all in one buffer, so neither moves nor frees it while it lives. Proven: interning a text twice gives one id (`unique`), and `get` is `None` only when no id has the text.
+- `Hash` and `Eq` for `str` (KEEL-128, std.map(3), std.str(3)): FNV-1a over the bytes, with `fnv` its spec, and byte equality. A `str` still cannot be stored in a map or a `Vec` (keel-ownership(7) rule 4): these are for comparing and hashing views.
+- The prover treats two seqs or maps a proof compares with `==` as one value, so a spec function of one is that of the other; a seq built inside a quantifier (`s[i..j]`, `s.push(x)`, `s + t`) has its facts there; a map's values have their type's range (KEEL-128, keel-proving(7) QUANTIFIERS). Proofs that needed these now go through.
+- Lowering in Keel (KEEL-138, docs/architecture/13-bootstrap.md section 11): `keelc hir --std DIR FILE` loads, resolves, checks and lowers a program, and prints the same HIR as `keel check --dump-hir`: every function, const, predicate and generic or impl instance, in the same order. It makes lowering's own checks too (static assertions, an export's `requires`, layouts in generic instances), and prints nothing for a program with errors. About 3,000 lines of Keel, every obligation proven and nothing trusted. HIR validation follows with the passes that read the HIR (S7.3).
+- The type checker in Keel (KEEL-136, docs/architecture/13-bootstrap.md section 10): `keelc check --std DIR FILE` loads, resolves and checks a program as `keel check` does. It gives every definition and expression the same type, every expression the same mode and every method call the same method as the C++ checker, and reports the same diagnostics, exhaustiveness and modes included. A new test tool, `typedump`, prints the C++ side for the comparison. The checker is about 9,800 lines of Keel, with every obligation proven and nothing trusted. Lowering to HIR follows in KEEL-138.
+- The resolver in Keel (KEEL-113, docs/architecture/13-bootstrap.md section 9): `keelc resolve --std DIR FILE` loads a program as `keel check` does (the file, the prelude and the std modules it uses, read from DIR) and resolves every name in it as the C++ resolver does: the same definitions in the same order, each name use to the same definition, and the same N0001 to N0007 and W0003 diagnostics. A new test tool, `namedump`, prints the C++ side for the comparison. The resolver is about 2,300 lines of Keel, with every obligation proven and nothing trusted.
+- The parser in Keel (KEEL-112, docs/architecture/13-bootstrap.md section 8): `keelc parse` builds the same tree as the C++ parser and reports the same diagnostics, on every file of the repository and the fuzz corpora and on tens of thousands of random edits of them. It is 2,900 lines of Keel, with every obligation proven and nothing trusted. `keelc lex` is the lexer's command now. `keel check --dump-ast` shows a call's type arguments (`type-args`).
+- The lexer in Keel (KEEL-111, docs/architecture/13-bootstrap.md section 7): `keelc/` is the first stage of the self-hosted compiler, all of the lexer in 2,074 lines of Keel, every obligation proven and nothing trusted. It prints the same tokens, comments, diagnostics and decoded literals as the C++ lexer on every `.kl` in the repository and the fuzz corpora (`ctest -L selfhost`), and runs in 0.43 times the C++ lexer's time. The benchmarks page shows the trend.
+- The syntax is frozen (KEEL-110, keel-syntax(7) STABILITY): a change may add syntax but not change or break what parses today, and CI checks a frozen corpus of 122 files.
+- A quantifier whose trigger has an `if` inside it, which a `/` substituted into it makes, no longer makes Z3 refuse the proof. A query Z3 refuses is V0011 with Z3's reason, where keel crashed before (BUG-0064).
+- std.io(3) no longer lists `read_file` and `write_file`, which were never built: they are std.fs's.
+- `--cross cvc5` and `--stability` with cvc5 no longer crash under load: cvc5 runs one check at a time, because it corrupts memory on several threads at once (BUG-0061).
+- std.map, a proven hash map (KEEL-095, std.map(3)):
+  - **`HashMap<K, V>`** has `new`, `len`, `contains`, `get`, `insert` and `remove`. Each is proven against the map's model, `view()`, a spec `map<K, V>`, with exact contracts. Keys and values are `Copy` for now.
+  - **The design:** open addressing, linear probing, tombstones, and a table twice as large past three quarters full. Nothing is trusted: it is Keel on std.vec, and proves in every program that uses it, about 250 obligations per instance.
+  - **The `Hash` trait:** `hash`, and `same` with the law that it is `==`. std implements it for every integer type and `bool`, and a type of your own can implement it.
+  - **The hashmap benchmark** now measures std.map against the same algorithm in C, within 4% at first measurement.
+- Bounds on a struct's or enum's type parameters (KEEL-095, keel-generics(7) BOUNDS): `struct HashMap<K: Hash, V>`. Every type written for the parameter, and every instance a literal or constructor builds, must meet them: "`bool` is not `Hash`, which `Keyed`'s `K` needs" (T0001). The struct's invariant may use the bounds' methods.
+- `m.len` for a spec `map<K, V>`: its number of keys (KEEL-095, std.spec(3)).
+- `num.rem(x, n)`, `%` under a name that other modules' proofs see only as a name (KEEL-095, std.num(3)).
+- std.str and proven strings (KEEL-093, std.str(3)):
+  - **The prover sees a `str` as its bytes, and knows it is valid UTF-8.** `s[i..j]` on a `str` is a `str`, and must be proven at character boundaries: the new V0016. `--paranoid` checks the boundaries at run time.
+  - **std.str is proven Keel:**
+    - `eq`, `starts_with`, `ends_with`, `find` and `find_str`;
+    - `trim_start`, `trim_end` and `trim`;
+    - `char_len` and `char_at`, which decode UTF-8;
+    - `from_utf8`, with `Utf8Error`;
+    - `parse_u32`, `parse_u64` and `parse_i64`, proven to match the decimal specification;
+    - `StrBuf`, a growable string that stays valid UTF-8.
+
+    The only trusted functions are two views, `bytes` and `unchecked`.
+  - **Counterexamples show a `str` as a literal,** such as `"\x80="`.
+  - **examples/parse_u32.kl now proves.**
+  - **`use std.str` keeps `str` the type.** A slice of a `str`, or of a local that borrows only from the first parameter, may be returned (O0006).
+  - **keel lsp no longer re-proves std's own functions on every edit.** `keel prove` still does.
+- Benchmarks against C (KEEL-061, bench/README.md):
+  - **The suite:** six proven Keel programs, each with the same algorithm written by hand in C: std.slice's `sort`, `insertion_sort` and `binary_search`, a ring buffer, a decimal parser and a hash table. Sort is also measured against C's `qsort`.
+  - **The harness:** `bench/run.py` checks that every pair prints the same checksum, and measures CPU time and instructions executed (by cachegrind).
+  - **The gate:** `tools/ci/lane.sh bench` requires Keel within 5% of C. A nightly CI job reports the same, failing only beyond 15%.
+  - **The trend:** the site's new Benchmarks page charts bench/history.json over time.
+  - **At first measurement,** every benchmark was within 2.2% of its C in instructions, and std's sort ran 20% fewer instructions than `qsort`.
+- Proof stability and a second solver (KEEL-043, keel-prove(1) STABILITY and CROSS-CHECKING):
+  - `keel prove --stability N` proves every obligation again under seeds 1 to N, without the cache. One whose verdict changes is W0100, with a note listing the seeds.
+  - `keel prove --cross cvc5` proves every obligation with cvc5 too, and prints a one-line summary. A proof one solver refutes is an internal compiler error (exit 3) carrying both verdicts and the query.
+  - keel.toml's `proof.solver = "cvc5"` proves with cvc5 instead, in `keel prove` and `keel lsp`.
+  - cvc5 1.3.1 is optional at build time (`CVC5_ROOT`, `KEEL_CVC5`). `keel --version` names it when it is there.
+  - A nightly CI lane (`tools/ci/lane.sh cross`) proves std, the examples and the proof corpus under six seeds, checked by cvc5. It started with 4,593 obligations, no flaky proofs and no disagreements.
+
+### Fixed
+- `keelc resolve` no longer reports "defined twice" for a `use` repeated inside a trait or impl (BUG-0084).
+- `keel check --dump-hir` no longer throws on a program with inline asm (BUG-0082), and no longer stops with an internal error on a `test "name"` block or a `const _ = assert(...)` (BUG-0083): a test prints as `test "name"`, a nameless const as `_`.
+- `keel check` no longer crashes on an impl of a trait whose own declaration has an error (`fn sides(Self&self)` in the trait). It reports that error alone (BUG-0080).
+- `keel check` no longer stops with an internal error on a member of `seq`, `set` or `map` that is not a call (`map.nope`, `set.empty` without its parentheses). It reports T0004, "`map` has no `nope`" (BUG-0081).
+- A struct or enum whose field is another bounded generic type in its own parameter, `struct Outer<K: Tr> { i: Inner<K> }`, is accepted. It was refused with T0001 as if `K` had no bound (BUG-0078).
+- `==` and `!=` on two strs compile: they compare the bytes. The generated C used C's `==` on a struct, which the C compiler rejected (BUG-0076).
+- A `match` as a block's last expression, on a call returning an enum that may own a value an arm moves out, compiles. Its subject's drop flag was used without being declared (BUG-0075).
+- The parser no longer crashes on very deeply nested types (`& & … u8`, `Option<Option<…>>`), patterns (`A(A(…))`) or impls and traits: past 256 levels they give P0006, as expressions and blocks do (BUG-0071).
+- `match` compiles to less code. An unguarded last arm is no longer tested, and a match on a value behind a reference reads through the reference instead of copying the value first. std.map's lookups execute 7% fewer instructions, so the hashmap benchmark is back within 5% of C (BUG-0070).
+- A field moved out through a reference and put back (`let t = p.a` then `p.a = v`, with `p: &mut T`, or `ps[k].a`) was dropped as it was put back, so the value moved out was dropped twice (BUG-0068). `*r` and `a[k]` were not affected.
+- An internal compiler error in assertion (dev) builds, "drops `_2`, which may have moved or been dropped", on a struct with a Copy field once another of its fields was borrowed (BUG-0066). Release builds were not affected.
+- `--paranoid` no longer emits a slice check that GCC rejects under `-Wtype-limits -Werror` (`0 > hi`) for a slice from 0 (KEEL-093).
+- The HIR validator no longer rejects an enum payload of a type from a module that a single file's check does not load (KEEL-093).
+- Generated C runs as fast as hand-written C (KEEL-061): every Keel function is now `static` in its C file, so the C compiler can inline it into its only caller. A hash-table lookup had run 27% more instructions than the same C, and now runs 0.4% more. Only `@export` wrappers and naked or `@section` functions keep external linkage.
+- `+%`, `-%` and `*%` in contracts and ghost code now wrap at their operands' type, as in code. They were mathematical there, so a false fact such as `w +% 10 == 260` for a `u8` proved (BUG-0057, unsound). On `int`, or on two different types, they are now T0001.
+- `keel fmt --diag=json` over several files printed a header and a summary for each file. It now prints one JSON lines stream, as keel-diagnostics(5) says (BUG-0055, KEEL-104).
+- A generic struct's invariant now proves. It was checked against the generic type's fields, not the instance's, so every one that read a field was V0012 wherever a value was built (BUG-0054).
+- `keel run` and `keel test` given an option of `keel build`'s (`--target`, `--emit`, `-o`) suggested that same option back; they now say it is `keel build`'s (BUG-0053).
+- A write through a raw pointer no longer leaves the prover sure the local it reached is unchanged (BUG-0051; never released).
+- A generic's `&[T]` parameter now takes an array argument (`slice.sort(&mut a)` with `a: [u32; 6]`). It was T0001, "a type argument of this call cannot be inferred" (BUG-0050).
+- Proofs that should have passed now do:
+  - a `pub` law about a pure function, used in a module that imports it (BUG-0045);
+  - a frame `b[k] == a[k]` on structs, carrying a function of the elements (BUG-0046);
+  - what a `match` arm learned, and that a returning arm was not taken (BUG-0047);
+  - a recursive spec function, or another module's pure function, called inside a quantifier (BUG-0048);
+  - quantified proofs that `z3` proved from `--smt-out` but keel did not, because keel's own queries gave quantifiers weight 0 (BUG-0049).
+- An `@trigger` the logic cannot match on (one with `/`) now falls back to the automatic trigger, instead of a query the solver rejects.
+- An integer literal larger than u64.MAX in a contract (`id(18446744073709551616)`) silently took another value. It is now T0001: write it as an expression (BUG-0044).
+- A spec function's call as a block's value (`if x == 0 { 1 } else { t(x) }`) no longer stops `keel` with an internal compiler error (BUG-0043), nor does `Some(a + b)` in a contract at a generic type (BUG-0042).
+- Generic code instantiated at an unsigned type with `x >= 0` or `b < 0` compiled to C that GCC's `-Wtype-limits` rejects under `-Werror`. Such comparisons are now folded.
+- Proofs that assumed every law in scope: a law is now assumed only where the obligation reaches its functions, so laws about `cmp` no longer slow arithmetic proofs into timeouts.
+- A function of a generic type called through the type (`W.mk(1)`, `Vec.new()`) took no type arguments and was rejected with `T0001` (BUG-0041).
+- A program with two methods of the same name on different types (`Version.eq` and `Letter.eq`) failed in the C compiler with a redefinition (BUG-0040).
+- False proofs: a value defined with machine arithmetic in one branch (`let x = c - 48` where `c >= 48`, or `Some(c - 48)`, or a struct field) let the prover assume `c >= 48` on every branch (BUG-0039).
+- A `match` arm `{ return e }` whose `match` is a value (`let x = match r { Ok(v) => v, Err(e) => { return Err(e) } }`) no longer stops `keel` with an internal compiler error (BUG-0038).
+- Passing or copying a `&mut` reference while a shared reborrow through it (`&*r`) is still in use is now O0002. Before, `let s = &*r; bump(r); *s` was accepted, and could prove false claims (BUG-0037).
+- False proofs: after a call with a `&mut` inside an argument (`set(Some(&mut v))`), and after a loop with a `&mut` call in its body, the prover kept what it knew of what they could change (BUG-0035, BUG-0036).
+- `Some(x)` on an `Option<&T>` binds a `&T`, and `Some(_)` on an `Option<&mut T>` no longer stops keel with an internal error (BUG-0034).
+- A package named like a runtime name (`test`, `std`, `panic`, ...) no longer has functions whose C names collide with the runtime's (BUG-0033).
+- `keel -C <dir>` accepted a directory that does not exist; it now exits 2 (BUG-0027).
+- `keel check` crashed on a quantifier with `self` as a binder (`forall (self): true`); it is now P0002 (BUG-0024).
+- `0usize` and `7isize` were typed `i32` (BUG-0025).
+- `keel fmt` printed the type `& &u8` as `&&u8`, which does not parse (BUG-0026).
+- `[true, 1, 2]` reported every literal instead of one mistake.
+- A line starting with an item keyword always starts a new item, even when the line before ends with `>` (`x: Option<u8>`). An impl's items must be indented; an unindented item ends the impl with one message.
+- `%{python}` was empty in ktest files. ktest now rejects empty `-D` values (BUG-0010).
+- ASan/UBSan builds link again with polymorphic compiler types (BUG-0006).
+- GCC release builds no longer fail on a `-Wnull-dereference` false positive in libstdc++ (BUG-0004).
+- Z3 installed through Homebrew or from source (CMake config package) was not detected (BUG-0003).

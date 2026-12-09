@@ -1,0 +1,16 @@
+pub struct Ring {
+    buf: [u32; 64]
+    head: usize
+    len: usize
+} invariant head < 64 && len <= 64
+
+impl Ring {
+    pub fn push(&mut self, x: u32) -> bool
+        ensures result == (old(self.len) < 64)
+    {
+        if self.len == 64 { return false }
+        self.buf[(self.head + self.len) % 64] = x
+        self.len += 1
+        true
+    }
+}

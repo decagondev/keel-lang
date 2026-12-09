@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.intern · Keel API</title>
+<link rel="stylesheet" href="style.css">
+<style>.entry{margin:1.6rem 0;padding-top:.4rem;border-top:1px solid var(--line,#ddd)}.entry h3{margin:.2rem 0}.entry .decl{margin:.4rem 0}.marks{font-size:.85rem;color:var(--muted,#666)}.marks .mark{display:inline-block;border:1px solid currentColor;border-radius:.6rem;padding:0 .45rem;margin-right:.4rem}.marks .private{color:#a33}.marks .src{font-family:monospace}.hidden-fields{font-style:italic;color:var(--muted,#666)}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="active" href="index.html">std</a></nav>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Modules</h4><a href="std.alloc.html">std.alloc</a><a href="std.box.html">std.box</a><a href="std.core.html">std.core</a><a href="std.fs.html">std.fs</a><a class="current" href="std.intern.html">std.intern</a><a href="std.map.html">std.map</a><a href="std.mem.html">std.mem</a><a href="std.mmio.html">std.mmio</a><a href="std.num.html">std.num</a><a href="std.option.html">std.option</a><a href="std.result.html">std.result</a><a href="std.slice.html">std.slice</a><a href="std.spec.html">std.spec</a><a href="std.str.html">std.str</a><a href="std.vec.html">std.vec</a></div><div class="group"><h4>std.intern</h4><a href="#Interner">Interner</a><a href="#Interner.count">Interner.count</a><a href="#Interner.name">Interner.name</a><a href="#Interner.new">Interner.new</a><a href="#Interner.len">Interner.len</a><a href="#Interner.text">Interner.text</a><a href="#Interner.get">Interner.get</a><a href="#Interner.intern">Interner.intern</a><a href="#unique">unique</a><a href="#StrMap">StrMap</a><a href="#StrMap.count">StrMap.count</a><a href="#StrMap.key">StrMap.key</a><a href="#StrMap.value">StrMap.value</a><a href="#StrMap.new">StrMap.new</a><a href="#StrMap.len">StrMap.len</a><a href="#StrMap.get">StrMap.get</a><a href="#StrMap.insert">StrMap.insert</a></div></aside>
+  <main class="content"><div class="manhead"><span>std.intern</span><span>Keel API</span><span>std</span></div>
+<h1>std.intern</h1>
+<section class="entry" id="Interner">
+<h3><code>Interner</code></h3>
+<pre class="decl"><code class="language-keel">pub struct Interner {} invariant chained(buf.view(), spans.view(), heads.view())</code></pre>
+<p class="hidden-fields">and private fields</p>
+<p class="marks"><span class="src">std/intern.kl:183</span></p>
+</section>
+<section class="entry" id="Interner.count">
+<h3><code>Interner.count</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn count(&amp;self) -&gt; int = self.spans.view().len</code></pre>
+<p class="marks"><span class="src">std/intern.kl:191</span></p>
+<p>How many texts it holds.</p>
+</section>
+<section class="entry" id="Interner.name">
+<h3><code>Interner.name</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn name(&amp;self, i: int) -&gt; seq&lt;u8&gt; = text_at(self.buf.view(), self.spans.view(), i)</code></pre>
+<p class="marks"><span class="src">std/intern.kl:194</span></p>
+<p>Text i, as bytes.</p>
+</section>
+<section class="entry" id="Interner.new">
+<h3><code>Interner.new</code></h3>
+<pre class="decl"><code class="language-keel">pub fn new&lt;A: Alloc&gt;(a: &amp;mut A) -&gt; Result&lt;Interner, AllocError&gt;
+    ensures match result {
+        Ok(t) =&gt; t.count() == 0
+        Err(_) =&gt; true
+    }</code></pre>
+<p class="marks"><span class="src">std/intern.kl:197</span></p>
+<p>An empty interner.</p>
+</section>
+<section class="entry" id="Interner.len">
+<h3><code>Interner.len</code></h3>
+<pre class="decl"><code class="language-keel">pub fn len(&amp;self) -&gt; usize
+    ensures result == self.count()</code></pre>
+<p class="marks"><span class="src">std/intern.kl:211</span></p>
+<p>How many texts it holds.</p>
+</section>
+<section class="entry" id="Interner.text">
+<h3><code>Interner.text</code></h3>
+<pre class="decl"><code class="language-keel">pub fn text(&amp;self, id: u32) -&gt; str
+    requires id &lt; self.count()
+    ensures seq.of(result) == self.name(id)</code></pre>
+<p class="marks"><span class="src">std/intern.kl:216</span></p>
+<p>The text of id, borrowed from the interner.</p>
+</section>
+<section class="entry" id="Interner.get">
+<h3><code>Interner.get</code></h3>
+<pre class="decl"><code class="language-keel">pub fn get(&amp;self, s: str) -&gt; Option&lt;u32&gt;
+    ensures match result {
+        Some(id) =&gt; id &lt; self.count() &amp;&amp; self.name(id) == seq.of(s)
+        None =&gt; forall i in 0..self.count(): self.name(i) != seq.of(s)
+    }</code></pre>
+<p class="marks"><span class="src">std/intern.kl:227</span></p>
+<p>s's id, or None if it has none. Never allocates.</p>
+</section>
+<section class="entry" id="Interner.intern">
+<h3><code>Interner.intern</code></h3>
+<pre class="decl"><code class="language-keel">pub fn intern&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, s: str) -&gt; Result&lt;u32, AllocError&gt;
+    ensures match result {
+        Ok(id) =&gt; id &lt; self.count() &amp;&amp;
+            self.name(id) == seq.of(s) &amp;&amp;
+            (
+                (
+                    self.count() == old(self.count()) &amp;&amp;
+                        (forall i in 0..self.count(): self.name(i) == old(self.name(i)))
+                ) ||
+                    (
+                        id == old(self.count()) &amp;&amp;
+                            self.count() == old(self.count()) + 1 &amp;&amp;
+                            (forall i in 0..old(self.count()): self.name(i) == old(self.name(i)))
+                    )
+            )
+        Err(_) =&gt; self.count() == old(self.count()) &amp;&amp;
+            (forall i in 0..self.count(): self.name(i) == old(self.name(i)))
+    }</code></pre>
+<p class="marks"><span class="src">std/intern.kl:256</span></p>
+<p>s's id, giving it the next one if it has none. On failure, nothing changes.</p>
+</section>
+<section class="entry" id="unique">
+<h3><code>unique</code></h3>
+<pre class="decl"><code class="language-keel">pub lemma unique(t: &amp;Interner, i: int, j: int)
+    requires 0 &lt;= i &amp;&amp; i &lt; t.count() &amp;&amp; 0 &lt;= j &amp;&amp; j &lt; t.count() &amp;&amp; i != j
+    ensures t.name(i) != t.name(j)</code></pre>
+<p class="marks"><span class="src">std/intern.kl:334</span></p>
+<p>No text twice: two ids, two texts. A client's proof of &quot;the same name, the same id&quot;.</p>
+</section>
+<section class="entry" id="StrMap">
+<h3><code>StrMap</code></h3>
+<pre class="decl"><code class="language-keel">pub struct StrMap&lt;V&gt; {} invariant vals.view().len == names.spans.view().len</code></pre>
+<p class="hidden-fields">and private fields</p>
+<p class="marks"><span class="src">std/intern.kl:340</span></p>
+<p>Text keys, each with a value: an interner, and the value of each id.</p>
+</section>
+<section class="entry" id="StrMap.count">
+<h3><code>StrMap.count</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn count(&amp;self) -&gt; int = self.names.count()</code></pre>
+<p class="marks"><span class="src">std/intern.kl:347</span></p>
+<p>How many keys it holds.</p>
+</section>
+<section class="entry" id="StrMap.key">
+<h3><code>StrMap.key</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn key(&amp;self, i: int) -&gt; seq&lt;u8&gt; = self.names.name(i)</code></pre>
+<p class="marks"><span class="src">std/intern.kl:350</span></p>
+<p>Key i, as bytes.</p>
+</section>
+<section class="entry" id="StrMap.value">
+<h3><code>StrMap.value</code></h3>
+<pre class="decl"><code class="language-keel">pub spec fn value(&amp;self, i: int) -&gt; V = self.vals.view()[i]</code></pre>
+<p class="marks"><span class="src">std/intern.kl:353</span></p>
+<p>The value of key i.</p>
+</section>
+<section class="entry" id="StrMap.new">
+<h3><code>StrMap.new</code></h3>
+<pre class="decl"><code class="language-keel">pub fn new&lt;A: Alloc&gt;(a: &amp;mut A) -&gt; Result&lt;StrMap&lt;V&gt;, AllocError&gt;
+    ensures match result {
+        Ok(m) =&gt; m.count() == 0
+        Err(_) =&gt; true
+    }</code></pre>
+<p class="marks"><span class="src">std/intern.kl:356</span></p>
+<p>An empty map.</p>
+</section>
+<section class="entry" id="StrMap.len">
+<h3><code>StrMap.len</code></h3>
+<pre class="decl"><code class="language-keel">pub fn len(&amp;self) -&gt; usize
+    ensures result == self.count()</code></pre>
+<p class="marks"><span class="src">std/intern.kl:369</span></p>
+<p>How many keys it holds.</p>
+</section>
+<section class="entry" id="StrMap.get">
+<h3><code>StrMap.get</code></h3>
+<pre class="decl"><code class="language-keel">pub fn get(&amp;self, s: str) -&gt; Option&lt;V&gt;
+    ensures match result {
+        Some(v) =&gt; exists i in 0..self.count(): self.key(i) == seq.of(s) &amp;&amp; self.value(i) == v
+        None =&gt; forall i in 0..self.count(): self.key(i) != seq.of(s)
+    }</code></pre>
+<p class="marks"><span class="src">std/intern.kl:374</span></p>
+<p>The value of s, if s is a key.</p>
+</section>
+<section class="entry" id="StrMap.insert">
+<h3><code>StrMap.insert</code></h3>
+<pre class="decl"><code class="language-keel">pub fn insert&lt;A: Alloc&gt;(&amp;mut self, a: &amp;mut A, s: str, v: V) -&gt; Result&lt;u32, AllocError&gt;
+    ensures match result {
+        Ok(id) =&gt; id &lt; self.count() &amp;&amp;
+            self.key(id) == seq.of(s) &amp;&amp;
+            self.value(id) == v &amp;&amp;
+            (
+                self.count() == old(self.count()) ||
+                    (id == old(self.count()) &amp;&amp; self.count() == old(self.count()) + 1)
+            ) &amp;&amp;
+            (forall i in 0..old(self.count()): i != id ==&gt; self.value(i) == old(self.value(i)))
+        Err(_) =&gt; self.count() == old(self.count()) &amp;&amp;
+            (forall i in 0..self.count(): self.value(i) == old(self.value(i)))
+    }
+    ensures forall i in 0..old(self.count()): self.key(i) == old(self.key(i))</code></pre>
+<p class="marks"><span class="src">std/intern.kl:392</span></p>
+<p>s mapped to v, and s's id: a new key goes at the end, and a key already there gets v. The other keys keep their values. On failure, nothing changes.</p>
+</section>
+</main>
+</div>
+<footer>Generated by <code>keel doc</code> (keel-doc(1)) from the declarations, contracts and <code>///</code> comments</footer>
+</body></html>

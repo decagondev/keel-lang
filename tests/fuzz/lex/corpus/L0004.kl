@@ -1,0 +1,10 @@
+// L0004: a suffixed literal too big for its type, or a byte literal that is not one byte.
+// RUN: %{lexdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: L0004 @ 7:9
+// EXPECT-CODE: L0004 @ 8:9
+// EXPECT-CODE: L0004 @ 9:11
+let a = 256u8
+let b = b'ab'
+let c = b'é'
+let ok = -128i8

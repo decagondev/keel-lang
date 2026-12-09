@@ -1,0 +1,7 @@
+# Two reviewers required for the trusted computing base (enforce via branch protection)
+/compiler/vc/      @keel-proof-team
+/compiler/logic/   @keel-proof-team
+/compiler/smt/     @keel-proof-team
+/compiler/cgen/    @keel-codegen-team
+/rt/               @keel-codegen-team
+/manual/           @keel-docs-team

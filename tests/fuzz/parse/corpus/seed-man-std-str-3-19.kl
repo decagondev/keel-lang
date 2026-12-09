@@ -1,0 +1,14 @@
+pub enum ParseError { Empty, NotDigit, Overflow }
+pub struct Utf8Error { pub valid_up_to: usize }
+
+pub fn parse_u32(s: str) -> Result<u32, ParseError>
+    ensures match result {
+        Ok(v) => is_decimal(s) && v == decimal_value(s)
+        Err(_) => !is_decimal(s) || decimal_value(s) > u32.MAX
+    }
+pub fn parse_u64(s: str) -> Result<u64, ParseError>    // likewise, with u64.MAX
+pub fn parse_i64(s: str) -> Result<i64, ParseError>
+    ensures match result {
+        Ok(v) => is_signed_decimal(s) && v == signed_value(s)
+        Err(_) => !is_signed_decimal(s) || signed_value(s) < i64.MIN || signed_value(s) > i64.MAX
+    }

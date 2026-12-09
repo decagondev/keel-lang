@@ -1,0 +1,24 @@
+// run: the built-ins compiled (KEEL-044): a proven unreachable() and a panic guard not taken,
+// through the whole C matrix. A panic that is taken: tests/smoke/run/panic.ktest.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: -1
+// EXPECT-OUT: 1
+// EXPECT-OUT: 8
+use std.io
+
+fn sign(x: i32) -> i32 {
+    if x > 0 { return 1 }
+    if x <= 0 { return -1 }
+    unreachable()
+}
+
+fn checked(x: u8) -> u8 {
+    if x == 255 { panic("too big") }
+    x + 1
+}
+
+fn main() {
+    io.println_i64(sign(-5) as i64)
+    io.println_i64(sign(3) as i64)
+    io.println_u64(checked(7) as u64)
+}

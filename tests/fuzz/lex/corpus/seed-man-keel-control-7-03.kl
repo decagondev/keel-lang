@@ -1,0 +1,9 @@
+enum Cmd { Read(u32), Write(u8), Stop }
+
+fn cost(c: Cmd) -> u32 = match c {
+    Read(0) => 1
+    Read(n) if n > 100 => 100
+    Read(n) => n
+    Write(_) => 0
+    Stop => 0
+}

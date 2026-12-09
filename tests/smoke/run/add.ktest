@@ -1,0 +1,3 @@
+# KEEL-054 acceptance, in CI: `keel run examples/add.kl` proves, builds and prints the sum.
+# RUN: %{keel} run %S/../../../examples/add.kl
+# EXPECT-OUT: 42

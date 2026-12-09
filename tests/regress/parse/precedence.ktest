@@ -1,0 +1,5 @@
+# Golden: every pair of precedence levels, as `source  =>  grouping` (keel-syntax(7) PRECEDENCE).
+# Each line is also checked mechanically against an independent model, so review the golden for
+# readability; correctness is the job of `parse/every precedence level pair matches the model`.
+# RUN: %{parsedump} --parens %S/Inputs/precedence.kl
+# EXPECT-OUT-FILE: golden/precedence.txt

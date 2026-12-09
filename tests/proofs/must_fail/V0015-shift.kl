@@ -1,0 +1,13 @@
+// must_fail V0015: a shift amount that may reach the bit width.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0015 @ 7:33
+// EXPECT-CODE: V0015 @ 9:30
+// EXPECT-CODE: V0015 @ 13:3
+fn shl(a: u32, n: u32) -> u32 = a << n
+
+fn shr(a: u8, n: u8) -> u8 = a >> n
+
+fn at_the_edge(a: u32, n: u32) -> u32
+    requires n <= 32
+= a << n

@@ -1,0 +1,4 @@
+# LEDGER-*: a consistent ledger passes (globs, bare law IDs, doctest case names, other tables ignored).
+# RUN: %{python} %S/check_ledger.py --ledger %S/fixtures/ok.md --laws-dir %S/fixtures/laws --ctest-names %S/fixtures/ctest_names.txt
+# EXPECT-EXIT: 0
+# EXPECT-OUT: ledger OK: 5 laws (1 Stated, 2 Tested, 2 Property)

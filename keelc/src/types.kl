@@ -1,0 +1,431 @@
+// keelc's types (KEEL-136, docs/architecture/13-bootstrap.md section 10): compiler/hir's TypeTable
+// in Keel. Types are hash-consed, so a type's number is the type: two equal types have one number.
+// A type's parts are interned before it, so each part's number is below its own, which is what
+// every recursion over a type decreases.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+
+pub const NO_TYPE: usize = 18446744073709551615
+
+// hir::TypeKind, in its order.
+pub const T_ERROR: u8 = 0 // a mistake already reported: compatible with everything
+
+pub const T_OPAQUE: u8 = 1 // not typed: compatible with everything
+
+pub const T_UNIT: u8 = 2
+
+pub const T_NEVER: u8 = 3
+
+pub const T_BOOL: u8 = 4
+
+pub const T_STR: u8 = 5
+
+pub const T_INT: u8 = 6 // a machine integer: int_kind
+
+pub const T_MATH: u8 = 7 // int, or nat
+
+pub const T_FN: u8 = 8 // params -> ret
+
+pub const T_ARRAY: u8 = 9 // [params[0]; params[1]], len the length when params[1] is a Const
+
+pub const T_SLICE: u8 = 10
+
+pub const T_REF: u8 = 11
+
+pub const T_PTR: u8 = 12
+
+pub const T_RANGE: u8 = 13
+
+pub const T_ADT: u8 = 14 // struct or enum `def` with type arguments params
+
+pub const T_REFINED: u8 = 15 // alias `def` over params[0]
+
+pub const T_PARAM: u8 = 16 // generic parameter number `len`
+
+pub const T_SEQ: u8 = 17
+
+pub const T_SET: u8 = 18
+
+pub const T_MAP: u8 = 19
+
+pub const T_CONST: u8 = 20 // the number `len` as a type argument
+
+// hir::IntKind, in its order.
+pub const I8: u8 = 0
+
+pub const I16: u8 = 1
+
+pub const I32: u8 = 2
+
+pub const I64: u8 = 3
+
+pub const ISIZE: u8 = 4
+
+pub const U8: u8 = 5
+
+pub const U16: u8 = 6
+
+pub const U32: u8 = 7
+
+pub const U64: u8 = 8
+
+pub const USIZE: u8 = 9
+
+/// An integer kind's name.
+pub fn int_name(
+    k: u8
+) -> str = if k == I8 { "i8" } else if k == I16 { "i16" } else if k == I32 { "i32" } else if k == I64 { "i64" } else if k == ISIZE { "isize" } else if k == U8 { "u8" } else if k == U16 { "u16" } else if k == U32 { "u32" } else if k == U64 { "u64" } else { "usize" }
+
+pub fn int_bits(k: u8) -> u32 = if k == I8 ||
+    k == U8 { 8 } else if k == I16 ||
+    k == U16 { 16 } else if k == I32 ||
+    k == U32 { 32 } else { 64 }
+
+pub fn int_signed(k: u8) -> bool = k <= ISIZE
+
+/// The largest value of kind k: 2^(bits-1) - 1 signed, 2^bits - 1 unsigned.
+pub fn int_max(
+    k: u8
+) -> u64 = if k == I8 { 127 } else if k == I16 { 32767 } else if k == I32 { 2147483647 } else if k == I64 ||
+    k == ISIZE { 9223372036854775807 } else if k == U8 { 255 } else if k == U16 { 65535 } else if k == U32 { 4294967295 } else { 18446744073709551615 }
+
+/// hir::fits: does `value` (negated if `negative`) fit kind k? usize and isize are 64-bit.
+pub fn fits(k: u8, value: u64, negative: bool) -> bool {
+    let max = int_max(k)
+    if !int_signed(k) { return if negative { value == 0 } else { value <= max } }
+    value <= max || (negative && value == max + 1)
+}
+
+/// One type: hir::Type, its parts a run of the table's `parts`.
+pub struct Type {
+    pub kind: u8
+    pub int_kind: u8
+    pub nat: bool
+    pub lo: usize // parts[lo..lo + n]
+    pub n: usize
+    pub ret: usize // Fn; NO_TYPE
+    pub len: u64 // Array, Const; Param: its index
+    pub is_mut: bool
+    pub def: usize // Adt, Refined: the definition; NO_TYPE
+    pub label: u32 // Adt, Refined, Param: the name written (a symbol)
+}
+
+pub fn blank(kind: u8) -> Type = Type {
+    kind: kind,
+    int_kind: I32,
+    nat: false,
+    lo: 0,
+    n: 0,
+    ret: NO_TYPE,
+    len: 0,
+    is_mut: false,
+    def: NO_TYPE,
+    label: 4294967295
+}
+
+const BUCKETS: usize = 16384
+
+fn mix(h: u64, x: u64) -> u64 = (h ^ x) *% 1099511628211
+
+/// The hash-consed table: TypeTable.
+pub struct TypeTable {
+    types: Vec<Type>
+    parts: Vec<usize>
+    buckets: Vec<usize> // by hash: the latest type with it
+    next: Vec<usize> // by type: the one before it in its bucket
+    pub failed: bool // memory ran out: some type is the error type
+    pub error: usize
+    pub opaque: usize
+    pub unit: usize
+    pub never_: usize
+    pub boolean: usize
+    pub str_: usize
+    pub byte: usize
+}
+
+impl TypeTable {
+    pub fn new(a: &mut SysAlloc) -> TypeTable {
+        var t = TypeTable {
+            types: Vec.new(),
+            parts: Vec.new(),
+            buckets: Vec.new(),
+            next: Vec.new(),
+            failed: false,
+            error: 0,
+            opaque: 0,
+            unit: 0,
+            never_: 0,
+            boolean: 0,
+            str_: 0,
+            byte: 0
+        }
+        for _i in 0..BUCKETS {
+            let r = t.buckets.push(a, NO_TYPE)
+            if !r.is_ok() { t.failed = true }
+        }
+        let none: Vec<usize> = Vec.new()
+        t.error = t.intern(a, blank(T_ERROR), &none)
+        t.opaque = t.intern(a, blank(T_OPAQUE), &none)
+        t.unit = t.intern(a, blank(T_UNIT), &none)
+        t.never_ = t.intern(a, blank(T_NEVER), &none)
+        t.boolean = t.intern(a, blank(T_BOOL), &none)
+        t.str_ = t.intern(a, blank(T_STR), &none)
+        t.byte = t.integer(a, U8)
+        t
+    }
+
+    pub fn len(&self) -> usize = self.types.len()
+
+    /// Type `id`; the error type's when there is none.
+    pub fn get(&self, id: usize) -> Type =
+        if id < self.types.len() { *self.types.get(id) } else { blank(T_ERROR) }
+
+    /// Part i of type `id`; NO_TYPE when there is none.
+    pub fn part(&self, id: usize, i: usize) -> usize {
+        let t = self.get(id)
+        if i >= t.n || t.lo > usize.MAX - i { return NO_TYPE }
+        let at = t.lo + i
+        if at < self.parts.len() { *self.parts.get(at) } else { NO_TYPE }
+    }
+
+    pub fn kind(&self, id: usize) -> u8 = self.get(id).kind
+
+    fn hash(t: Type, ps: &Vec<usize>, label_counts: bool) -> u64 {
+        var h: u64 = 14695981039346656037
+        h = mix(h, t.kind as u64)
+        h = mix(h, t.int_kind as u64)
+        h = mix(h, if t.nat { 1 } else { 0 })
+        h = mix(h, t.ret as u64)
+        h = mix(h, t.len)
+        h = mix(h, if t.is_mut { 1 } else { 0 })
+        h = mix(h, t.def as u64)
+        for i in 0..ps.len() { h = mix(h, *ps.get(i) as u64) }
+        if label_counts { h = mix(h, t.label as u64) }
+        h
+    }
+
+    /// Is type `id` the type t with parts ps? TypeTable::key's fields: the label only for a Param.
+    fn same(&self, id: usize, t: Type, ps: &Vec<usize>) -> bool {
+        let x = self.get(id)
+        if x.kind != t.kind ||
+            x.int_kind != t.int_kind ||
+            x.nat != t.nat ||
+            x.ret != t.ret ||
+            x.len != t.len ||
+            x.is_mut != t.is_mut ||
+            x.def != t.def ||
+            x.n != ps.len() { return false }
+        if t.kind == T_PARAM && x.label != t.label { return false }
+        for i in 0..ps.len() { if self.part(id, i) != *ps.get(i) { return false } }
+        true
+    }
+
+    /// The number of type t with parts ps: TypeTable::intern. An array's len comes from its length.
+    pub fn intern(&mut self, a: &mut SysAlloc, written: Type, ps: &Vec<usize>) -> usize {
+        var t = written
+        if t.kind == T_ARRAY && ps.len() == 2 {
+            let n = self.get(*ps.get(1))
+            t.len = if n.kind == T_CONST { n.len } else { 0 }
+        }
+        let b = (TypeTable.hash(t, ps, t.kind == T_PARAM) % (BUCKETS as u64)) as usize
+        if b >= self.buckets.len() {
+            self.failed = true
+            return 0
+        }
+        var at = *self.buckets.get(b)
+        var budget = self.types.len()
+        while at < self.types.len() && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            if self.same(at, t, ps) { return at }
+            at = if at < self.next.len() { *self.next.get(at) } else { NO_TYPE }
+        }
+        let id = self.types.len()
+        t.lo = self.parts.len()
+        t.n = ps.len()
+        for i in 0..ps.len() {
+            let r = self.parts.push(a, *ps.get(i))
+            if !r.is_ok() { self.failed = true }
+        }
+        let prev = if b < self.buckets.len() { *self.buckets.get(b) } else { NO_TYPE }
+        let r1 = self.types.push(a, t)
+        let r2 = self.next.push(a, prev)
+        if !r1.is_ok() || !r2.is_ok() {
+            self.failed = true
+            return 0
+        }
+        if b < self.buckets.len() { self.buckets.set(b, id) }
+        id
+    }
+
+    fn one(&mut self, a: &mut SysAlloc, kind: u8, x: usize) -> usize {
+        var ps: Vec<usize> = Vec.new()
+        let _ = ps.push(a, x)
+        self.intern(a, blank(kind), &ps)
+    }
+
+    pub fn integer(&mut self, a: &mut SysAlloc, k: u8) -> usize {
+        var t = blank(T_INT)
+        t.int_kind = k
+        let none: Vec<usize> = Vec.new()
+        self.intern(a, t, &none)
+    }
+
+    pub fn math(&mut self, a: &mut SysAlloc, nat: bool) -> usize {
+        var t = blank(T_MATH)
+        t.nat = nat
+        let none: Vec<usize> = Vec.new()
+        self.intern(a, t, &none)
+    }
+
+    pub fn constant(&mut self, a: &mut SysAlloc, v: u64) -> usize {
+        var t = blank(T_CONST)
+        t.len = v
+        let none: Vec<usize> = Vec.new()
+        self.intern(a, t, &none)
+    }
+
+    pub fn array_of(&mut self, a: &mut SysAlloc, elem: usize, length: usize) -> usize {
+        var ps: Vec<usize> = Vec.new()
+        let _ = ps.push(a, elem)
+        let _ = ps.push(a, length)
+        self.intern(a, blank(T_ARRAY), &ps)
+    }
+
+    pub fn array(&mut self, a: &mut SysAlloc, elem: usize, len: u64) -> usize {
+        let c = self.constant(a, len)
+        self.array_of(a, elem, c)
+    }
+
+    pub fn slice(&mut self, a: &mut SysAlloc, elem: usize) -> usize = self.one(a, T_SLICE, elem)
+
+    pub fn seq(&mut self, a: &mut SysAlloc, elem: usize) -> usize = self.one(a, T_SEQ, elem)
+
+    pub fn set(&mut self, a: &mut SysAlloc, elem: usize) -> usize = self.one(a, T_SET, elem)
+
+    pub fn range(&mut self, a: &mut SysAlloc, elem: usize) -> usize = self.one(a, T_RANGE, elem)
+
+    pub fn map(&mut self, a: &mut SysAlloc, k: usize, v: usize) -> usize {
+        var ps: Vec<usize> = Vec.new()
+        let _ = ps.push(a, k)
+        let _ = ps.push(a, v)
+        self.intern(a, blank(T_MAP), &ps)
+    }
+
+    pub fn ref_(&mut self, a: &mut SysAlloc, to: usize, is_mut: bool) -> usize {
+        var ps: Vec<usize> = Vec.new()
+        let _ = ps.push(a, to)
+        var t = blank(T_REF)
+        t.is_mut = is_mut
+        self.intern(a, t, &ps)
+    }
+
+    pub fn ptr(&mut self, a: &mut SysAlloc, to: usize, is_mut: bool) -> usize {
+        var ps: Vec<usize> = Vec.new()
+        let _ = ps.push(a, to)
+        var t = blank(T_PTR)
+        t.is_mut = is_mut
+        self.intern(a, t, &ps)
+    }
+
+    pub fn adt(&mut self, a: &mut SysAlloc, def: usize, label: u32, args: &Vec<usize>) -> usize {
+        var t = blank(T_ADT)
+        t.def = def
+        t.label = label
+        self.intern(a, t, args)
+    }
+
+    pub fn refined(&mut self, a: &mut SysAlloc, base: usize, def: usize, label: u32) -> usize {
+        var ps: Vec<usize> = Vec.new()
+        let _ = ps.push(a, base)
+        var t = blank(T_REFINED)
+        t.def = def
+        t.label = label
+        self.intern(a, t, &ps)
+    }
+
+    pub fn param(&mut self, a: &mut SysAlloc, index: u64, label: u32) -> usize {
+        var t = blank(T_PARAM)
+        t.len = index
+        t.label = label
+        let none: Vec<usize> = Vec.new()
+        self.intern(a, t, &none)
+    }
+
+    pub fn fn_(&mut self, a: &mut SysAlloc, params: &Vec<usize>, ret: usize) -> usize {
+        var t = blank(T_FN)
+        t.ret = ret
+        self.intern(a, t, params)
+    }
+
+    /// The parts of type id, copied.
+    pub fn parts_of(&self, a: &mut SysAlloc, id: usize) -> Vec<usize> {
+        var out: Vec<usize> = Vec.new()
+        let t = self.get(id)
+        for i in 0..t.n { let _ = out.push(a, self.part(id, i)) }
+        out
+    }
+
+    /// substitute: id with each Param replaced by args.
+    pub fn substitute(&mut self, a: &mut SysAlloc, id: usize, args: &Vec<usize>) -> usize
+        decreases id
+    {
+        let t = self.get(id)
+        if t.kind == T_PARAM { return if t.len < args.len() as u64 { *args.get(t.len as usize) } else { id } }
+        if t.n == 0 && t.ret == NO_TYPE { return id }
+        var ps: Vec<usize> = Vec.new()
+        for i in 0..t.n {
+            let p = self.part(id, i)
+            let _ = ps.push(a, if p < id { self.substitute(a, p, args) } else { p })
+        }
+        var out = t
+        if t.ret < id { out.ret = self.substitute(a, t.ret, args) }
+        self.intern(a, out, &ps)
+    }
+
+    /// base: id without refinements at the top.
+    pub fn base(&self, id: usize) -> usize {
+        var at = id
+        var budget = self.types.len()
+        while self.kind(at) == T_REFINED && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            at = self.part(at, 0)
+        }
+        at
+    }
+
+    pub fn has_refinement(&self, id: usize) -> bool
+        decreases id
+    {
+        let t = self.get(id)
+        if t.kind == T_REFINED { return true }
+        for i in 0..t.n {
+            let p = self.part(id, i)
+            if p < id && self.has_refinement(p) { return true }
+        }
+        t.ret < id && self.has_refinement(t.ret)
+    }
+
+    /// strip_refinements: id with every refinement replaced by its base, at any depth.
+    pub fn strip(&mut self, a: &mut SysAlloc, id: usize) -> usize
+        decreases id
+    {
+        let t = self.get(id)
+        if t.kind == T_REFINED {
+            let b = self.part(id, 0)
+            return if b < id { self.strip(a, b) } else { b }
+        }
+        if !self.has_refinement(id) { return id }
+        var ps: Vec<usize> = Vec.new()
+        for i in 0..t.n {
+            let p = self.part(id, i)
+            let _ = ps.push(a, if p < id { self.strip(a, p) } else { p })
+        }
+        var out = t
+        if t.ret < id { out.ret = self.strip(a, t.ret) }
+        self.intern(a, out, &ps)
+    }
+}

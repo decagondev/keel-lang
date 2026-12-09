@@ -1,0 +1,63 @@
+// examples/ring.kl: a fixed-capacity FIFO with a struct invariant.
+
+pub const CAP: usize = 64
+
+pub struct Ring {
+    buf: [u32; CAP]
+    head: usize
+    len: usize
+} invariant head < CAP && len <= CAP
+
+pub fn new() -> Ring = Ring { buf: [0; CAP], head: 0, len: 0 }
+
+impl Ring {
+    pub fn is_empty(&self) -> bool = self.len == 0
+
+    pub fn is_full(&self) -> bool = self.len == CAP
+
+    /// The slot the next push writes.
+    pub fn back(&self) -> usize
+        ensures result < CAP
+    = (self.head + self.len) % CAP
+
+    /// Appends x at the back. Returns false (and changes nothing) if full.
+    pub fn push(&mut self, x: u32) -> bool
+        ensures result == (old(self.len) < CAP)
+        ensures result ==> self.len == old(self.len) + 1
+        ensures !result ==> self.len == old(self.len)
+    {
+        if self.len == CAP { return false }
+        self.buf[self.back()] = x
+        self.len += 1
+        true
+    }
+
+    /// Removes and returns the front element.
+    pub fn pop(&mut self) -> Option<u32>
+        ensures (result == None) == (old(self.len) == 0)
+        ensures result != None ==> result == Some(old(self.buf[self.head]))
+        ensures result != None ==> self.len == old(self.len) - 1
+    {
+        if self.len == 0 { return None }
+        let x = self.buf[self.head]
+        self.head = (self.head + 1) % CAP
+        self.len -= 1
+        Some(x)
+    }
+}
+
+/// An empty ring has room: CAP is not zero.
+law empty_is_not_full(r: Ring): r.is_empty() ==> !r.is_full()
+
+/// The slot the next push writes is inside the buffer.
+law back_in_bounds(r: Ring): r.back() < CAP
+
+/// A ring that is not full has room for one more.
+law room_unless_full(r: Ring): !r.is_full() ==> r.len + 1 <= CAP
+
+test "push then pop returns the same value" {
+    var r = new()
+    expect(r.push(7))
+    expect(r.pop() == Some(7))
+    expect(r.is_empty())
+}

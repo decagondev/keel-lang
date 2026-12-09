@@ -1,0 +1,6 @@
+[
+ {"date": "2026-11-20", "keel": "keel 0.0.0", "cc": "cc", "measure": "instructions", "runs": 1,
+  "results": {"mix": {"keel_ir": 1000, "vs": {"c": {"c_ir": 800, "ratio": 1.25}}}}},
+ {"date": "2026-11-21", "keel": "keel 0.0.0", "cc": "cc", "measure": "time", "runs": 3,
+  "results": {"sum": {"keel_s": 0.5, "vs": {"c": {"c_s": 0.5, "ratio": 1.0}}}}}
+]

@@ -1,0 +1,9 @@
+# KEEL-111 (docs/architecture/13-bootstrap.md section 7): keelc/'s lexer, written in Keel and
+# proven, prints the same dump as the C++ one (tests/tools/lexdump.cpp) for every .kl in the
+# repository, every lex and parse fuzz seed, fixed inputs at every limit (lexdiff.py EDGES) and
+# 2000 seeded random edits of them: tokens, flags, positions, comments, every L0001-L0004
+# diagnostic with its labels, notes and help, and every decoded literal. The file count grows
+# with the repository, so it is not pinned.
+# RUN: %{python} %S/../../tools/selfhost/lexdiff.py --ref %{lexdump} --new %{keelc} diff --mutations 2000 --seed 111 > %t/out; s=$?; sed 's/^[0-9]* files/N files/' %t/out; echo "exit $s"
+# EXPECT-OUT: N files, 20 edges and 2000 mutations (seed 111): 0 differ
+# EXPECT-OUT: exit 0

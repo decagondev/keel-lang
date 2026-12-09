@@ -1,0 +1,5 @@
+# KEEL-070's acceptance: every program of the examples and the proof and run corpora that checks
+# lowers to KIR the validator accepts (storage balanced on every path); examples/uart.kl too, since
+# KEEL-085.
+# RUN: n=0; for f in %S/../../../examples/*.kl %S/../../proofs/must_pass/*.kl %S/../../proofs/must_fail/*.kl %S/../../run/*.kl %S/../../run/unproven/*.kl; do %{keel} check --dump-kir "$f" > /dev/null 2> err.txt; rc=$?; if [ "$rc" -ne 0 ] || [ -s err.txt ]; then echo "FAIL $f"; cat err.txt; fi; n=$((n+1)); done; echo "lowered $n"
+# EXPECT-OUT: lowered 163

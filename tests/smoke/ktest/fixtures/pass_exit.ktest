@@ -1,0 +1,2 @@
+# RUN: sh -c "exit 3"
+# EXPECT-EXIT: 3

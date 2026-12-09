@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-ownership(7) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a class="current" href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-OWNERSHIP(7)</span><span>Keel Manual</span><span>KEEL-OWNERSHIP(7)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-ownership7">keel-ownership(7)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-ownership: memory safety without a garbage collector or lifetimes</p>
+<p><strong>Available:</strong> W4</p>
+<h2 id="rules">RULES</h2>
+<ol>
+<li>Every value has <strong>one owner</strong>. Passing or assigning a value <strong>moves</strong> it, and the old name can no longer be used, unless its type is <code>Copy</code> (keel-types(7) COPY AND MOVE): every part plain data, with no <code>&amp;mut</code> and nothing that owns memory. Then it is copied.</li>
+<li><code>&amp;x</code> lends <strong>shared, read-only</strong> access. Any number may exist at once.</li>
+<li><code>&amp;mut x</code> lends <strong>exclusive</strong> access. While it is in use, <code>x</code> cannot be touched any other way.</li>
+<li>References are <strong>second-class</strong>: they may be parameters, local variables and return values, but <strong>never stored in struct fields, enum payloads you declare, arrays or globals</strong>. A type that contains a reference (<code>str</code>, <code>Option&lt;&amp;T&gt;</code>, <code>&amp;[T]</code>) is second-class too: you can return it, match on it and pass it, but not store it.</li>
+<li>A returned reference always borrows from the <strong>first</strong> reference parameter (<code>self</code> in methods). Returning a reference derived from any other parameter is an error.</li>
+<li>Owned values are <strong>dropped</strong> at the end of their scope, in reverse order of declaration, exactly once (see DROP).</li>
+</ol>
+<p>Rules 4 and 5 are why Keel has no lifetime annotations.</p>
+<h2 id="examples">EXAMPLES</h2>
+<pre><code class="language-keel">let v: Vec&lt;u8&gt; = Vec.new()
+let w = v                   // v moved into w: a Vec is not Copy
+v.len()                     // error[O0001]: use of moved value `v`
+
+var n = 1
+let r = &amp;mut n
+n += 1                      // error[O0003]: `n` is mutably borrowed by `r`
+*r += 1                     // ok
+
+fn first(a: &amp;[u32]) -&gt; &amp;u32
+    requires a.len &gt; 0
+= &amp;a[0]                     // ok: borrows from a, the first reference parameter
+
+match map.get(&amp;key) {       // Option&lt;&amp;V&gt; is fine as a temporary
+    Some(v) =&gt; use_value(v)
+    None    =&gt; {}
+}
+</code></pre>
+<p>Borrows end at their last use, not at the end of the block.</p>
+<h2 id="moves">MOVES</h2>
+<p>A value of a type that is not <code>Copy</code> moves when it is used as a value:</p>
+<ul>
+<li>assigned or bound (<code>let w = v</code>, <code>w = v</code>), passed as an argument, returned, or put into a struct, an enum variant or an array;</li>
+<li>bound by value in a <code>match</code> arm: the payload moves out of the subject.</li>
+</ul>
+<p>Reading a field moves only that field: <code>r.buf</code> moved leaves <code>r.len</code> usable, but not <code>r</code> as a whole. Assigning a whole new value to a moved variable makes it usable again. A loop that moves a value its next iteration uses is <code>O0001</code> at the second use.</p>
+<p>These do not move: borrowing (<code>&amp;v</code>, <code>&amp;mut v</code>), <code>.len</code>, comparing a variant in a <code>match</code> test, and any use in ghost or spec code. A <code>&amp;mut</code> passed directly as an argument is <strong>lent again</strong>, not moved, so <code>f(r)</code> twice with <code>r: &amp;mut T</code> is fine; <code>let s = r</code> moves <code>r</code>.</p>
+<p>A value cannot be moved out of a place that would be left without one: through a reference (<code>*p</code>) or out of an array element (<code>a[i]</code>). That is <code>O0007</code>; borrow it, or move the whole array. Unless the same statement or the next one puts a value back there: <code>let t = *p</code> then <code>*p = v</code> (or <code>*p = f(*p)</code>). Nothing runs in between and nothing unwinds, so the place is never seen empty, and reading it before the value is back is <code>O0001</code>. That is how std.mem(3)'s <code>swap</code> and <code>replace</code> are written, in Keel, with nothing trusted.</p>
+<p><strong>Raw pointers</strong> (<code>*T</code>, <code>*mut T</code>, keel-trusted(7)) are Copy values that borrow nothing: taking <code>&amp;x as *T</code> borrows <code>x</code> only for that expression, and nothing about the pointer is checked afterwards. Reading or writing through one is trusted code's, and needs a Copy <code>T</code>.</p>
+<h2 id="borrows">BORROWS</h2>
+<p><code>&amp;p</code> and <code>&amp;mut p</code> <strong>lend</strong> the place <code>p</code>. The loan lasts as long as the reference, or anything made from it, can still be used: a copy of it, a reference taken through it (<code>&amp;mut (*r).f</code>), an <code>Option&lt;&amp;T&gt;</code> built from it, a payload bound from such an <code>Option</code>, and a reference a call returns when the loan's reference was its first reference argument. A loan ends at the last use of all of these, not at the end of the block.</p>
+<p>While a loan of <code>p</code> lasts, a place that overlaps <code>p</code> (<code>p</code> itself, a part of it, or what contains it; see PLACES) may be used only as follows:</p>
+<table>
+<thead>
+<tr>
+<th>The loan</th>
+<th>Allowed meanwhile</th>
+<th>Not allowed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&amp;p</code> (shared)</td>
+<td>reading it, and more <code>&amp;</code></td>
+<td><code>&amp;mut</code> of it (<code>O0002</code>); moving it or assigning to it (<code>O0004</code>)</td>
+</tr>
+<tr>
+<td><code>&amp;mut p</code> (exclusive)</td>
+<td>nothing but through the reference itself</td>
+<td>any other borrow of it (<code>O0002</code>); any other use: read, write or move (<code>O0003</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Using the reference itself is always fine: <code>*r = 1</code> while <code>r</code> lends <code>n</code>. So is passing it on, which lends it again for the call. Passing or copying a <code>&amp;mut</code> reference <code>r</code> is a new <code>&amp;mut</code> borrow of <code>*r</code>, though, so it must not overlap a live loan taken through <code>r</code>: after <code>let s = &amp;*r</code>, <code>bump(r)</code> while <code>s</code> is still used is <code>O0002</code>, since <code>bump</code> may change what <code>s</code> reads.</p>
+<p><strong>Calls.</strong> A call's arguments are lent while the call runs, so <code>f(&amp;mut a, &amp;a)</code> is <code>O0002</code>. They are evaluated left to right, and a <code>&amp;mut</code> argument lends from where it is written: in <code>f(&amp;mut a, a.len)</code>, <code>a.len</code> reads <code>a</code> while it is already lent (<code>O0003</code>). Compute it first: <code>let n = a.len</code> then <code>f(&amp;mut a, n)</code>. A reference the call returns borrows from the <strong>first reference argument</strong> and keeps that one lent, and whatever it borrowed, while the result is used (rule 5): after <code>let x = first(&amp;v)</code>, <code>v</code> stays borrowed while <code>x</code> is used.</p>
+<p><strong>What may not be stored</strong> (rule 4, <code>O0005</code>). A <strong>second-class</strong> type is one that contains a reference: <code>&amp;T</code>, <code>&amp;mut T</code>, <code>&amp;[T]</code>, <code>str</code>, and any struct, enum or array containing one, <code>Option&lt;&amp;T&gt;</code> included. A second-class type may not be the type of a field of a struct you declare, a payload of an enum you declare, or an element of an array. Parameters, locals, temporaries and return values may be second-class.</p>
+<p><strong>What may be returned</strong> (rule 5, <code>O0006</code>). A function whose result is second-class may return only what it borrows from its <strong>first reference parameter</strong>: the first parameter whose type is second-class (<code>self</code> in a <code>&amp;self</code> or <code>&amp;mut self</code> method). That covers the parameter itself, a reference taken through it, and the result of a call whose first reference argument is it. A reference to a local, to another parameter, or with no source at all is <code>O0006</code>; a constant (<code>"text"</code>) borrows nothing and may be returned, and so may what std.mmio(3)'s <code>at</code> returns, a device's registers, which borrow nothing either.</p>
+<h2 id="places">PLACES</h2>
+<p>What can be moved out of, borrowed and assigned is a <strong>place</strong>: a variable, a field of a place (<code>r.head</code>), an element of an array or slice place (<code>a[i]</code>), or what a reference points at (<code>*p</code>).</p>
+<ul>
+<li><strong>Fields are separate.</strong> <code>&amp;mut r.head</code> and <code>&amp;mut r.len</code> do not conflict, and moving <code>r.buf</code> out leaves <code>r.head</code> usable.</li>
+<li><strong>Elements are not.</strong> <code>a[i]</code> with any index stands for the whole of <code>a</code>: <code>&amp;mut a[0]</code> and <code>&amp;a[1]</code> conflict, since telling indices apart needs a proof the checker does not do.</li>
+<li><strong>Ghost and spec code are not checked.</strong> They never run, so they neither move nor borrow: an <code>assert</code> or an <code>ensures</code> may name a moved variable.</li>
+</ul>
+<h2 id="drop">DROP</h2>
+<p>A value is <strong>dropped</strong> when its owner goes and nothing has moved it out: its <code>Drop</code> impl runs, if its type has one, and then its parts are dropped. Each value is dropped <strong>exactly once</strong>, or moved; never both, never twice, never forgotten. Only a value whose type needs dropping is affected: one with an <code>impl Drop</code> (std.core(3)), or containing one (<code>Box</code> and <code>Vec</code> from W4). Everything else is plain data, and dropping it does nothing.</p>
+<p><strong>When.</strong></p>
+<ul>
+<li>A variable, at the end of the block that declared it, in <strong>reverse order</strong> of declaration. That includes leaving the block early with <code>return</code>, <code>break</code> or <code>continue</code>, and a match arm's bindings at the end of the arm. Parameters are dropped when the function returns, after its locals.</li>
+<li>A <strong>temporary</strong>, a value made and not bound (<code>make().len</code>, <code>&amp;make()</code>, <code>make()</code> as a statement, <code>let _ = make()</code>, the subject of <code>match make()</code>), at the end of the statement it is in. In a condition of <code>if</code> or <code>while</code>, before the branch or the body runs.</li>
+<li>The <strong>old value</strong> of an assignment <code>x = v</code>, after <code>v</code> is computed and before <code>x</code> takes it. A variable that may have moved out is dropped only if it has not.</li>
+<li>A value that has <strong>moved</strong> is not dropped where it was: whoever has it now drops it. Moving into a function's parameter hands it to the function.</li>
+</ul>
+<p><strong>Order inside a value.</strong> Its own <code>drop</code> first, then the parts: a struct's fields in declaration order, the payloads of an enum's current variant in order, an array's elements from the first.</p>
+<p><strong>Moving a part out.</strong> Moving a field out (<code>let b = r.buf</code>) leaves the other fields to be dropped with <code>r</code>; <code>r</code> itself is not dropped as a whole. A match arm that binds part of a value by value (<code>Pair(a, _) =&gt; ...</code>) moves the whole value into the arm: what it binds is the arm's, and the parts it ignores with <code>_</code> are dropped at the end of the arm. A type with its own <code>impl Drop</code> cannot be taken apart (<code>O0007</code>): its <code>drop</code> needs all of it. Move or borrow it whole. Such an arm cannot have a guard either: the arms after it would test what it moved (<code>O0001</code>).</p>
+<p><strong>When it depends.</strong> If a value moves on one path and not on another (<code>if c { consume(x) }</code>), it is dropped at the end of its block only on the path where it did not move. The compiler keeps a flag for it, when it must, at run time.</p>
+<p><strong>Never directly.</strong> <code>x.drop()</code> is <code>T0001</code>: the value would be dropped again when it goes. A function that takes a value and lets it go, <code>std.mem.drop(x)</code>, comes with std.mem (KEEL-091). A type that needs dropping is not <code>Copy</code> (keel-types(7) COPY AND MOVE), so <code>[x; n]</code> of one is <code>T0001</code>: it would copy it.</p>
+<!-- test: run W4 -->
+
+<pre><code class="language-keel">use std.io
+
+struct Noisy {
+    id: u8
+}
+
+impl Drop for Noisy {
+    fn drop(&amp;mut self) {
+        io.println_u64(self.id as u64)
+    }
+}
+
+fn consume(n: Noisy) {
+    io.println(&quot;consumed&quot;)
+}
+
+fn main() {
+    let a = Noisy { id: 1 }
+    let b = Noisy { id: 2 }
+    consume(b) // prints consumed, then 2: consume drops it
+    let c = Noisy { id: 3 }
+} // prints 3, then 1: reverse order; b has moved
+</code></pre>
+<h2 id="patterns-for-what-you-cannot-store">PATTERNS FOR WHAT YOU CANNOT STORE</h2>
+<table>
+<thead>
+<tr>
+<th>Instead of</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Struct holding <code>&amp;[T]</code> or <code>str</code></td>
+<td>Pass the slice as a parameter to each method, or own the data (<code>Vec&lt;T&gt;</code>, <code>StrBuf</code>)</td>
+</tr>
+<tr>
+<td>Iterator borrowing a collection</td>
+<td><code>for i in 0..v.len()</code> with indices</td>
+</tr>
+<tr>
+<td>Graph of references</td>
+<td>Arena of nodes plus <code>usize</code> indices</td>
+</tr>
+<tr>
+<td>Callback with captured refs</td>
+<td>Function taking an explicit context parameter</td>
+</tr>
+</tbody>
+</table>
+<h2 id="why">WHY</h2>
+<p>With no shared mutable references, the prover treats <code>&amp;mut T</code> as "a value goes in, a value comes out". It never reasons about pointers, aliasing or a heap. This is what keeps Keel's proofs short and fast.</p>
+<h2 id="allocation">ALLOCATION</h2>
+<p>There is no global allocator. Code that allocates takes one explicitly (<code>a: &amp;mut A</code> with <code>A: Alloc</code>), and gets a <code>Result</code>: running out of memory is a value. What owns memory, a <code>Vec</code> or a <code>Box</code>, gives it back when it is dropped (DROP above), so it is never freed by hand, twice, or never. Neither may hold a reference (rule 4). See <a href="std.alloc.3.html">std.alloc(3)</a>, <a href="std.vec.3.html">std.vec(3)</a>, <a href="std.box.3.html">std.box(3)</a>.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p><code>O0001</code> use after move, <code>O0002</code> mutable borrow while shared-borrowed, <code>O0003</code> use while mutably borrowed, <code>O0004</code> move while borrowed, <code>O0005</code> reference stored in a data structure, <code>O0006</code> returned reference does not come from the first reference parameter, <code>O0007</code> move out of a reference, an array element, or a part of a value with its own <code>Drop</code>.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-types.7.html">keel-types(7)</a>, <a href="keel-contracts.7.html">keel-contracts(7)</a></p><p class="srcline">Source: <code>manual/keel-ownership.7.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#rules">RULES</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#moves">MOVES</a></li><li class="l2"><a href="#borrows">BORROWS</a></li><li class="l2"><a href="#places">PLACES</a></li><li class="l2"><a href="#drop">DROP</a></li><li class="l2"><a href="#patterns-for-what-you-cannot-store">PATTERNS FOR WHAT YOU CANNOT STORE</a></li><li class="l2"><a href="#why">WHY</a></li><li class="l2"><a href="#allocation">ALLOCATION</a></li><li class="l2"><a href="#diagnostics">DIAGNOSTICS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,81 @@
+# Nightly: fuzz every target for 10 minutes (KEEL-009, Testing Strategy §8), and prove std, the
+# examples and the proof corpus under six solver seeds, checked by cvc5 (KEEL-043, lane `cross`),
+# and measure Keel against C (KEEL-061, lane `bench`: a report, failing only beyond 15%). An input that crashes,
+# hangs or exhausts a target is uploaded as an artifact and filed as a `fuzz-crash` issue, one per
+# distinct input (tools/ci/file_fuzz_crash.py, KEEL-019); triage: living/BUGS_AND_MITIGATIONS.md
+# "Fuzz crash triage". Long runs (the 24-hour gate) are fuzz-long.yml.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 8 * * *"      # 08:17 UTC (02:17 in Chicago), off the busy top of the hour
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: fuzz-${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25         # 10 min fuzzing + build; nightly budget is 30 (CI-003)
+    permissions:
+      contents: read
+      issues: write             # report_crash (CI-004: never in a workflow a push or PR starts)
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [source_map, diag_render, lex, parse]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: tools/ci/lane.sh deps fuzz
+      - run: tools/ci/lane.sh fuzz ${{ matrix.target }} 600
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: crash-${{ matrix.target }}
+          path: build/fuzz/artifacts/
+      - if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/lane.sh report_crash ${{ matrix.target }} "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  cross:
+    name: cross-check (seeds and cvc5)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30         # about 5 min of proving on 4 cores, plus the build (CI-003)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: tools/ci/lane.sh deps release
+      - run: tools/ci/lane.sh build release
+        env:
+          KEEL_STRICT_Z3: "ON"
+      - run: tools/ci/lane.sh cross
+
+  bench:
+    name: bench (Keel against C)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30         # about 4 min of timing and 2 of cachegrind, plus the build (CI-003)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: tools/ci/lane.sh deps release
+      - run: tools/ci/lane.sh build release
+        env:
+          KEEL_STRICT_Z3: "ON"
+      - run: tools/ci/lane.sh bench
+        env:
+          BENCH_MAX_RATIO: "1.15"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench
+          path: build/bench-*.json

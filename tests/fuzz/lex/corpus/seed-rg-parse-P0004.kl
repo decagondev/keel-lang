@@ -1,0 +1,16 @@
+// P0004: a contract in the wrong position.
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0004 @ 9:1
+// EXPECT-CODE: P0004 @ 11:5
+// EXPECT-CODE: P0004 @ 15:5
+fn f(x: u32) -> u32
+= x
+requires x > 0
+fn g(x: u32) -> u32 {
+    ensures result == x
+    x
+}
+fn h()
+    invariant true
+{}

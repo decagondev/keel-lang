@@ -1,0 +1,968 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bugs and Mitigations · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="active" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Living documents</h4><a href="../devlog.html">Devlog timeline</a><a href="../bench.html">Benchmark trend</a><a href="../living/ASSURANCE_LEDGER.html">Assurance Ledger</a><a href="../bench/README.html">Benchmarks</a><a class="current" href="../living/BUGS_AND_MITIGATIONS.html">Bugs and Mitigations</a><a href="../living/CHANGELOG.html">Changelog</a><a href="../living/DEVLOG.html">Devlog</a><a href="../living/GLOSSARY.html">Glossary</a><a href="../living/OPEN_QUESTIONS.html">Open Questions</a><a href="../living/RISKS.html">Risk Register</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../index.html">keel</a> / living</div><h1 id="bugs-and-mitigations">Bugs and Mitigations</h1>
+<p>Format and severity scale are in <a href="../docs/05-living-documents.html#bugs_and_mitigations-entry-format">Living Documents</a>.</p>
+<blockquote>
+<p><strong>S0 (soundness) bugs stop the line.</strong> Nothing else merges until the fix and its regression test are in, and a DEVLOG entry explains the class of bug.</p>
+</blockquote>
+<h2 id="open">Open</h2>
+<h3 id="bug-0074-a-contract-that-calls-an-exec-function-gives-the-caller-nothing-about-that-call">BUG-0074: a contract that calls an exec function gives the caller nothing about that call</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-29, in KEEL-128, proving std.intern · <strong>Severity:</strong> S3 (a true contract cannot be used; nothing false is proven; present before KEEL-128)</li>
+<li><strong>Symptom:</strong> after <code>match b.push_str(a, s) { Ok(_) =&gt; ... }</code>, nothing is known of <code>b.view()</code>, though push_str ensures <code>result.is_ok() ==&gt; self.view() == old(self.view()) + seq.of(s)</code>. The same holds for <code>Vec.push</code> and every contract that uses <code>is_ok()</code> or <code>is_err()</code>.</li>
+<li><strong>Root cause:</strong> inside the callee's contract, <code>result.is_ok()</code> is a call of another exec function. The caller gets a term for its value, <code>is_ok(r)</code>, but not is_ok's own <code>ensures</code> at <code>r</code>, so <code>is_ok(r)</code> is unknown.</li>
+<li><strong>Mitigation:</strong> call it in the code after the call: <code>let r = b.push_str(a, s); let _ = r.is_ok(); let _ = r.is_err()</code>. That call's <code>ensures</code> then joins the proof. std.str and std.intern do this, and keel-proving(7) QUANTIFIERS says so.</li>
+<li><strong>Next step:</strong> when a callee's contract mentions a call, assume that call's <code>ensures</code> at its arguments in the caller, as for any call. An expression-bodied function such as <code>is_ok</code> could unfold instead.</li>
+</ul>
+<h3 id="bug-0073-stdslicesort-runs-4-to-6-slower-than-the-same-heap-sort-in-c-by-block-layout">BUG-0073: std.slice.sort runs 4 to 6% slower than the same heap sort in C, by block layout</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-29, splitting BUG-0072 · <strong>Severity:</strong> S3 (a performance gate fails some runs; the instruction gate passes at 1.022)</li>
+<li><strong>Symptom:</strong> with both sides padded against the JCC erratum, sort runs 1.045 to 1.058 times its C in CPU time, so the bench lane fails it in some runs and passes it in others. Across other layouts (<code>-falign-loops=32</code>, <code>-O3</code>, <code>-fno-reorder-blocks</code>) it ranges from 1.011 to 1.049.</li>
+<li><strong>Root cause:</strong> the hot loop, <code>sift_down</code>, compiles to the same instructions on both sides, but gcc places its blocks differently. In C the swap block sits before the loop's head and falls into it. In Keel it sits after the <code>ret</code>, and each iteration ends with a backward <code>jmp</code>: one more instruction per step, 2% in all. The loop's form isn't the cause, since rewriting keel's <code>for (;;) { if (!c) break; …}</code> as <code>while (c)</code> gives the same layout. The difference is in the code around the loop, which drives gcc's estimate of the branch odds: the comparison goes through <code>cmp</code> and an <code>Ordering</code>, and <code>larger_child</code> has a different shape.</li>
+<li><strong>Mitigation:</strong> none; the instruction gate holds.</li>
+<li><strong>Next step:</strong> find the source shape that gives gcc C's layout. One candidate is cgen lowering <code>x.cmp(&amp;y) != Less</code> on integers to <code>x &gt;= y</code>, which it could do generally for the built-in <code>Ord</code> impls. Failing that, decide whether the CPU-time gate should allow for layout, for example by taking the best of several layouts.</li>
+</ul>
+<h3 id="bug-0067-a-program-named-c-cannot-be-built-its-binary-would-be-the-c-directory">BUG-0067: a program named <code>c</code> cannot be built: its binary would be the C directory</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-28, in KEEL-111, reducing BUG-0066 · <strong>Severity:</strong> S3 (a build error for one program name, with a clear message; since KEEL-054)</li>
+<li><strong>Symptom:</strong> <code>keel build c.kl</code> writes the generated C into <code>.keel/build/c/</code> and then asks the C compiler for the binary <code>.keel/build/c</code>, which is that directory. The link fails with "cannot open output file .keel/build/c: Is a directory", reported as C0001, "a bug in keel".</li>
+<li><strong>Root cause:</strong> the C directory and the binaries share <code>.keel/build/</code>, and <code>c</code> is a valid program name.</li>
+<li><strong>Mitigation:</strong> none needed in the repository: no package or example is called <code>c</code>.</li>
+<li><strong>Fix:</strong> open. Name the C directory something no program can be called (<code>c.d/</code>, which has a dot, or <code>.c/</code>). The goldens and tests that read <code>.keel/build/c/</code> move with it (ten files).</li>
+</ul>
+<h3 id="bug-0063-a-structs-invariant-is-not-known-for-a-value-from-a-payload-or-across-a-loop">BUG-0063: a struct's invariant is not known for a value from a payload, or across a loop</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-26, in KEEL-095, proving std.map's <code>grow</code> · <strong>Severity:</strong> S3 (incompleteness: a true fact is not known, nothing false is proven; since KEEL-040)</li>
+<li><strong>Symptom:</strong> the invariant of a struct value is assumed for <code>self</code> in its methods, and after a method on it returns. It is not known for a value taken out of an enum payload (<code>Ok(fresh) =&gt; ...</code> with <code>fresh</code> a <code>HashMap</code>), or for a <code>var</code> of the struct's type that a loop assigns. In <code>grow</code>, <code>b.used == b.view().len</code> failed to prove inside the loop that fills the new table, and so did <code>b</code>'s whole invariant after it.</li>
+<li><strong>Mitigation:</strong> std.map names its invariant, <code>table(slots, used, filled)</code>. <code>with_slots</code> ensures it for the map it returns, and <code>grow</code>'s loop carries it as a loop invariant. No soundness question: the invariant is still proven wherever such a value is built.</li>
+<li><strong>Next step:</strong> assume a struct's invariant wherever the prover meets one of its values: a pattern binding, a havocked variable, a field read. Open.</li>
+</ul>
+<h3 id="bug-0062-z3-through-keels-api-gives-up-on-queries-the-z3-binary-proves-from-the-same-text">BUG-0062: Z3 through keel's API gives up on queries the z3 binary proves from the same text</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-26, in KEEL-095, proving std.map's <code>keeps_homed</code> · <strong>Severity:</strong> S3 (incompleteness, and <code>--smt-out</code> does not reproduce the failure; since KEEL-039)</li>
+<li><strong>Symptom:</strong> one lemma's obligation was V0011 every time (2,013 ms, the 2 s timeout). The <code>.smt2</code> that <code>--smt-out</code> wrote for it was <code>unsat</code> in 0.03 s, both with the z3 4.13.4 binary and through Python's API from the parsed file, under four seeds. keel links the same z3 4.13.4. The query held <code>%</code> by a symbolic table size (<code>k.hash() % n</code>), which unfolds to nonlinear <code>div</code>. So the solver's search differs between keel's terms and the parsed text, though they print the same.</li>
+<li><strong>Mitigation:</strong> <code>num.rem(x, n)</code> (std.num(3)) is <code>%</code> under a name that other modules see only as a name. std.map's homes use it, so its proofs stay linear. Each full slot also records its key's home, so the probe-path proofs need no <code>%</code> at all.</li>
+<li><strong>Next step:</strong> find what the API path builds differently: the order of declarations, <code>Z3_mk_fresh_const</code> for binders, or the parser's own simplification. Then add a replay check that fails when keel's verdict is weaker than the binary's. Open.</li>
+</ul>
+<h3 id="bug-0060-keel-fmt-does-not-break-a-long-if-chain-at-its-branches">BUG-0060: keel fmt does not break a long <code>if</code> chain at its branches</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-26, in KEEL-093, formatting std/str.kl · <strong>Severity:</strong> S3 (readability only: the output is canonical and means the same; since KEEL-100)</li>
+<li><strong>Symptom:</strong> a value-position <code>if</code>/<code>else if</code> chain whose branches are single expressions is printed on one line, however long. Past 100 columns it breaks inside the conditions (<code>b &gt;= 0xC2 &amp;&amp;</code> / <code>b &lt;= 0xDF { 2 }</code>) or inside call arguments (<code>width(</code> / <code>s[i]</code> / <code>)</code>), never at <code>else if</code>. std.str's <code>decode</code> came out 260 columns wide.</li>
+<li><strong>Root cause:</strong> keel fmt's layout fits a branch block onto its <code>if</code> line when the block is one expression. Its line breaking (KEEL-100) breaks at the deepest operators and arguments, and has no rule for breaking an expression <code>if</code> at its <code>else</code>s.</li>
+<li><strong>Mitigation:</strong> std.str writes such definitions as a <code>match</code> (one arm per line) or as a block of statements. keel-fmt(1)'s layout tests still pass: the output is valid and canonical, just hard to read.</li>
+<li><strong>Fix:</strong> open. An expression <code>if</code> that does not fit should put each <code>{ branch }</code> on its own lines, as statement-position <code>if</code>s are printed. For KEEL-100's follow-up, with a law that no line keel fmt writes is longer than 100 columns unless one token is.</li>
+</ul>
+<h2 id="fixed">Fixed</h2>
+<h3 id="bug-0084-keelcs-resolver-reported-n0002-for-a-use-repeated-inside-a-trait-or-impl">BUG-0084: keelc's resolver reported N0002 for a <code>use</code> repeated inside a trait or impl</h3>
+<ul>
+<li><strong>Found:</strong> 2026-12-05, in KEEL-138, by <code>selfhost/resolve-diff.ktest</code> once the fuzz seeds grew: random edit 189 of seed 113 now landed on a program with <code>use std</code> repeated inside a trait · <strong>Severity:</strong> S3 (keelc only, which compiles nothing yet; a wrong diagnostic on a program that has syntax errors anyway; since KEEL-113)</li>
+<li><strong>Symptom:</strong> <code>keelc resolve</code> of <code>trait S { use std  use std }</code> said "<code>std</code> is defined twice"; <code>keel check</code> says nothing.</li>
+<li><strong>Root cause:</strong> the C++ resolver defines a <code>use</code> inside a trait or impl but binds it in no scope (<code>named()</code> binds only at the top level). keelc's <code>declare_use</code> always bound it in the module's scope.</li>
+<li><strong>Fix:</strong> <code>declare_use</code> takes <code>top</code> from <code>declare_item</code>, as every other kind of item does.</li>
+<li><strong>Regression test:</strong> the first of lexdiff.py's RESOLVE_EDGES, a <code>use</code> twice in a trait and twice in an impl, checked by the resolve, check and HIR diffs.</li>
+</ul>
+<h3 id="bug-0083-keel-check-dump-hir-stopped-with-an-internal-error-on-a-test-block-or-const-_-assert">BUG-0083: <code>keel check --dump-hir</code> stopped with an internal error on a test block or <code>const _ = assert(...)</code></h3>
+<ul>
+<li><strong>Found:</strong> 2026-12-05, in KEEL-138, writing fixed inputs for the HIR differential · <strong>Severity:</strong> S2 (an internal compiler error in a debugging option on ordinary programs; since KEEL-060)</li>
+<li><strong>Symptom:</strong> a program with a <code>test "name" { }</code> block, or a static assertion, made <code>keel check --dump-hir</code> report "internal compiler error: ... symbol from another interner?" instead of printing the HIR.</li>
+<li><strong>Root cause:</strong> the dump printed each function's and const's name, and neither has one: a test block keeps its string apart (<code>test_name</code>), and a static assertion's name is invalid.</li>
+<li><strong>Fix:</strong> the dump prints a test as <code>fn test "name"</code> and an unnamed const as <code>const _</code>. keelc's dump does the same.</li>
+<li><strong>Regression test:</strong> <code>regress/hir/bug-0083-unnamed.ktest</code>, and both forms among the HIR differential's fixed inputs (lexdiff.py HIR_EDGES).</li>
+</ul>
+<h3 id="bug-0082-keel-check-dump-hir-threw-on-inline-asm">BUG-0082: <code>keel check --dump-hir</code> threw on inline asm</h3>
+<ul>
+<li><strong>Found:</strong> 2026-12-05, in KEEL-138, reading the dump's table of node names · <strong>Severity:</strong> S2 (a crash in a debugging option on a trusted program; since KEEL-082)</li>
+<li><strong>Symptom:</strong> <code>keel check --dump-hir</code> of a program with <code>asm(...)</code> aborted with <code>std::out_of_range</code> (<code>array::at: __n (which is 26) &gt;= _Nm (which is 26)</code>).</li>
+<li><strong>Root cause:</strong> the dump names each expression kind from a table of 26, and KEEL-082 added a 27th kind, <code>Asm</code>, without a name.</li>
+<li><strong>Fix:</strong> the table has <code>asm</code>, and a static assertion ties its size to the last kind, so a new kind cannot be missed again.</li>
+<li><strong>Regression test:</strong> <code>regress/hir/bug-0082-asm.ktest</code>.</li>
+</ul>
+<h3 id="bug-0077-heavy-run-tests-fail-once-in-a-full-preset-run-and-pass-on-the-rerun">BUG-0077: heavy run tests fail once in a full preset run, and pass on the rerun</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-29, in KEEL-128's presets · <strong>Severity:</strong> S3 (a test failure under load; the code was right)</li>
+<li><strong>Symptom:</strong> in <code>/tmp/clangdev</code>'s full <code>ctest -j3</code>, <code>run/intern.kl</code> failed after 52 s. The log was overwritten by the rerun, which passed, so the failing step isn't known.</li>
+<li><strong>What was checked:</strong> the test passed alone, and three copies of its matrix passed at once under the clang build. Its 817 obligations prove under 8 solver seeds; the slowest takes 0.38 s against a 2 s limit.</li>
+<li><strong>Again, 2026-11-30 (KEEL-132's presets):</strong> <code>run/intern.kl</code> in the asan-ubsan preset (after 109 s) and <code>selfhost/lex-diff.ktest</code> in the clang preset, each once in a full <code>ctest -j3</code> and each passing on the rerun. Both prove a large program and then run it. Seven such tests together at <code>-j4</code> under the clang build all passed, so the failure is not simply load.</li>
+<li><strong>Suspected cause:</strong> a proof timing out at a moment of load, since each such test proves std.intern, std.map and std.str, or keelc, in full before building. Not confirmed: no failing log was kept.</li>
+<li><strong>Mitigation:</strong> the presets script now copies ctest's <code>LastTest.log</code> before it reruns the failures, so the next occurrence keeps its error.</li>
+<li><strong>Again, 2026-12-01 (KEEL-113's presets):</strong> <code>run/intern.kl</code> in the clang preset (after 61 s) and <code>run/map-owned.kl</code> in the asan-ubsan preset (after 182 s), each among the first tests started in a full <code>ctest -j3</code>, each passing on the rerun. Five of the heaviest tests together at <code>-j4</code> under the clang build passed. The copied <code>LastTest.log</code> held only its header, so again no error was kept: the mitigation above did not work.</li>
+<li><strong>Mitigation, second try:</strong> the presets scripts run the full suite with <code>--output-on-failure</code>, so a failing test's output is in the run's own log, whatever ctest writes elsewhere.</li>
+<li><strong>Cause, found 2026-12-03 (KEEL-136's presets):</strong> the release preset's full <code>ctest -j3</code> failed <code>selfhost/build-keelc</code>, and this time the log was kept: 31 obligations of keelc, std.intern and the lexer reported V0011, "solver gave up (timeout)". The limit is 2 s of wall-clock time per obligation by default, and three tests each proving with two workers on two cores take that from the largest functions. Each passed on the rerun, which ran alone.</li>
+<li><strong>Fix:</strong> keelc's keel.toml gives its proofs 10 s each, and <code>tests/run/run_matrix.sh</code> passes <code>--timeout=10000</code>, as the proof corpus tests already did. A proof that needs more than 10 s alone is still a failure.</li>
+<li><strong>Regression test:</strong> none can force the load; the presets' full runs are the check.</li>
+</ul>
+<h3 id="bug-0081-mapx-a-member-of-seq-set-or-map-that-is-not-a-call-stopped-keel-check-with-an-internal-error">BUG-0081: <code>map.x</code> (a member of seq, set or map that is not a call) stopped <code>keel check</code> with an internal error</h3>
+<ul>
+<li><strong>Found:</strong> 2026-12-03, in KEEL-136, by the differential between keelc's checker and the C++ one: one of 3000 random edits (seed 2), where <code>map.empty()</code> had lost its <code>e</code> · <strong>Severity:</strong> S1 (an internal compiler error on a one-line program; since KEEL-096)</li>
+<li><strong>Symptom:</strong> <code>let x = map.nope</code> (or <code>seq.len</code>, <code>set.empty</code> without its call) stopped <code>keel check</code> with "internal compiler error: FileId from another SourceMap?". typedump showed why: a T0001 "<code>map</code> takes 2 type arguments, found 0" with no place, before the T0004 that says what is wrong.</li>
+<li><strong>Root cause:</strong> <code>type_member</code>, which handles <code>u8.MAX</code> and the like, lowers the built-in type it names, and passed no place, as no built-in type it was written for takes type arguments. <code>seq</code>, <code>set</code> and <code>map</code> do, so lowering one without them reported T0001 at an empty span, which the renderer could not place.</li>
+<li><strong>Fix:</strong> <code>type_member</code> does not lower <code>seq</code>, <code>set</code> or <code>map</code> (it has no members of theirs to give): their member is T0004 alone, at the member. keelc's checker does the same, and its dump prints a diagnostic without a module as typedump does (<code>- lo hi</code>).</li>
+<li><strong>Regression test:</strong> <code>regress/types/bug-0081-spec-type-member.kl</code> (three T0004s, nothing else), and the same program among <code>selfhost/check-diff.ktest</code>'s fixed inputs.</li>
+</ul>
+<h3 id="bug-0080-an-impl-of-a-trait-with-an-error-in-its-declaration-crashed-the-checker">BUG-0080: an impl of a trait with an error in its declaration crashed the checker</h3>
+<ul>
+<li><strong>Found:</strong> 2026-12-03, in KEEL-136, by the differential between keelc's checker and the C++ one: 2 of 2000 random edits crashed typedump and <code>keel check</code> · <strong>Severity:</strong> S1 (a crash on a short program with a syntax error; since KEEL-028)</li>
+<li><strong>Symptom:</strong> <code>trait Shape { fn sides(Self&amp;self) -&gt; u8 }</code> with <code>impl Shape for Square { ... }</code> stopped <code>keel check</code> with <code>unordered_map::at</code> (an uncaught <code>std::out_of_range</code>) in assertion and release builds alike, or a segmentation fault, instead of reporting P0002.</li>
+<li><strong>Root cause:</strong> an item with errors of its own is not declared, so such a trait is not in the checker's trait table. <code>trait_impl</code> checked an impl's trait for every other mistake, then read the table with <code>.at</code> for the trait's methods.</li>
+<li><strong>Fix:</strong> <code>trait_impl</code> looks the trait up, and an impl of a trait that was never declared has its members skipped, as for an impl already reported: the trait's own error is the one reported. keelc's checker does the same.</li>
+<li><strong>Regression test:</strong> <code>regress/types/bug-0080-impl-of-broken-trait.kl</code> (P0002 alone, exit 1), and the same program among <code>selfhost/check-diff.ktest</code>'s fixed inputs (lexdiff.py CHECK_EDGES).</li>
+</ul>
+<h3 id="bug-0079-a-path-on-through-a-name-defined-twice-in-another-module-crashed-the-resolver">BUG-0079: a path on through a name defined twice in another module crashed the resolver</h3>
+<ul>
+<li><strong>Found:</strong> 2026-12-01, in KEEL-113, porting the resolver to Keel: keelc's version must prove every read of its definition table in range, and this path had no definition to read · <strong>Severity:</strong> S1 (an internal error in assertion builds and an out-of-range read in release ones, on a short program; since KEEL-025)</li>
+<li><strong>Symptom:</strong> in a package whose module <code>shapes</code> defines <code>D</code> twice, <code>fn f(v: shapes.D.A)</code> or the pattern <code>shapes.D.A</code> in another module stopped <code>keel check</code> with "DefId out of range". A release build read past the end of the table and went on.</li>
+<li><strong>Root cause:</strong> <code>member</code> returns "no definition" for a name defined twice in the module it searches, since N0002 already said so, and <code>resolve_path</code>'s caller handled that. <code>module_path</code>, the rest of a path after a module's name, asked that non-definition whether it was an enum when the path went on. Expressions take another route (<code>field</code>), which checked, so <code>shapes.D.A</code> as a value was fine.</li>
+<li><strong>Fix:</strong> <code>module_path</code> records the use as one of a name defined twice and stops, as <code>resolve_path</code> does for a local name defined twice.</li>
+<li><strong>Regression test:</strong> <code>regress/modules/bug-0079-twice-path.ktest</code> (a type and a pattern, N0002 once and no internal error), and a program in <code>selfhost/resolve-diff.ktest</code>'s std of its own, which keelc resolves the same way.</li>
+</ul>
+<h3 id="bug-0078-a-bounded-structs-field-of-another-bounded-type-was-refused">BUG-0078: a bounded struct's field of another bounded type was refused</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-30, in KEEL-132, giving std.map an index of type <code>Table&lt;K, usize&gt;</code> · <strong>Severity:</strong> S2 (a valid program was refused with T0001; present since KEEL-095)</li>
+<li><strong>Symptom:</strong> <code>struct Outer&lt;K: Tr&gt; { i: Inner&lt;K&gt; }</code>, with <code>struct Inner&lt;K: Tr&gt;</code>, was T0001: "<code>K</code> is not <code>Tr</code>, which <code>Inner</code>'s <code>K</code> needs". The same held for an enum's payloads.</li>
+<li><strong>Root cause:</strong> a type argument's bounds are checked in the bounds in scope where it was written (<code>PendingBound::context</code>). While a struct's fields and an enum's payloads were lowered, those were whatever was left over, not the struct's or enum's own.</li>
+<li><strong>Fix:</strong> <code>struct_signature</code> and <code>enum_signature</code> put the type's own bounds in scope while lowering its fields and payloads, and restore what was there after.</li>
+<li><strong>Regression test:</strong> <code>regress/types/bug-0078-field-bounds.kl</code>: bounded fields and payloads in bounded types are accepted, the same in unbounded types refused, at the right places.</li>
+</ul>
+<h3 id="bug-0076-on-two-strs-did-not-compile">BUG-0076: <code>==</code> on two strs did not compile</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-29, in KEEL-128, running std.intern · <strong>Severity:</strong> S2 (a valid program failed to build, with C0001 "a bug in keel"; present before KEEL-128)</li>
+<li><strong>Symptom:</strong> <code>if a == "x" { ... }</code> on two strs was proven, then the C compiler rejected the generated C: <code>invalid operands to binary ==</code>.</li>
+<li><strong>Root cause:</strong> cgen compiled <code>==</code> and <code>!=</code> on any non-enum to C's <code>==</code>, and a <code>str</code> is a struct in C (a pointer and a length).</li>
+<li><strong>Fix:</strong> on <code>str</code>, cgen calls <code>keel_str_eq</code>, a new inline function in keel_rt.h: the same length and the same bytes, by a loop, since no libc is assumed.</li>
+<li><strong>Regression test:</strong> <code>regress/cgen/bug-0076-str-eq.ktest</code>; <code>run/intern.kl</code> compares texts with <code>==</code> and <code>!=</code> on every compiler and sanitizer.</li>
+</ul>
+<h3 id="bug-0075-a-match-in-tail-position-on-a-call-returning-an-owning-enum-used-an-undeclared-drop-flag">BUG-0075: a match in tail position on a call returning an owning enum used an undeclared drop flag</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-29, in KEEL-128, running std.intern(3)'s example · <strong>Severity:</strong> S2 (a valid program failed to build, with C0001; present before KEEL-128)</li>
+<li><strong>Symptom:</strong> <code>match make() { Ok(h) =&gt; { var g = h ... } Err(_) =&gt; ... }</code> as a block's last expression, where <code>make</code> returns an enum that may own a value an arm moves out, generated C that set the subject's drop flag <code>t_N</code> without declaring it.</li>
+<li><strong>Root cause:</strong> drops.cpp declares a statement's temporaries' flags before the statement (<code>stmt</code>). A block's value is not a statement: its temporaries' scope was closed by <code>close</code>, which dropped them but never declared their flags.</li>
+<li><strong>Fix:</strong> <code>close</code> declares the flags of the temporaries of every scope it closes, before the value runs, as <code>stmt</code> does.</li>
+<li><strong>Regression test:</strong> <code>regress/own/bug-0075-tail-match-flag.ktest</code>: as a function's body and as a block's value, and each value dropped once.</li>
+</ul>
+<h3 id="bug-0072-on-this-machine-the-parse-benchmark-ran-9-over-its-c-in-cpu-time-the-jcc-erratum">BUG-0072: on this machine, the parse benchmark ran 9% over its C in CPU time: the JCC erratum</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-28, by <code>tools/ci/lane.sh bench</code> at the end of KEEL-112 · <strong>Severity:</strong> S3 (a performance gate failed; the instruction gate passed)</li>
+<li><strong>Symptom:</strong> parse ran 1.084 to 1.099 times its C in CPU time, in every run, across reboots. Its instructions were at 0.929, exactly as in the 2026-11-26 run that passed on time. Sort was over too, at 1.05 to 1.09.</li>
+<li><strong>Root cause:</strong></li>
+<li><strong>Not the code, not the work:</strong> cachegrind showed the same cache misses on both sides, and the same branch mispredictions for sort; the compiler from before BUG-0070 gave the same times.</li>
+<li><strong>The machine's microcode:</strong> an Intel Xeon whose JCC-erratum microcode slows jumps that cross or end on a 32-byte boundary.</li>
+<li><strong>The jump:</strong> Keel's sort has a backward <code>jmp</code> that ends exactly at one (0x13bd to 0x13c0), and Keel's parse has jumps in such places too.</li>
+</ul>
+<p>The session's machine has been one of these since the reboots. C's builds happened to have their hot jumps elsewhere.
+- <strong>Fix:</strong> on x86-64, <code>bench/run.py</code> builds both sides with <code>-Wa,-mbranches-within-32B-boundaries</code> for time runs, when the assembler accepts it, and records it as <code>cflags</code> (<code>--no-jcc-pad</code> turns it off). Parse went from 1.099 to 0.996, and the other benchmarks to 0.98 to 1.02. Users' builds are unchanged, as the project lead decided. Sort keeps a smaller gap of its own, split off as BUG-0073.
+- <strong>Regression test:</strong> the bench lane's time gate; <code>bench/checksums</code> still builds every program.</p>
+<h3 id="bug-0071-the-parser-overflowed-its-stack-on-deep-types-type-arguments-patterns-and-nested-impls">BUG-0071: the parser overflowed its stack on deep types, type arguments, patterns and nested impls</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-28, in KEEL-112, porting the parser to Keel: keelc's version must prove that every recursion ends, and three of the C++ recursions had nothing to bound them · <strong>Severity:</strong> S1 (a segfault in the compiler on a one-line program; PARSE-003 says every input gives a tree; since KEEL-012 for types, W3 for patterns and impls)</li>
+<li><strong>Symptom:</strong> <code>keel check</code> crashed (exit 139) on any of:</li>
+<li><code>fn f(x: &amp; &amp; &amp; … u8) {}</code> with 100 000 <code>&amp;</code>;</li>
+<li><code>Option&lt;Option&lt;…&gt;&gt;</code> 100 000 deep;</li>
+<li>a match arm <code>A(A(…))</code> 100 000 deep;</li>
+<li>100 000 lines of <code>impl A {</code> or <code>trait A {</code>, indented so that none closes the one before.</li>
+<li><strong>Root cause:</strong> the nesting limit (P0006, 256 levels) was checked in expressions, prefix operators, blocks and <code>if</code> chains. <code>type()</code>, <code>pattern()</code> and the item loops of impls and traits recurse without passing through any of them. The fuzzer mutates real files and never built such a nest.</li>
+<li><strong>Fix:</strong> each of the three counts a level and checks the limit, as blocks do. Over the limit it reports P0006 once and skips the over-deep region, so the enclosing levels unwind without more errors. An impl's or trait's body counts as one level, the way a block's does. Below the limit nothing changes: every repository and fuzz-corpus file parses as before, as the old binary showed on 13,386 runs.</li>
+<li><strong>Regression test:</strong> <code>regress/parse/bug-0071-deep.ktest</code> (all five inputs give exactly one P0006), the deep-nesting edges of <code>tools/selfhost/lexdiff.py</code>, and mutations B1, B2 and B4 of KEEL-112. B3, dropping the impl's own check, is equivalent: the impl's header type is checked at the same depth before its body, so that check always fires first. keelc's parser has the same limits, and proves that it terminates.</li>
+</ul>
+<h3 id="bug-0070-the-hashmap-benchmark-executed-127-more-instructions-than-its-c-over-the-5-gate">BUG-0070: the hashmap benchmark executed 12.7% more instructions than its C, over the 5% gate</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-28, by <code>tools/ci/lane.sh bench</code> at the end of KEEL-111 · <strong>Severity:</strong> S3 (a performance gate failed; CPU time was within it at 1.012; since KEEL-095)</li>
+<li><strong>Symptom:</strong> hashmap ran 1,246M instructions in Keel and 1,105M in C, a ratio of 1.127 against BENCH-002's 1.05. Nearly all of the gap was in std.map's <code>find</code>, at 797M against C's 688M.</li>
+<li><strong>Root cause:</strong> two things in how cgen lowers <code>match</code>, both visible in the probe loop's machine code:</li>
+<li>it tested the last arm's tag even though T0005 makes that arm the only one left: two instructions per full slot, <code>cmp $2</code> and a branch to <code>keel_unreachable()</code>;</li>
+<li>it copied <code>*self.slots.get(p)</code> before testing it, so the C compiler loaded the key on every probe, Empty ones included, not just in the arm that binds it.</li>
+</ul>
+<p>It was missed because <code>bench/history.json</code> had hashmap's instructions only from before KEEL-095's last changes. Instructions were not measured again after them.
+- <strong>Fix:</strong> both are in docs/architecture/09-codegen.md section 10.
+  - An unguarded last arm is the untested default. T0005 counts the unguarded arms only, so a value no earlier arm took matches that arm.
+  - <code>match *r</code> and <code>match r</code>, for a reference <code>r</code> and no guards, read through <code>r</code> instead of copying <code>*r</code>. With no guard, the program runs no code between the first test and the last binding.</p>
+<p>Hashmap is now 1,133M against 1,105M (1.026), and the instructions run is recorded. The other benchmarks are unchanged.
+- <strong>Regression test:</strong> <code>run/match-codegen.kl</code> on the whole matrix; <code>cgen/match: a subject behind a reference is read through it, unless an arm has a guard</code>; the updated <code>regress/cgen/shapes.ktest</code> and <code>cgen/match: an if-chain on a copy…</code>; and the bench lane's instruction gate. Mutations M1 to M6 are all caught.</p>
+<h3 id="bug-0069-smt-replaymust_pass-failed-on-a-loaded-machine-keels-timeout-not-a-wrong-query">BUG-0069: smt-replay/must_pass failed on a loaded machine: keel's timeout, not a wrong query</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-28, in KEEL-111's preset run (dev, <code>ctest -j3</code>): one failure in 8 s, then it passed on its own rerun · <strong>Severity:</strong> S4 (a flaky test; nothing wrong in keel; since KEEL-039)</li>
+<li><strong>Symptom:</strong> "keel says unknown, z3 says unsat" for <code>bitvector.kl</code>'s <code>mask_is_remainder</code>. It reproduced with eight replays at once on two cores: 13 of 16 runs failed.</li>
+<li><strong>Root cause:</strong> the obligation takes 240 to 320 ms alone (20 runs), and keel's default timeout is 2 s. Eight provers on two cores use up the margin, so keel gives up and records <code>unknown</code>. The z3 binary then replays the file later, alone, and proves it. The test checks that the printed query means what keel asked, but it was also measuring the machine's load.</li>
+<li><strong>Fix:</strong> <code>smt-replay.sh --proven</code>, which <code>must_pass.ktest</code> uses, gives each query 20 s. Both sides get it, because the <code>.smt2</code> sets the timeout keel was asked with. The must_fail and map replays keep keel's 2 s, since some of their queries are meant to give up.</li>
+<li><strong>Regression test:</strong> <code>smt-replay/must_pass.ktest</code> itself. Under the same load, 16 of 16 runs passed.</li>
+</ul>
+<h3 id="bug-0068-a-field-moved-out-through-a-reference-and-put-back-was-dropped-as-it-was-put-back">BUG-0068: a field moved out through a reference and put back was dropped as it was put back</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-28, in KEEL-111, while looking at why BUG-0066 went unseen: building the must-pass ownership cases for the drop checker · <strong>Severity:</strong> S1 (generated code dropped a value twice; with a heap-owning type, a double free; since KEEL-091)</li>
+<li><strong>Symptom:</strong> keel-ownership(7) MOVES allows <code>let t = p.a</code> with <code>p: &amp;mut Pair</code> when the next statement puts a value back (<code>p.a = v</code>). The elaborated program dropped the old <code>p.a</code> before that write. That was the value <code>t</code> held, so it was dropped again when <code>t</code> went. A release build ran it: four drops for three values. An assertion build stopped with "drops <code>(*_1).0</code>, which was dropped". <code>*r</code> and <code>a[k]</code> were right. <code>ps[k].a</code> was wrong in the same way.</li>
+<li><strong>Root cause:</strong> drop elaboration (06-ownership.md section 12) tracks a local's own fields by path. A place it cannot track, <code>*r</code> or <code>a[k]</code>, is marked <em>vacated</em> when it is read as a value, and the write that refills it then drops nothing. The Field case never marked it. A field whose base is a reference (<code>p.a</code>, where <code>p</code> is dereferenced implicitly) or an index has no path, so its write assumed the old value was there.</li>
+<li><strong>Fix:</strong> a field read as a value with no path is vacated like <code>*r</code> (<code>drops.cpp</code>, the Field case of <code>expr</code>). The moves pass already requires such a move to be refilled by the same statement or the next one (MOVE-002).</li>
+<li><strong>Regression test:</strong> <code>regress/own/bug-0068-field-refill.ktest</code> builds and runs both forms, with each of eight values dropped exactly once and in order. <code>driver/erase: the must-pass ownership cases elaborate with each value dropped exactly once</code> runs the four must-pass ownership files through drop elaboration and the checker, unproven. Plus mutation C3 of KEEL-111.</li>
+<li><strong>Why nothing caught it:</strong> the same gap as BUG-0066. <code>moves-refill-ok.kl</code> held the case, but as a <code>keel check</code> test the checker never saw it. The run tests of the refill rule moved out of <code>*r</code> and <code>a[k]</code>, never a field.</li>
+</ul>
+<h3 id="bug-0066-the-drop-checker-counted-a-structs-copy-field-as-moved-once-another-field-was-borrowed">BUG-0066: the drop checker counted a struct's Copy field as moved once another field was borrowed</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-28, in KEEL-111, building keelc/ with a dev (assertion) build · <strong>Severity:</strong> S2 (an internal compiler error on a valid program in assertion builds; release builds never run the checker; since KEEL-073)</li>
+<li><strong>Symptom:</strong> <code>keel build</code> stopped with "drops: fn main, bb0: drops <code>_2</code>, which may have moved or been dropped". The smallest case is a struct <code>L { pos: usize, items: Vec&lt;u8&gt; }</code> with <code>lx.items.len()</code> called on it and nothing moved. The first reduction blamed an <code>ensures</code> on <code>L.new</code>, but the case without one fails too.</li>
+<li><strong>Root cause:</strong> the drop checker (06-ownership.md section 12) follows each value as a tree of parts. A place inside a value (<code>&amp;lx.items</code>) splits the value's part into one part per field. The split gave a field that needs no drop (<code>pos</code>) the answer "not there", meaning that it has nothing to drop. When the whole value was dropped, the checker asked whether all of its parts were there, and <code>pos</code> said no.</li>
+<li><strong>Fix:</strong> a split tracks only the fields that need dropping. A Copy field holds nothing that could be there or not, and no path reaches it: <code>need()</code> and <code>gone()</code> stop before it.</li>
+<li><strong>Regression test:</strong> <code>regress/own/bug-0066-copy-field.ktest</code> builds and runs the reduced program in every preset, plus mutation C1 of KEEL-111.</li>
+<li><strong>Why nothing caught it:</strong> the regress suite's drop cases run <code>keel check</code>, which never runs the checker. Only programs built in a dev preset reached it, and none of them borrowed a field of a struct that had a Copy field. Now the must-pass ownership cases go through it too (see BUG-0068), and doing that found BUG-0068.</li>
+</ul>
+<h3 id="bug-0065-two-forms-of-main-and-stdios-file-functions-were-documented-but-not-built">BUG-0065: two forms of main, and std.io's file functions, were documented but not built</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-27, in KEEL-110, by the self-hosting gap audit · <strong>Severity:</strong> S3 (a documented feature missing: <code>fn main() -&gt; i32</code> and <code>fn main(args: &amp;[str]) -&gt; i32</code> gave "has no <code>fn main()</code> to build" (C0002), and <code>io.read_file</code> gave T0004; since KEEL-024 and KEEL-054)</li>
+<li><strong>Symptom:</strong> keel-functions(7) ENTRY POINT listed three forms of <code>main</code>, and std.io(3) listed <code>read_line</code>, <code>read_file</code> and <code>write_file</code>. Only <code>fn main()</code> and std.io's print functions existed.</li>
+<li><strong>Root cause:</strong></li>
+<li>the pages were written ahead of the features (manual first), and nothing tested their tagged examples;</li>
+<li>cgen took only <code>fn main()</code> returning <code>()</code>, and the runtime's C <code>main</code> returned 0 whatever happened.</li>
+<li><strong>Fix:</strong></li>
+<li>the two <code>main</code> forms are built (cgen's <code>entry_point</code>, and the runtime's <code>keel_args</code>, which checks each argument is UTF-8, and <code>keel_exit</code>);</li>
+<li>files are std.fs(3);</li>
+<li>std.io(3) marks <code>read_line</code> as KEEL-127's.</li>
+<li><strong>Regression test:</strong> <code>run/main-forms.ktest</code>, <code>run/fs.kl</code>, <code>cbmc/rt-utf8.ktest</code>.</li>
+</ul>
+<h3 id="bug-0064-a-trigger-with-an-if-in-it-made-z3-refuse-a-query-and-a-refused-part-crashed-keel">BUG-0064: a trigger with an <code>if</code> in it made Z3 refuse a query, and a refused part crashed keel</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-27, in KEEL-110, proving std.str's <code>push_u64</code> · <strong>Severity:</strong> S2 (a segfault in <code>keel prove</code>; before it, V0011 on a provable obligation, and a Z3 warning on standard output; since KEEL-031)</li>
+<li><strong>Symptom:</strong> <code>keel prove</code> on a program that called <code>push_u64</code> died with SIGSEGV inside Z3 (<code>Z3_mk_and</code>). Once the crash was fixed, the same queries came back "z3 rejected the query: invalid pattern".</li>
+<li><strong>Root cause:</strong> two faults.</li>
+<li><strong>The trigger.</strong> A quantifier is given its trigger where it is written, from terms that can be patterns (vc's <code>matchable</code>). A lemma's <code>ensures</code> such as <code>forall i in 0..decimal(n).len: … decimal(n)[i] …</code> is then substituted at each call. Substituting <code>n := m / 10</code> put the <code>if</code> of Keel's truncating division inside the trigger, and Z3 refuses a pattern with an <code>if</code> in it.</li>
+<li><strong>The crash.</strong> Z3 returns a null term for a part it refuses. The Z3 backend went on building on it, so the next <code>Z3_mk_and</code> dereferenced the null. The error handler had recorded the reason, but it was only read after the whole query was built.</li>
+<li><strong>Fix:</strong></li>
+<li><code>Logic::make</code>, which every term goes through, drops a quantifier's triggers when any of them cannot be a pattern, and the solver then chooses. The SMT-LIB that <code>--smt-out</code> prints and what Z3 is given stay the same.</li>
+<li>The Z3 backend builds nothing on a null part, so the query is V0011 with Z3's reason.</li>
+<li><strong>Regression test:</strong></li>
+<li>unit tests "a quantifier keeps only a trigger that can be a pattern (BUG-0064)" (logic) and "a part Z3 rejects makes the query Unknown with Z3's reason, not a crash (BUG-0064)" (smt);</li>
+<li><code>proofs/must_pass/decimal.kl</code>.</li>
+</ul>
+<h3 id="bug-0061-cvc5-corrupted-the-heap-when-keel-ran-it-on-several-threads-at-once">BUG-0061: cvc5 corrupted the heap when keel ran it on several threads at once</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-26, in KEEL-093, running <code>tools/ci/cross_check.py</code> (the nightly lane) · <strong>Reproduced and fixed:</strong> 2026-11-27, in KEEL-110 · <strong>Severity:</strong> S2 (a crash of <code>keel prove --cross cvc5</code> or <code>--stability</code> with cvc5; no wrong verdict was seen; since KEEL-043)</li>
+<li><strong>Symptom:</strong> a rare abort: glibc's <code>free(): invalid pointer</code> in the nightly lane, then <code>malloc(): unaligned fastbin chunk detected</code> in the unit test <code>smt/cvc5 from many threads at once</code>. That test ran in KEEL-110's mutation run with eight jobs, and again in about 1 in 25 runs with three provers loading the machine. It never failed on an idle machine, which is why it was not reproduced in KEEL-093.</li>
+<li><strong>Root cause:</strong> cvc5 1.3.1 is not safe with solver instances built and run on several threads at once, even when each has its own term manager, as keel's do. The backtrace is heap corruption found in CaDiCaL's constructor during <code>cvc5_assert_formula</code>. The library itself is not instrumented, so ASan in keel's code saw nothing. Upstream has an open report of the same: cvc5/cvc5#10256, "CVC5 crashes when using multiple solver instances in parallel". KEEL-093's first suspect, cvc5's string buffers, was not it: they are thread-local.</li>
+<li><strong>Fix:</strong> <code>Cvc5Solver::check</code> takes one process-wide mutex, so cvc5 runs one check at a time. Z3 is unaffected. cvc5 only cross-checks and replays, so the lost parallelism is small. Remove the lock when an upstream release fixes #10256 and the stress test passes under load without it.</li>
+<li><strong>Regression test:</strong> <code>smt/cvc5 from many threads at once: every model's values right</code>. 160 runs under load pass with the lock, where it failed by about the 25th run without it.</li>
+</ul>
+<h3 id="bug-0059-paranoid-emitted-a-slice-check-that-gcc-rejects-under-werror">BUG-0059: --paranoid emitted a slice check that GCC rejects under -Werror</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-26, in KEEL-093, by run/str.kl's matrix (<code>-Wall -Wextra -Werror -pedantic</code>) · <strong>Severity:</strong> S3 (a correct program failed to build with --paranoid and those flags: C0001, exit 4; since KEEL-059)</li>
+<li><strong>Symptom:</strong> a slice from 0, <code>s[0..i]</code>, built with <code>--paranoid</code> under GCC's <code>-Wtype-limits</code> (in <code>-Wextra</code>) and <code>-Werror</code>, failed: "comparison of unsigned expression in '&lt; 0' is always false".</li>
+<li><strong>Root cause:</strong> the slice check was <code>lo &gt; hi || hi &gt; len</code>. With <code>lo</code> the literal 0, GCC folds <code>0 &gt; hi</code> into <code>hi &lt; 0</code> and warns that an unsigned value never is. No run test had sliced from 0 under --paranoid.</li>
+<li><strong>Fix:</strong> the check leaves out <code>lo &gt; hi</code> when <code>lo</code> is the literal 0 (<code>0 &gt; hi</code> cannot hold).</li>
+<li><strong>Regression test:</strong> <code>run/str.kl</code> (slices from 0, on every compiler and level, with --paranoid, under -Werror).</li>
+</ul>
+<h3 id="bug-0058-the-hir-validator-rejected-a-payload-of-a-type-it-could-not-see">BUG-0058: the HIR validator rejected a payload of a type it could not see</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-26, in KEEL-093, by <code>hir_validates_every_accepted_input</code> on std.str(3)'s example · <strong>Severity:</strong> S4 (a test-tool false alarm: keel itself loads std, so the type is known; since KEEL-055)</li>
+<li><strong>Symptom:</strong> checkdump checks one file without loading std. In <code>Ok(v) =&gt; Some(v)</code>, where <code>v</code> comes from a std function, <code>v</code>'s type is opaque, and the validator reported "a part typed {not yet typed} where the type wants T".</li>
+<li><strong>Root cause:</strong> the validator accepted an opaque value almost everywhere (indexing, operators), but not as an enum payload.</li>
+<li><strong>Fix:</strong> an opaque payload is accepted, as other opaque values are.</li>
+<li><strong>Regression test:</strong> <code>hir_validates_every_accepted_input</code> over the manual's examples, std.str(3)'s among them.</li>
+</ul>
+<h3 id="bug-0057-a-wrapping-operator-in-a-contract-did-not-wrap">BUG-0057: a wrapping operator in a contract did not wrap</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-25, in KEEL-105, by hand, proving the cheat-sheet example of keel-agents(7): <code>assert(w +% 10 == 4)</code> for a <code>u8</code> <code>w</code> of 250 was V0008, though <code>let r = w +% 10</code> and <code>assert(r == 4)</code> proved · <strong>Severity:</strong> S1 (unsound: <code>assert(w +% 10 == 260)</code> proved for that <code>u8</code>, a false fact the rest of the proof could build on; only in contracts and ghost code, where asserts are erased, so no compiled program computed a wrong value; since W1)</li>
+<li><strong>Symptom:</strong> in <code>requires</code>, <code>ensures</code>, <code>assert</code>, invariants, <code>spec fn</code>s, laws and ghost code, <code>+% -% *%</code> gave the unbounded result, or one wrapped at 32 bits, whatever the operands' type.</li>
+<li><strong>Root cause:</strong> the type checker gives arithmetic in specs the type <code>int</code> (keel-arith(7) TWO WORLDS) and did so for wrapping operators too. The prover wraps at the result type's width, and an <code>int</code>'s integer kind is the default (<code>i32</code>), so <code>u8 +% u8</code> wrapped modulo 2^32.</li>
+<li><strong>Fix:</strong> in spec and ghost code, a wrapping operator keeps its operands' machine type, as in code. Both sides must be one machine integer type (a literal takes the other's); on <code>int</code>, or on two types, it is T0001 with a help line. keel-arith(7) now says so. The prover asserts that what it wraps is a machine integer, so a regression is an internal error, not a wrong proof.</li>
+<li><strong>Regression test:</strong> <code>proofs/must_pass/wrap-in-spec.kl</code> (u8, i8, u16 and u32 in ensures, asserts and ghost code, and calls whose ensures wrap), <code>regress/types/T0001-wrap-in-spec.kl</code> (int, and two types), with mutations W1 and W2 of KEEL-105.</li>
+<li><strong>Law that would have caught it:</strong> none ran asserts. A law that every proven <code>assert</code> holds when the program runs, by compiling asserts as checks in a test build, would have caught this and any like it.</li>
+<li><strong>Mitigation for the class:</strong> the other operators with a width were checked the same way. Shifts already keep their type in contracts (<code>(a &lt;&lt; 1) == 400</code> for a <code>u8</code> is T0001), and bit operations are opaque outside <code>@bitvector</code> and right at 64 bits inside it (<code>(a | 1) == 0x100000001</code> proves, <code>(a &amp; a) == 0</code> does not). A build that runs asserts as checks is proposed for KEEL-043 (proof stability), which runs programs anyway.</li>
+</ul>
+<h3 id="bug-0056-the-pages-workflow-could-not-build-the-site-after-keel-101">BUG-0056: the Pages workflow could not build the site after KEEL-101</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-25, after KEEL-104, by reading <code>.github/workflows/pages.yml</code> while preparing the site for publishing · <strong>Severity:</strong> S3 (the published docs could not update; nothing in keel was wrong; since KEEL-101)</li>
+<li><strong>Symptom:</strong> <code>pages.yml</code> ran <code>tools/ci/lane.sh site</code> with only Python installed. Since KEEL-101 the site lane runs <code>keel doc --std</code> for std's API pages, so it needs a release keel, and the job would fail before uploading anything.</li>
+<li><strong>Root cause:</strong> KEEL-101 gave the CI site job (ci.yml) a release build, but the site is built twice, and the deploying copy in pages.yml was not changed with it.</li>
+<li><strong>Fix:</strong> pages.yml's build job now restores ccache, runs <code>lane.sh deps release</code> and <code>lane.sh build release</code>, then the site lane, as ci.yml's site job does (10 minutes, within CI-003).</li>
+<li><strong>Regression test:</strong> <code>ci_workflow_guardrails</code> still holds. No test runs the workflow itself: GitHub runs it, on the next push to main.</li>
+<li><strong>Law that would have caught it:</strong> none; the two workflows have no check that their site jobs agree.</li>
+<li><strong>Mitigation for the class:</strong> the site lane's header in tools/ci/lane.sh now says what it needs and names both workflows that run it, so a change to its needs reaches both.</li>
+</ul>
+<h3 id="bug-0055-keel-fmt-diagjson-printed-a-header-and-a-summary-for-each-file">BUG-0055: <code>keel fmt --diag=json</code> printed a header and a summary for each file</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-25, in KEEL-104, by reading the driver while making keel fmt's SARIF one log · <strong>Severity:</strong> S3 (machine-readable output broke its contract; nothing about any program was wrong; released since KEEL-100 gave keel fmt diagnostics)</li>
+<li><strong>Symptom:</strong> <code>keel fmt --diag=json dir</code> with two files gave two <code>{"schema":1,...}</code> headers and two summaries, each counting one file. keel-diagnostics(5) says exactly one header first and one summary last, so a consumer reading the last line saw only the last file's count.</li>
+<li><strong>Root cause:</strong> keel fmt formats each file with its own SourceMap and rendered each file's diagnostics as it went, and a renderer writes a whole stream per call.</li>
+<li><strong>Fix:</strong> <code>JsonLog</code> takes batches and writes one stream. keel fmt keeps one while it formats, as it keeps a <code>SarifLog</code> for <code>--diag=sarif</code>. <code>JsonRenderer</code> is one batch of it.</li>
+<li><strong>Regression test:</strong> <code>regress/fmt/json.ktest</code> (three files, two broken: one header, one summary of two, valid against the schema), and law DIAG-008 (batches add up), with mutations J1 and J2 of KEEL-104.</li>
+<li><strong>Law that would have caught it:</strong> the schema checker's line-structure check (<code>check_schema.py</code>) only ever saw the fixture's single batch. Any command that renders more than once would have failed it.</li>
+<li><strong>Mitigation for the class:</strong> a command that renders per unit gathers into a log; the driver tests for each machine format run a command over several files. Not fixed here: <code>keel fmt --check --diag=json</code> still prints file names among the JSON lines; <code>--diag=sarif</code> refuses <code>--check</code> for that reason.</li>
+</ul>
+<h3 id="bug-0054-a-generic-structs-invariant-never-proved">BUG-0054: a generic struct's invariant never proved</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-25, in KEEL-125, by hand, proving <code>struct Buf&lt;const N: usize&gt; { ... } invariant len &lt;= N</code> and then the same with a type parameter · <strong>Severity:</strong> S2 (correct programs refused; nothing unsound: the check could not pass, and the fact assumed from it said nothing about the instance's fields; released since KEEL-040 gave struct invariants and KEEL-027 generic structs)</li>
+<li><strong>Symptom:</strong> <code>struct W&lt;T&gt; { v: T, len: usize } invariant len &lt;= 5</code> and <code>W { v: 1u8, len: 0 }</code> was V0012, "the invariant of <code>W&lt;u8&gt;</code> may not hold when it is built". Every invariant of a generic struct that read a field failed wherever a value was built, passed or returned.</li>
+<li><strong>Root cause:</strong> the invariant was lowered once, its <code>self</code> of the generic type <code>W&lt;T&gt;</code>. The prover names a field's accessor after the struct's type, so the invariant asked about <code>W&lt;T&gt;.len</code> of the value, while the value's fields were <code>W&lt;u8&gt;.len</code>: two unrelated functions. A const parameter in the invariant had no value at all.</li>
+<li><strong>Fix:</strong> a generic struct's invariant is lowered again for each instance the program has, with the instance's arguments in place (as a generic function's body is), and the prover uses the instance's.</li>
+<li><strong>Regression test:</strong> <code>proofs/must_pass/const-generics.kl</code> (<code>Tagged&lt;T&gt;</code>, kept at two types) and <code>proofs/must_fail/const-generics.kl</code> (<code>Tagged&lt;T&gt;</code> broken; <code>B&lt;N&gt;</code> kept at 8, broken at 3), with mutation L3 of KEEL-125.</li>
+<li><strong>Law that would have caught it:</strong> VC-001's corpus had no generic struct with an invariant. Any one would have.</li>
+<li><strong>Mitigation for the class:</strong> what is lowered once for a generic (an invariant, a <code>where</code>) is checked to be in an instance's terms wherever the prover reads it; the HIR validator now checks each instance invariant's <code>self</code> is that instance.</li>
+</ul>
+<h3 id="bug-0053-keel-run-refused-a-build-option-by-suggesting-that-same-option">BUG-0053: <code>keel run</code> refused a build option by suggesting that same option</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-24, in KEEL-084, by hand, trying <code>keel run --target</code> · <strong>Severity:</strong> S3 (a misleading message; nothing built or proven wrongly; released since KEEL-059)</li>
+<li><strong>Symptom:</strong> <code>keel run m.kl --target=x</code> said <code>unknown option `--target=x` for `keel run`; did you mean `--target`?</code>, and the same for <code>--emit</code> and <code>-o</code>, under <code>keel run</code> and <code>keel test</code>. The suggestion was the option it had just refused.</li>
+<li><strong>Root cause:</strong> build's own options are parsed only for <code>keel build</code>, but <code>known_for()</code> lists them for every building command, so the did-you-mean search found the refused option itself, at distance 0.</li>
+<li><strong>Fix:</strong> a build-only option given to <code>keel run</code> or <code>keel test</code> is refused by name: <code>-o` is for `keel build`, not `keel test</code>.</li>
+<li><strong>Regression test:</strong> <code>driver/keel build and keel run: their options, and the targets</code> (with mutation D7 of KEEL-084).</li>
+<li><strong>Law that would have caught it:</strong> none. A did-you-mean that offers back the word it refused is never useful; the driver's tests now refuse <code>--target</code> under <code>keel run</code> and <code>-o</code> under <code>keel test</code>.</li>
+<li><strong>Mitigation for the class:</strong> a refusal is tested for every option the command does not take, not only for unknown words.</li>
+</ul>
+<h3 id="bug-0024-forall-self-true-crashed-keel-check-and-parse-009-once-in-a-long-while">BUG-0024: <code>forall (self): true</code> crashed <code>keel check</code> (and PARSE-009, once in a long while)</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, as a PARSE-009 segfault in one full <code>-j8</code> run during KEEL-022. It was not reproduced in 12 runs of 10k cases or under ASan, and stayed open for two tickets. It recurred in the clang preset's final run for KEEL-050. Looping that binary caught it on run 38 with the seed kept, and the seed crashed every time. · <strong>Severity:</strong> S1 (a crash in the compiler on a one-line program)</li>
+<li><strong>Symptom:</strong> a segfault in the AST walker. Minimal input: <code>spec fn s() -&gt; bool = forall (self): true</code>. <code>keel check</code> crashed in the resolver and type checker too, since every stage read the binder's type.</li>
+<li><strong>Root cause:</strong> <code>params()</code> serves function and quantifier binders alike, and accepts <code>self</code> (a method's receiver), which has no type. A quantifier's binders are <code>name: type</code> (keel-spec(7)), so every later stage dereferences their type unguarded. The law found it by a chain: an edit turned a binder list into <code>forall ( } : int, ...</code>, and recovery skipped forward into a later <code>[1, self]</code>, whose <code>self</code> became a "parameter". The failure was deterministic given the seed. It was rare (about 1 in 40 runs of 10k cases), not load-dependent: both sightings came in full-suite runs only because that is where PARSE-009 runs most.</li>
+<li><strong>Fix:</strong> a quantifier's <code>params(/*allow_self=*/false)</code>: there <code>self</code> is P0002 ("expected a parameter name or <code>)</code>, found <code>self</code>"), one message, and the binder list holds only typed binders.</li>
+<li><strong>Regression test:</strong></li>
+<li><code>regress/parse/quantifier-self.kl</code> runs every stage</li>
+<li><code>tests/fuzz/parse/regressions/quantifier-self-binder</code> is replayed in every build</li>
+<li>with the fix reverted, both fail, the replay with a segfault</li>
+<li>the crashing seed passes on the clang build</li>
+<li><strong>Law that would have caught it:</strong> PARSE-003 (totality), had the fuzzers produced <code>forall (self)</code>. PARSE-009 did, at a low rate.</li>
+<li><strong>Mitigation for the class:</strong></li>
+<li><strong>Rare crashes must be chased, not filed.</strong> The seed was lost twice because ctest's log did not keep the output. Rerunning the same binary in a loop, saving the output of any crash, found it within 40 runs. That loop is now the procedure for an unreproduced law crash (<code>tools/ci/lane.sh</code> has no target for it yet; noted in OPEN_QUESTIONS Q-13).</li>
+<li><strong>Shared parsing helpers need per-caller rules.</strong> <code>params()</code> had one caller, then three. Each new caller of a helper must state what it may return.</li>
+<li><strong>Fuzz the whole front end.</strong> The parse fuzz target walks only trees that parsed cleanly, and stops at the parser. A <code>check</code> target running every stage (as <code>keel check</code> does) would have reached the resolver and checker crashes directly. Noted as Q-13's second part.</li>
+</ul>
+<h3 id="bug-0035-a-mut-inside-an-argument-did-not-make-the-caller-forget">BUG-0035: a <code>&amp;mut</code> inside an argument did not make the caller forget</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-20, in KEEL-042, writing its soundness tests · <strong>Severity:</strong> S1 (a false proof)</li>
+<li><strong>Symptom:</strong> <code>let b = set(Some(&amp;mut v))</code> left the prover sure <code>v</code> was unchanged, so <code>ensures result == 1</code> with <code>v</code> returned proved. A <code>set</code> that passes the payload on to a <code>&amp;mut</code> function (<code>Some(r) =&gt; bump(r)</code>) changes <code>v</code>.</li>
+<li><strong>Root cause:</strong> the call rule (KEEL-040) made only a direct <code>&amp;mut</code> argument's root unknown after a call. A second-class argument with a <code>&amp;mut</code> inside it, such as an <code>Option&lt;&amp;mut u32&gt;</code> or a variable holding one, was treated as a plain value.</li>
+<li><strong>Fix:</strong> after a call, every argument whose parameter type has a <code>&amp;mut</code> in it, other than a direct <code>&amp;mut</code> parameter (which the callee's <code>ensures</code> describe), makes every local it may point into unknown (<code>after_call</code>, with <code>points_</code>).</li>
+<li><strong>Regression test:</strong> <code>proofs/must_fail/references-soundness.kl</code> <code>mut_inside_an_argument</code>; <code>proofs/must_pass/references.kl</code> <code>keeps_what_no_mut_reaches</code> (no more than that is forgotten).</li>
+<li><strong>Law that would have caught it:</strong> a law that every local a call may reach is unknown after it unless an <code>ensures</code> says otherwise. KEEL-075's validator should check the reach sets on KIR.</li>
+<li><strong>Mitigation for the class:</strong> "what a call may change" is computed in one place (<code>roots</code>) from types, not from argument shapes.</li>
+</ul>
+<h3 id="bug-0052-a-trusted-blocks-tail-expression-was-not-walked-by-the-prover">BUG-0052: a trusted block's tail expression was not walked by the prover</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-080, by mutation V3 surviving its trap · <strong>Severity:</strong> S3 (proofs that should pass failed, and calls in the tail were not seen; nothing accepted wrongly; never released)</li>
+<li><strong>Symptom:</strong> <code>trusted { claim(x) }</code>, with the call as the block's last expression, left no trace in the proof. A trap meant to catch a mutant that keeps facts from inside a block still failed with the mutant in place, because no fact from the tail ever arrived.</li>
+<li><strong>Root cause:</strong> <code>trusted_block()</code> walked the block's statements only. A block's tail is <code>kids[0]</code>, which <code>block()</code> evaluates and <code>trusted_block()</code> copied the loop from without it.</li>
+<li><strong>Fix:</strong> the tail is walked too, inside the trusted context, before the block's writes are made unknown.</li>
+<li><strong>Regression test:</strong> <code>proofs/must_fail/trusted-soundness.kl</code> <code>leak</code> (with mutation V3 of KEEL-080).</li>
+<li><strong>Law that would have caught it:</strong> none; mutation testing did.</li>
+<li><strong>Mitigation for the class:</strong> a block walker that does not reuse <code>block()</code> must handle the tail, and its mutants need a trap whose effect is in the tail.</li>
+</ul>
+<h3 id="bug-0051-a-write-through-a-raw-pointer-left-the-prover-sure-the-local-was-unchanged">BUG-0051: a write through a raw pointer left the prover sure the local was unchanged</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-080, probing the trusted-block rule before closing the ticket · <strong>Severity:</strong> S1 (a false proof; never released)</li>
+<li><strong>Symptom:</strong> <code>var x: u8 = 1; trusted { let p = &amp;mut x as *mut u8; *p = 7 }; x</code> proved <code>ensures result == 1</code>, and the program returned 7. Making the pointer in one trusted fn (<code>addr(&amp;mut x)</code>), setting <code>x = 1</code>, then writing through it in a later block, a trusted fn or a verified wrapper of one proved the same.</li>
+<li><strong>Root cause:</strong> the block rule made unknown only what the block assigns by name and writes through a reference. A pointer write names no local, and a pointer carries no borrow, so it may write a local long after the <code>&amp;mut</code> it came from has ended.</li>
+<li><strong>Fix:</strong> each function's exposed locals (every root of a <code>&amp;mut</code> it takes, and its <code>&amp;mut</code> parameters) get new values after every trusted block and every call of a function that may run trusted code, computed over the call graph (<code>writers()</code>, <code>expose()</code>; keel-trusted(7) "What a pointer may write"). Decided with the user: address-taken locals, not the trusted code's promise alone.</li>
+<li><strong>Regression test:</strong> <code>proofs/must_fail/trusted-soundness.kl</code> <code>same_block</code>, <code>later_block</code>, <code>reassigned</code>, <code>through_wrapper</code>; <code>proofs/must_pass/trusted.kl</code> <code>unreached</code> (a local with no <code>&amp;mut</code> keeps its facts, and a trusted fn's <code>ensures</code> about its <code>&amp;mut</code> argument still hold).</li>
+<li><strong>Law that would have caught it:</strong> a law that after trusted code every local a pointer may reach is unknown. The VC has no notion of reach for pointers, so none was written.</li>
+<li><strong>Mitigation for the class:</strong> every new way to write memory is checked against "what the prover thinks is unchanged", with a must_fail trap for each path a write can take (same block, later block, callee, transitive callee).</li>
+</ul>
+<h3 id="bug-0050-a-generics-t-parameter-could-not-take-an-array-argument">BUG-0050: a generic's <code>&amp;[T]</code> parameter could not take an array argument</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-092, writing <code>slice.sort(&amp;mut a)</code> · <strong>Severity:</strong> S2 (valid programs rejected; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> with <code>a: [u32; 6]</code>, <code>slice.sort(&amp;mut a)</code> was T0001 twice: "a type argument of this call cannot be inferred", and "expected <code>&amp;mut [{error}]</code>". A concrete <code>fn show(a: &amp;[u32])</code> took <code>&amp;a</code> fine.</li>
+<li><strong>Root cause:</strong> <code>unify()</code> binds type parameters by matching type shapes, kind for kind. An array is not a slice, so <code>[u32; 6]</code> against <code>[T]</code> bound nothing, although the argument coerces.</li>
+<li><strong>Fix:</strong> a slice pattern binds its element from an array's element.</li>
+<li><strong>Regression test:</strong> <code>regress/types/data/array-to-slice.kl</code>; <code>run/slice.kl</code>.</li>
+<li><strong>Law that would have caught it:</strong> none. The typed generator writes no generic calls with array arguments.</li>
+<li><strong>Mitigation for the class:</strong> each coercion the checker allows at a call (array to slice, <code>&amp;mut</code> to <code>&amp;</code>) is checked against inference as well as against the parameter.</li>
+</ul>
+<h3 id="bug-0049-keel-solved-its-quantifiers-at-weight-0-while-the-smt-lib-it-printed-meant-weight-1">BUG-0049: keel solved its quantifiers at weight 0, while the SMT-LIB it printed meant weight 1</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-092, chasing why heap sort timed out in keel but not in <code>z3</code> on the same <code>--smt-out</code> query · <strong>Severity:</strong> S3 (proofs failed that should pass; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> obligations that the <code>z3</code> binary proved in 0.03 s from <code>keel prove --smt-out</code> timed out in <code>keel prove</code>, even at 30 s.</li>
+<li><strong>Root cause:</strong> <code>Z3_mk_quantifier_const</code> was called with weight 0. The printed SMT-LIB gives no weight, which is Z3's default of 1. Weight 0 makes every instance free, so chains of instances are never held back. keel's in-process queries were not the queries it printed, which the smt-replay tests check.</li>
+<li><strong>Fix:</strong> weight 1 in the API, as printed.</li>
+<li><strong>Regression test:</strong> <code>proofs/must_pass/slice.kl</code> (sift_down's proofs time out at weight 0); mutation S1 of KEEL-092.</li>
+<li><strong>Law that would have caught it:</strong> a law that keel's verdict and the <code>z3</code> binary's on the printed query agree. smt-replay checks this, but only for queries both find easy, so weight 0 never showed there.</li>
+<li><strong>Mitigation for the class:</strong> the query keel prints is built from the same settings as the one it solves. Every solver parameter is named in one place, and the printer writes each of them.</li>
+</ul>
+<h3 id="bug-0048-calls-inside-quantifiers-were-less-known-than-outside">BUG-0048: calls inside quantifiers were less known than outside</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-092, proving that a swap keeps every count · <strong>Severity:</strong> S3 (proofs failed that should pass; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> three cases failed, each correct:</li>
+<li><code>ensures forall (x: u32): count(a, x, n) == count(a, x, n - 1) + ...</code>, with <code>count</code> recursive;</li>
+<li><code>forall i in 0..a.len: a[i].cmp(&amp;a[i]) != Greater</code>, V0011 "the prover cannot reason about this yet";</li>
+<li><code>reveal slice.le</code>, which changed nothing for a generic spec function's instance.</li>
+<li><strong>Root cause:</strong> three gaps.</li>
+<li>A spec call inside a quantifier was replaced by its body with no defining fact, so <code>count(a, x, n)</code>'s body and the separate call <code>count(a, x, n - 1)</code> never met. Outside quantifiers each expansion records <code>app == body</code>. keel-spec(7) claimed that inside a quantifier "a call unfolds once".</li>
+<li>A pure function of another module, called inside a quantifier, needed a fresh name for its result, which a quantifier cannot have.</li>
+<li>Fuel was keyed by the instance's <code>DefId</code>; <code>reveal</code> names the generic's.</li>
+<li><strong>Fix:</strong></li>
+<li>Inside a quantifier the definition is stated too, quantified over the enclosing binders it mentions and triggered by the call.</li>
+<li>A pure call there is its value, the term its laws are about.</li>
+<li>An instance knows its generic (<code>Function::generic</code>), and fuel is looked up by either.</li>
+<li><strong>Regression test:</strong> <code>regress/prove/quantifiers-092.kl</code>; mutations Q1 to Q3 of KEEL-092.</li>
+<li><strong>Law that would have caught it:</strong> a law that a quantifier's body proves what the same body proves for a fixed fresh value. The generator writes no quantifiers.</li>
+<li><strong>Mitigation for the class:</strong> whatever the VC does for a term outside a quantifier, it does inside one, with the facts quantified, rather than leaving the term unknown.</li>
+</ul>
+<h3 id="bug-0047-after-a-match-what-an-arm-learned-and-which-arm-ran-were-forgotten">BUG-0047: after a <code>match</code>, what an arm learned and which arm ran were forgotten</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-092, proving binary search · <strong>Severity:</strong> S3 (proofs failed that should pass; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> with <code>match a[mid].cmp(x) { Less =&gt; { below(...); lo = mid + 1 } Greater =&gt; { above(...); hi = mid } Equal =&gt; return Some(mid) }</code>, the loop invariant after the match was V0006. Its counterexample had every element equal to <code>x</code>: the <code>Equal</code> case, which had returned.</li>
+<li><strong>Root cause:</strong> <code>join_arms</code> kept only each local's new version, picked by the arms' conditions. It dropped what each arm had learned (a lemma's ensures), and it did not say that one of the arms that went on had run. An <code>if</code> has kept both since KEEL-096.</li>
+<li><strong>Fix:</strong> after the join, <code>ran_i ==&gt; learned_i</code> for each arm that went on, and <code>ran_0 || ran_1 || ...</code>. <code>ran_i</code> is the arm's test and guard, with no earlier arm's.</li>
+<li><strong>Regression test:</strong> <code>regress/prove/match-arms.kl</code>; mutations M1 and M2 of KEEL-092.</li>
+<li><strong>Law that would have caught it:</strong> a law that a <code>match</code> proves what the <code>if</code> chain it stands for proves (keel-control(7)). The two are not compared.</li>
+<li><strong>Mitigation for the class:</strong> <code>match</code> and <code>if</code> join through one routine.</li>
+</ul>
+<h3 id="bug-0046-struct-equality-said-nothing-about-functions-of-the-values">BUG-0046: struct equality said nothing about functions of the values</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-092, proving insertion sort of a struct ordered by one field · <strong>Severity:</strong> S3 (proofs failed that should pass; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> from <code>forall k in 0..n: b[k] == a[k]</code> and <code>le(a[p], a[q])</code>, with <code>le</code> opaque, <code>le(b[p], b[q])</code> did not follow at a struct type. A counterexample gave the two slices different handles with equal fields.</li>
+<li><strong>Root cause:</strong> <code>==</code> on structs is field by field. A struct value is a handle, and nothing said that two handles with equal fields are one value, so a function of the handle could differ. A fact for every handle (<code>h == mk(fields of h)</code>) was tried and dropped: it left Z3 no model where a counterexample was wanted, and must_fail tests went from counterexamples to timeouts.</li>
+<li><strong>Fix:</strong> each struct equality the VC builds also states, for that pair, <code>fields equal ==&gt; a == b</code>, quantified over the enclosing binders it mentions. Only compared pairs are constrained.</li>
+<li><strong>Regression test:</strong> <code>regress/prove/quantifiers-092.kl</code> (<code>framed</code>); <code>proofs/must_pass/slice-structs.kl</code> at <code>Job</code> and <code>Ticket</code>; mutation B1 of KEEL-092.</li>
+<li><strong>Law that would have caught it:</strong> a congruence law: equal values give equal results of every function. The generator has no structs in contracts.</li>
+<li><strong>Mitigation for the class:</strong> any value the logic splits into parts (structs, shapes) states how the parts determine the whole wherever it is compared.</li>
+</ul>
+<h3 id="bug-0045-a-pub-law-about-a-pure-function-was-inert-where-it-was-imported">BUG-0045: a <code>pub</code> law about a pure function was inert where it was imported</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-092, stating what std.core's <code>cmp</code> of <code>u32</code> means · <strong>Severity:</strong> S3 (proofs failed that should pass; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> with <code>pub law third_at_most(x: u32): third(x) &lt;= x</code> in <code>lib</code>, where <code>third</code> is a pure <code>=</code> function, <code>law from_third_law(x: u32): third(x) &lt;= x + 1</code> in a module using <code>lib</code> was V0013.</li>
+<li><strong>Root cause:</strong> stating an imported law as a fact, a call of a pure function of the law's module went through the ordinary call path. It got a fresh constant equal to its value at the law's bound variables, outside the quantifier, so the fact was about nothing a call site has. Trait laws had been stated "as values" since KEEL-028. Imported laws had not, and no test used one about a pure function.</li>
+<li><strong>Fix:</strong> an imported law is stated as values too (<code>as_values_</code>).</li>
+<li><strong>Regression test:</strong> <code>regress/modules/proofs.ktest</code> (<code>from_third_law</code>); mutation L1 of KEEL-092.</li>
+<li><strong>Law that would have caught it:</strong> a law that an imported law's fact, instantiated at a call's arguments, matches the call's term. Laws are not generated.</li>
+<li><strong>Mitigation for the class:</strong> a law is stated as a fact in one routine, whatever kind of law it is.</li>
+</ul>
+<h3 id="bug-0044-an-integer-literal-past-u64max-in-a-contract-wrapped-silently-a-false-refutation-and-a-false-proof-waiting">BUG-0044: an integer literal past u64.MAX in a contract wrapped silently (a false refutation, and a false proof waiting)</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-091, stating <code>two_to(64) == 18446744073709551616</code> · <strong>Severity:</strong> S1 (a contract meant something other than what it said)</li>
+<li><strong>Symptom:</strong> <code>law p(): id(18446744073709551616) == 2 * id(9223372036854775808)</code> was V0013, "law may not hold". Where a literal is a mathematical <code>int</code> (a spec function's argument, a contract next to a <code>T: Int</code>), one of 2^64 or more took a different value. A contract comparing against it could prove what is false.</li>
+<li><strong>Root cause:</strong> the lexer keeps a literal's digits at any length, and <code>parse_int</code> reports <code>overflow</code> past 64 bits. The type checker refused an overflowing literal only when its type was a machine integer. For <code>int</code> it accepted the literal, and lowering stored the wrapped 64-bit value in the HIR.</li>
+<li><strong>Fix:</strong> an overflowing literal of type <code>int</code> is T0001, "larger than a literal can be: 18446744073709551615 (u64.MAX)", with help to write it as an expression. Nothing is wrapped.</li>
+<li><strong>Regression test:</strong> <code>regress/types/data/int.kl</code> (<code>law huge</code>) and <code>int-messages.ktest</code> (the message); mutation Y6 of KEEL-091.</li>
+<li><strong>Law that would have caught it:</strong> a law that a literal's HIR value is its digits, for every literal the checker accepts. The typed generator writes literals in machine ranges only.</li>
+<li><strong>Mitigation for the class:</strong> every place a literal's value leaves <code>parse_int</code> must look at <code>overflow</code>. A literal with no 64-bit value cannot be accepted at all.</li>
+</ul>
+<h3 id="bug-0043-a-block-whose-value-is-a-call-of-a-spec-function-lost-its-value">BUG-0043: a block whose value is a call of a spec function lost its value</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-091, writing std.num's contracts · <strong>Severity:</strong> S2 (valid programs stopped with an internal error; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> <code>spec fn g(x: int) -&gt; int = if x == 0 { 1 } else { t(x) }</code>, with <code>t</code> a spec function, stopped the compiler: "the HIR validator rejected the lowered program … a block without a value typed int". The same held in any contract or ghost code with a spec call as a block's last expression.</li>
+<li><strong>Root cause:</strong> lowering read any non-exec call in tail position as a lemma call, whose value is <code>()</code>, and made it a statement. A spec function's call is non-exec too.</li>
+<li><strong>Fix:</strong> only a call whose type is <code>()</code> becomes a statement; any other call stays the block's value.</li>
+<li><strong>Regression test:</strong> <code>regress/prove/spec-call-tail.kl</code> (a spec body, a braced body, both branches, and a contract); mutation W1 of KEEL-091.</li>
+<li><strong>Law that would have caught it:</strong> the HIR validator did. Its law (well-typed source lowers to valid HIR) is checked only on the generator's W1 programs, which have no spec functions.</li>
+<li><strong>Mitigation for the class:</strong> "what kind of call is this" is decided from the callee's kind and type, never from the mode alone.</li>
+</ul>
+<h3 id="bug-0042-somea-b-in-a-contract-of-a-generic-stopped-the-compiler">BUG-0042: <code>Some(a + b)</code> in a contract of a generic stopped the compiler</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-22, in KEEL-091, writing <code>checked_add</code>'s contract · <strong>Severity:</strong> S2 (valid programs stopped with an internal error; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> <code>ensures result == (if ... { Some(a + b) } else { None })</code> failed validation: "a part typed int where the type wants T". It failed with a concrete <code>u8</code> too.</li>
+<li><strong>Root cause:</strong> in a contract <code>a + b</code> is a mathematical <code>int</code>, which may stand where an integer type is expected. The validator's exemption compared the payload with the enum's generic parameter <code>T</code>, not with the instance's argument, so <code>int</code> against <code>T</code> failed.</li>
+<li><strong>Fix:</strong> <code>payload_fits</code> substitutes the instance's arguments into the generic payload type before the exemption.</li>
+<li><strong>Regression test:</strong> <code>proofs/must_pass/num.kl</code> (every checked operation's contract, at ten types); mutation H1 of KEEL-091.</li>
+<li><strong>Law that would have caught it:</strong> the same validator law as BUG-0043, on programs with generic enums in contracts.</li>
+<li><strong>Mitigation for the class:</strong> each rule about a generic type's parts substitutes the instance first.</li>
+</ul>
+<h3 id="bug-0041-a-function-of-a-generic-type-called-through-the-type-was-never-instantiated">BUG-0041: a function of a generic type, called through the type, was never instantiated</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-21, in KEEL-074, writing <code>Vec.new()</code> · <strong>Severity:</strong> S2 (valid programs rejected; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> with <code>impl&lt;T&gt; W&lt;T&gt; { fn mk(x: T) -&gt; W&lt;T&gt; }</code>, <code>let w: W&lt;u8&gt; = W.mk(1)</code> was T0001, "expected <code>W&lt;u8&gt;</code>, found <code>W&lt;T&gt;</code>", and the literal T0001 too. Every static function of a generic type was unusable; std's Option and Result have none, so nothing met it.</li>
+<li><strong>Root cause:</strong> a call's type arguments are found by <code>instance()</code>, from the expected type and the arguments (KEEL-027). Calls through a name reach it through the resolver's use. Calls through a type, <code>W.mk</code>, resolve as a field (<code>Typing::targets</code>), and that path called <code>associated()</code> and stopped, with the generic signature.</li>
+<li><strong>Fix:</strong> a call whose callee is such a target goes through <code>instance()</code> too, as a generic function does.</li>
+<li><strong>Regression test:</strong> <code>run/associated-generic.kl</code> (from the expected type, from an argument, and a function with no arguments at all); <code>must_pass/vec.kl</code> (<code>Vec.new()</code>).</li>
+<li><strong>Law that would have caught it:</strong> none generated generic types with static functions. The typed generator writes W1 programs.</li>
+<li><strong>Mitigation for the class:</strong> every way a call can name its callee goes through <code>instance()</code>.</li>
+</ul>
+<h3 id="bug-0040-two-methods-of-the-same-name-on-different-types-had-the-same-c-name">BUG-0040: two methods of the same name on different types had the same C name</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-21, in KEEL-028, writing <code>run/traits.kl</code>, where <code>Version</code> and <code>Letter</code> both implement <code>eq</code> · <strong>Severity:</strong> S2 (a valid program not compiled; nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> <code>keel run</code> on a program with <code>impl Eq for Version</code> and <code>impl Eq for Letter</code> failed in the C compiler with a redefinition of <code>keel_main_eq</code>. Inherent methods had the same problem (<code>impl A { fn f(&amp;self) }</code> and <code>impl B { fn f(&amp;self) }</code>).</li>
+<li><strong>Root cause:</strong> <code>mangled()</code> built a function's C name from its module, its name and its instance's type arguments. A method's type was not part of it. Every earlier program had distinct method names in a module.</li>
+<li><strong>Fix:</strong> <code>hir::Function::owner</code> is the impl's type, and <code>mangled()</code> puts it before the name (<code>keel_main_Version__eq</code>).</li>
+<li><strong>Regression test:</strong> <code>run/traits.kl</code> (two <code>eq</code>s, run on every compiler and level of the matrix); mutation C1 of KEEL-028.</li>
+<li><strong>Law that would have caught it:</strong> a law that distinct HIR functions have distinct C names. The backend has none; <code>typed_gen</code> writes no methods.</li>
+<li><strong>Mitigation for the class:</strong> the C name is derived from everything that identifies a function (module, owner, name, instance), so two functions in a module can share a C name only if they share all of those.</li>
+</ul>
+<h3 id="bug-0039-a-definition-in-one-branch-lent-its-types-range-to-every-path-false-proofs">BUG-0039: a definition in one branch lent its type's range to every path (false proofs)</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-21, in KEEL-027, by the proofs lane's mutation testing: a mutant that made <code>digit</code>'s contract stronger (<code>c &lt; 47</code> for <code>c &lt; 48</code>), and so false, still proved · <strong>Severity:</strong> S1 (false proofs, in ordinary code, since W1)</li>
+<li><strong>Symptom:</strong> a branch that defines a value with machine arithmetic, <code>if c &gt;= 48 &amp;&amp; c &lt;= 57 { let x = c - 48; ... }</code>, made <code>c &gt;= 48</code> known on every path. So <code>ensures result == 0 ==&gt; c &gt; 57</code> proved, though the <code>else</code> branch returns 0 for <code>c = 10</code>. The same went for a struct field (<code>P { x: c - 47 }</code>) and a variant payload (<code>Some(c - 48)</code>, <code>Ok(c - 48)</code>).</li>
+<li><strong>Root cause:</strong> the prover keeps two kinds of fact: those on the current path, and <code>facts_</code>, which hold on every path. <code>facts_</code> is for definitions, which constrain only the new variable they define: <code>x == c - 48</code>. But <code>fresh()</code> also put each new variable's type range there, <code>0 &lt;= x &lt;= 255</code>. Together the two say <code>c - 48 &gt;= 0</code> on every path. A definition is only safe on every path if it constrains nothing but itself, and the range made it constrain <code>c</code>. The range of <code>x</code> is true only where <code>x</code> is computed, where its overflow obligation proved it.</li>
+<li><strong>Fix:</strong> a variable defined as a value, and the handle of a struct or variant built from values, get no range fact (<code>define()</code> and <code>fresh(..., ranged = false)</code>). Their ranges follow from their values on their own path. A variable with no value (a parameter, a call's result, a havoc) keeps its range, which constrains only itself. No program in the proof corpus needed the leaked facts.</li>
+<li><strong>Regression test:</strong> <code>proofs/must_fail/facts-on-paths.kl</code>, four traps: <code>let</code>, struct field, <code>Some</code> and <code>Ok</code> payloads.</li>
+<li><strong>Law that would have caught it:</strong> none ran this shape. The must_fail corpus had wrong claims about a branch's own values, never about the other branch, and the mutation lane mutates bodies and contracts but had not met a contract whose strengthening is false only on the other branch. A law checking that what the prover takes as true on every path holds on every path would. There is none yet; the rule is recorded as VC-004.</li>
+<li><strong>Mitigation for the class:</strong> any new fact for <code>facts_</code> must constrain only the variable it defines. <code>fresh</code> and <code>define</code> now say so, and the ledger row VC-004 holds it.</li>
+</ul>
+<h3 id="bug-0038-a-match-arm-return-e-in-a-value-was-an-internal-compiler-error">BUG-0038: a <code>match</code> arm <code>{ return e }</code> in a value was an internal compiler error</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-21, in KEEL-027, writing out what <code>?</code> means · <strong>Severity:</strong> S2 (valid code rejected with an internal error, nothing accepted wrongly)</li>
+<li><strong>Symptom:</strong> <code>let x = match r { Ok(v) =&gt; v, Err(e) =&gt; { return Err(e) } }</code> stopped <code>keel</code> with "the HIR validator rejected the lowered program: a block without a value typed u32". The same code in statement position, or with the <code>return</code> outside a block, was fine.</li>
+<li><strong>Root cause:</strong> the type checker typed a block against what was expected (<code>expect(expected, t)</code>), and returned the expected type even when the block's own type was <code>never</code> (it ends in <code>return</code>, <code>break</code> or <code>continue</code>). So the arm's block was <code>u32</code> and had no value, which the validator rightly refuses. Every earlier test returned early from a statement (<code>if c { return ... }</code>), never from an arm that is a value.</li>
+<li><strong>Fix:</strong> a block that ends in a diverging statement is <code>never</code>, whatever is expected, as long as <code>never</code> fits (it always does).</li>
+<li><strong>Regression test:</strong> <code>proofs/must_pass/generics.kl</code> <code>written_out</code>. <code>?</code> is lowered to the same shape, but built directly in HIR with a <code>never</code> block, so it does not go through the checker's block typing. Mutation G28 of KEEL-027, the fix switched off, survived until <code>written_out</code> was added.</li>
+<li><strong>Law that would have caught it:</strong> none generated <code>return</code> inside a <code>match</code> arm's block. The typed generator (<code>typed_gen</code>) writes no early returns.</li>
+<li><strong>Mitigation for the class:</strong> the HIR validator caught it as an internal error rather than miscompiling, and checks every lowered program in every test.</li>
+</ul>
+<h3 id="bug-0037-passing-a-mut-did-not-conflict-with-a-shared-reborrow-through-it">BUG-0037: passing a <code>&amp;mut</code> did not conflict with a shared reborrow through it</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-21, in KEEL-075, by ALIAS-001 (the aliasing validator on generated programs) · <strong>Severity:</strong> S1 (an aliasing program accepted, so a false proof)</li>
+<li><strong>Symptom:</strong> <code>let s = &amp;*r; bump(r); *s</code> passed <code>keel check</code>, though <code>bump</code> writes what <code>s</code> reads. So did <code>let s = &amp;*r; let r2 = r; *r2 = 1; *s</code>. The prover takes a reference's value at the borrow, so with <code>ensures result == 0</code> and <code>bump</code> setting 1, the claim proved.</li>
+<li><strong>Root cause:</strong> the borrow checker counted an operand of reference type as a read, so that a <code>&amp;mut</code> argument lends again rather than moves (KEEL-072). For a <code>&amp;mut</code> argument or a <code>&amp;mut</code> copy, though, that is a new <code>&amp;mut</code> use of what it points to. A read is allowed under the shared loan of <code>*r</code> that <code>&amp;*r</code> makes. Every test passed a <code>&amp;mut</code> reference under a <code>&amp;mut</code> reborrow (which forbids reads too) or under none.</li>
+<li><strong>Fix:</strong> passing or copying <code>r: &amp;mut T</code> is a <code>&amp;mut</code> borrow of <code>*r</code> against the live loans: O0002, "cannot borrow <code>*r</code> as <code>&amp;mut</code>: it is borrowed".</li>
+<li><strong>Regression test:</strong> <code>regress/own/borrows-O0002.kl</code> <code>passed_under_a_shared_reborrow</code> and <code>copied_under_a_shared_reborrow</code>; <code>borrows-ok.kl</code> <code>passed_after_the_shared_reborrow_ends</code>.</li>
+<li><strong>Law that would have caught it:</strong> ALIAS-001 did. The validator counts a non-Copy operand as a move, and a <code>&amp;mut</code> is not Copy.</li>
+<li><strong>Mitigation for the class:</strong> the validator runs on every accepted program in assertion builds, and ALIAS-001 on generated ones. A checker rule that forgets a use now has a second, differently written rule to disagree with.</li>
+</ul>
+<h3 id="bug-0036-a-loop-did-not-forget-what-its-calls-changed-through-mut">BUG-0036: a loop did not forget what its calls changed through <code>&amp;mut</code></h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-20, in KEEL-042 · <strong>Severity:</strong> S1 (a false proof)</li>
+<li><strong>Symptom:</strong> <code>while ... { if n &lt; 5 { bump(&amp;mut n) } }</code> then <code>ensures result == 0</code> returning <code>n</code> proved: the loop's head kept <code>n</code>'s value from before the loop.</li>
+<li><strong>Root cause:</strong> the loop rule (KEEL-036) forgets the locals the body assigns, found syntactically from assignments. A call with <code>&amp;mut n</code> changes <code>n</code> without assigning it, so <code>n</code> was missing from the set. It has been there since <code>&amp;mut</code> arguments existed (KEEL-040), and no test had a <code>&amp;mut</code> call in a loop with a claim about the value afterwards.</li>
+<li><strong>Fix:</strong> the changed set also takes every place the body takes <code>&amp;mut</code> of, every local a <code>&amp;mut</code>-carrying call argument may point into, and what the references it writes through borrow (<code>lent</code>, <code>reaches</code>).</li>
+<li><strong>Regression test:</strong> <code>proofs/must_fail/references-soundness.kl</code> <code>mut_call_in_a_loop</code> and <code>write_through_in_a_loop</code>.</li>
+<li><strong>Law that would have caught it:</strong> none ran this shape (KEEL-075's validator checks ownership, not the VC's changed sets).</li>
+<li><strong>Mitigation for the class:</strong> the changed set and the call rule now share <code>roots</code>. A new way of changing memory must be added to both, and architecture 07 section 20 says so.</li>
+</ul>
+<h3 id="bug-0034-a-payload-that-is-a-reference-was-matched-as-what-it-points-at">BUG-0034: a payload that is a reference was matched as what it points at</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-20, in KEEL-071, writing the move tests over <code>Option&lt;&amp;mut u32&gt;</code> · <strong>Severity:</strong> S2 (an internal error on a valid program, and a valid program rejected)</li>
+<li><strong>Symptom:</strong> <code>Some(_)</code> against an <code>Option&lt;&amp;mut u32&gt;</code> stopped <code>keel check</code> with "the HIR validator rejected the lowered program: a sub-pattern typed u32". <code>Some(x)</code> against an <code>Option&lt;&amp;u32&gt;</code> bound <code>x</code> as a <code>u32</code>, so <code>*x</code> was T0001 ("<code>*</code> needs a reference").</li>
+<li><strong>Root cause:</strong> the checker's <code>pattern()</code> and lowering's both stripped references from the type at every level of a pattern, not just from the subject. A payload's type is what it is. The validator, which re-derives sub-pattern types from the enum's description, caught the mismatch the checker created.</li>
+<li><strong>Fix:</strong> only <code>match</code> strips the subject's references; sub-patterns take payload and field types as they are.</li>
+<li><strong>Regression test:</strong> <code>run/ref-payloads.kl</code> (proven, built and run), <code>regress/own/moves-ok.kl</code>.</li>
+<li><strong>Law that would have caught it:</strong> none ran it: the corpus had no enum with a reference payload, since second-class values were first used in W4. HIR-001's generator writes W1 only.</li>
+<li><strong>Mitigation for the class:</strong> the ownership corpus (<code>regress/own/</code>) uses reference payloads throughout, and the W4 generator work (KEEL-075's validator) should add second-class types.</li>
+</ul>
+<h3 id="bug-0033-a-package-named-like-a-runtime-name-mangled-its-functions-into-the-runtimes">BUG-0033: a package named like a runtime name mangled its functions into the runtime's</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-19, in KEEL-060, by the DRV-001 property (random command lines; an earlier case had run <code>keel new test</code>) · <strong>Severity:</strong> S2 (a valid program fails to build: exit 4, C0001)</li>
+<li><strong>Symptom:</strong> in a package named <code>test</code>, <code>keel run</code> and <code>keel test</code> failed in the C compiler: <code>fn main()</code> mangled to <code>keel_test_main</code>, which KEEL-060 had just added to the runtime as the test harness. The same was possible before KEEL-060: a package <code>std</code> with <code>fn io_print</code> is <code>keel_std_io_print</code>, std.io's function; <code>panic</code> with <code>fn str</code> is <code>keel_panic_str</code>.</li>
+<li><strong>Root cause:</strong> user names (<code>keel_&lt;package&gt;_&lt;fn&gt;</code>) and the runtime's and backend's own names (<code>keel_&lt;word&gt;_...</code>) share one namespace, and nothing kept a package name from being one of those words. The mapping table (architecture 09 section 3) never said.</li>
+<li><strong>Fix:</strong> the package's part of a C name gets a trailing <code>_</code> when it is the first word of a runtime or backend name (<code>test</code>, <code>std</code>, <code>panic</code>, <code>trap</code>, <code>write</code>, <code>program</code>, <code>expect</code>, <code>str</code>, <code>eq</code>, <code>slice</code>, <code>match</code>, <code>rt</code>, <code>unreachable</code>, <code>arr&lt;n&gt;</code>): package <code>test</code>'s main is <code>keel_test__main</code>. The double <code>_</code> cannot begin any runtime name.</li>
+<li><strong>Regression test:</strong> <code>run/package-names.ktest</code>; DRV-001.</li>
+<li><strong>Law that would have caught it:</strong> CG-002 over packages with every name, had the run corpus had one; DRV-001 did.</li>
+<li><strong>Mitigation for the class:</strong> a new runtime or backend name whose first word is new must join the list in <code>package_part</code> (compiler/cgen/src/cgen.cpp); the comment there says so, and architecture 09 section 9 names the rule.</li>
+</ul>
+<h3 id="bug-0032-the-manuals-examples-were-never-run-as-tests-and-two-of-them-were-wrong">BUG-0032: the manual's examples were never run as tests, and two of them were wrong</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-19, in KEEL-041, while checking which W3 manual examples it should satisfy · <strong>Severity:</strong> S3 (wrong documentation; no wrong compiler behaviour)</li>
+<li><strong>Symptom:</strong> <code>KEEL_IMPLEMENTED_WAVE</code> in <code>CMakeLists.txt</code> was still 0 after W1 and W2, so no tagged manual example ran under <code>ctest -L manual</code>. Raised to 2, one W2 example failed: keel-control(7)'s <code>contains</code> declared <code>var i = 0</code> (an <code>i32</code>) and compared it with <code>a.len</code> (T0001). Among the W3 examples, keel-types(7)'s <code>area</code> computed <code>3 * r * r</code> in <code>u64</code> from a <code>u32</code> radius, which overflows (V0003, counterexample <code>Circle(2479700525)</code>). Five keel-spec(7) examples named definitions they did not show.</li>
+<li><strong>Root cause:</strong> the wave wrap-up checklist did not include raising <code>KEEL_IMPLEMENTED_WAVE</code>. The testing strategy says "finishing a wave means raising it", but that sentence lived in a doc, not in the procedure followed at each wave's end. MANUAL-002 stayed "Stated" in the ledger, which should have been noticed.</li>
+<li><strong>Fix:</strong> the value is 2 now, and becomes 3 at the W3 wrap-up. The two examples are fixed (<code>var i: usize</code>, <code>Circle(u16)</code>). The extractor gained hidden <code>test-context</code> blocks, so a fragment can name definitions it does not show, and the keel-spec(7) examples use them.</li>
+<li><strong>Regression test:</strong> <code>manual/keel-control.7-2.kl</code> and the other <code>ctest -L manual</code> tests; <code>smoke/manual/context_blocks.ktest</code>, <code>smoke/manual/rejects_unterminated_context.ktest</code>.</li>
+<li><strong>Law that would have caught it:</strong> MANUAL-002, had it been enforced.</li>
+<li><strong>Mitigation for the class:</strong> a ledger row left "Stated" past the wave it names is a finding at that wave's exit gate. The W3 wrap-up raises the wave and checks every row's status.</li>
+</ul>
+<h3 id="bug-0031-assigning-to-an-element-of-a-let-array-was-an-internal-compiler-error">BUG-0031: assigning to an element of a <code>let</code> array was an internal compiler error</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-19, while writing KEEL-026's place rules · <strong>Severity:</strong> S2 (a crash on a plain mistake: exit 3 instead of T0006)</li>
+<li><strong>Symptom:</strong> <code>let a = [1u8, 2]</code> then <code>a[0] = 3</code> made <code>keel check</code> stop with "internal compiler error: the HIR validator rejected the lowered program: an assignment to something that is not a var".</li>
+<li><strong>Root cause:</strong> the type checker reported T0006 only for a place that is a bare name. For elements, fields and <code>*p</code> it left the check to "KEEL-024 and KEEL-026", so the mistake reached lowering unreported. The HIR validator, which re-derives the rule independently, then caught it as an internal error.</li>
+<li><strong>Fix:</strong> <code>immutable()</code> in the checker judges every place: a <code>var</code>, or anything reached through <code>&amp;mut</code>. The same rule serves <code>&amp;mut self</code> method calls.</li>
+<li><strong>Regression test:</strong> <code>regress/types/data/T0006.kl</code> (line 26: an element of a <code>let</code>; also fields of a <code>let</code> and of a parameter, through <code>&amp;</code>, and <code>&amp;mut self</code> calls).</li>
+<li><strong>Law that would have caught it:</strong> none ran on assignments to elements of immutable arrays: HIR-001 generates only programs that check. The validator was the net, and it held: no wrong program got through.</li>
+<li><strong>Mitigation for the class:</strong> a rule the validator enforces must have a checker rule with a user-facing code. A TODO pointing at a later ticket is not a rule.</li>
+</ul>
+<h3 id="bug-0030-keeltomls-reader-accepted-a-file-with-no-package-and-placed-a-report-past-the-end-of-the-text">BUG-0030: keel.toml's reader accepted a file with no [package], and placed a report past the end of the text</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-19, by law TOML-001 on its first run, before KEEL-055 merged · <strong>Severity:</strong> S2 (a build could start from an unnamed package; a renderer reading past the text)</li>
+<li><strong>Symptom:</strong></li>
+<li>An empty keel.toml reported "keel.toml has no [package]", yet <code>read_manifest</code> still returned a manifest, with an empty name.</li>
+<li>The one-character file <code>0</code> reported "expected <code>=</code>" at bytes 1 to 2 of a 1-byte text.</li>
+<li><strong>Root cause:</strong></li>
+<li>The checker counts what it reports to decide whether a manifest is valid. That one report went straight to the sink, bypassing the count.</li>
+<li>A syntax error at the end of a line widened its span to one byte, even when the line had no byte left.</li>
+<li><strong>Fix:</strong> every report goes through the counting <code>report()</code>, and every syntax-error span is clamped to its line.</li>
+<li><strong>Regression test:</strong> <code>driver/TOML-001</code> (both counterexamples, by its generator), and <code>driver/D0001: missing or invalid package keys, and keel's version</code>.</li>
+<li><strong>Law that would have caught it:</strong> TOML-001 did, which is why it states both halves: "a manifest exactly when nothing was reported", and "every place inside the text".</li>
+<li><strong>Mitigation for the class:</strong> a reader whose result depends on "did I report anything" should ask the sink, or have one reporting path. Here the syntax step asks the sink and the key step has one <code>report()</code>.</li>
+</ul>
+<h3 id="bug-0029-keel-prove-passed-a-false-law-an-unproved-test-block-and-a-reachable-unreachable">BUG-0029: <code>keel prove</code> passed a false law, an unproved test block, and a reachable <code>unreachable()</code></h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-19, writing KEEL-044's must_fail placeholders for V0013 and V0014: both said "proved 0 obligations" and exited 0 · <strong>Severity:</strong> S1 (<code>keel prove</code> reported success for claims it never checked, against P1, nothing is skipped)</li>
+<li><strong>Symptom:</strong></li>
+<li><code>law double_is_square(x: int): double(x) == x * x</code> proved</li>
+<li><code>test "t" { let y = 255u8 + 1 }</code> proved</li>
+<li><code>fn sign(x: i32) -&gt; i32 { if x &gt; 0 { return 1 } if x &lt; 0 { return -1 } unreachable() }</code> proved, although <code>x == 0</code> reaches <code>unreachable()</code></li>
+<li><strong>Root cause:</strong></li>
+<li>Lowering does not carry laws or test blocks yet (W3), and nothing reported that, so they were silently not proved.</li>
+<li><code>unreachable()</code> and <code>panic</code> resolve as built-ins. The VC generator treated any call outside the module as "no precondition, any result", the right rule for std.io's functions, but <code>unreachable()</code> <em>claims</em> that its path is impossible, and accepting that claim unchecked is believing it.</li>
+<li>V0011 covered every unsupported <em>expression</em> and statement, but nothing covered unsupported <em>items</em>.</li>
+<li><strong>Fix:</strong></li>
+<li>Lowering records each law and test block as <code>hir::Deferred</code>, and the prover reports each one as V0011, naming its ticket (KEEL-041, KEEL-060).</li>
+<li><code>unreachable()</code> is now the V0014 obligation (goal <code>false</code> on its path, with a counterexample), and nothing after it runs.</li>
+<li><code>panic</code> ends its path.</li>
+<li>Both compile (<code>keel_panic_str</code>, <code>keel_unreachable</code> in rt).</li>
+<li><strong>Regression test:</strong></li>
+<li><code>proofs/must_fail/V0014-unreachable.kl</code></li>
+<li><code>proofs/must_pass/builtins.kl</code></li>
+<li><code>proofs/must_fail/V0013-law.kl</code> and <code>V0012-type-invariant.kl</code> (XFAIL until W3, now failing as V0011, not passing)</li>
+<li><code>run/builtins.kl</code></li>
+<li><code>smoke/run/panic.ktest</code></li>
+<li><strong>Law that would have caught it:</strong> VC-001 needs a must_fail file per V code, which is what found it. A law "every item of a module makes obligations or a V0011" would catch the class. It is now part of VC-001's statement.</li>
+<li><strong>Mitigation for the class:</strong> what a later wave proves is recorded by lowering and reported, item by item, as expressions and statements already were. A new item kind that lowering skips must add a <code>Deferred</code>.</li>
+</ul>
+<h3 id="bug-0028-leaksanitizer-reported-a-leak-inside-libz3-when-the-machine-was-loaded">BUG-0028: LeakSanitizer reported a leak inside libz3 when the machine was loaded</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-19, in the asan-ubsan suite during KEEL-039, while a mutation run was using the same two cores · <strong>Severity:</strong> S3 (a red sanitizer build without a bug in keel; in CI it would have flaked)</li>
+<li><strong>Symptom:</strong> <code>smt/SMT-003</code> passed all 10,000 cases, then LeakSanitizer reported 3,800 bytes in 2 allocations, both from <code>memory::allocate</code> and <code>memory::reallocate</code> in libz3.so. Run again on an idle machine, it passed.</li>
+<li><strong>Root cause:</strong> Z3 4.13 can leave memory from its own allocator when a check ends by timeout. SMT-003's checks have a 200 ms budget, and under load more of them time out. The allocation is Z3's, not keel's: every keel context is deleted (<code>Z3_del_context</code>), and the stack has no keel allocation.</li>
+<li><strong>Fix:</strong> <code>tools/ci/lsan.supp</code> suppresses leaks whose allocation is inside libz3.so only, and the asan-ubsan test preset uses it (LSAN_OPTIONS). Leaks in keel's own code are still reported.</li>
+<li><strong>Regression test:</strong> none can force the timeout path deterministically. The asan-ubsan suite under load is the check.</li>
+<li><strong>Law that would have caught it:</strong> none: no keel law is wrong here.</li>
+<li><strong>Mitigation for the class:</strong> third-party leaks are suppressed by module, never by function or pattern broad enough to hide keel's own. Each suppression line says why it is there.</li>
+</ul>
+<h3 id="bug-0027-keel-c-dir-accepted-a-directory-that-does-not-exist">BUG-0027: <code>keel -C &lt;dir&gt;</code> accepted a directory that does not exist</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-19, during KEEL-038 mutation testing: a directory named <code>--quiet</code> appeared in the build tree, made by <code>keel prove -C --quiet &lt;file&gt;</code> from DRV-001's random command lines · <strong>Severity:</strong> S3 (a mistyped <code>-C</code> ran somewhere unintended; with the proof cache, keel then created the directory)</li>
+<li><strong>Symptom:</strong> <code>keel -C /nonexistent prove /abs/add.kl</code> proved and exited 0. With an absolute file path nothing read the directory, so nothing noticed. From KEEL-038 on, the cache's <code>create_directories</code> made <code>/nonexistent/.keel/cache/proofs</code>.</li>
+<li><strong>Root cause:</strong> <code>-C</code> only appended to the base path. keel(1) says "run as if started in <code>&lt;dir&gt;</code>", which needs <code>&lt;dir&gt;</code> to exist, but nothing checked it, and no test passed a missing directory.</li>
+<li><strong>Fix:</strong> each <code>-C</code> must name an existing directory, or keel exits 2 with "<code>-C</code>: no such directory". keel(1) says so.</li>
+<li><strong>Regression test:</strong> <code>driver/-C must name an existing directory, which nothing creates</code>.</li>
+<li><strong>Law that would have caught it:</strong> DRV-001 generates <code>-C</code> with arbitrary words. It checks exit codes and messages, not side effects, so it saw nothing wrong.</li>
+<li><strong>Mitigation for the class:</strong> the driver tests and laws now run each process in its own fresh directory, so a file or directory any test creates is no longer in the build tree, and no test can depend on what another left behind.</li>
+</ul>
+<h3 id="bug-0026-keel-fmt-printed-the-type-u8-as-u8-which-does-not-parse">BUG-0026: <code>keel fmt</code> printed the type <code>&amp; &amp;u8</code> as <code>&amp;&amp;u8</code>, which does not parse</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, by <code>fuzz_replay_parse</code> (KEEL-024, before merge), on the new HIR golden input once it was a fuzz seed · <strong>Severity:</strong> S2 (fmt turned a valid file into one that does not parse, against FMT-001's promise)</li>
+<li><strong>Symptom:</strong> <code>fn first(r: &amp; &amp;u8)</code> formatted to <code>fn first(r: &amp;&amp;u8)</code>, then failed with P0002.</li>
+<li><strong>Root cause:</strong> keel-fmt(1) rule 9 (a space between two prefix operators) was applied to <code>&amp; &amp;x</code> in expressions but not to reference types. No law saw it because the AST generator never made a reference to a reference.</li>
+<li><strong>Fix:</strong> the type printer puts a space between <code>&amp;</code> and an inner <code>&amp;</code>, and so does the HIR type printer, so messages show what can be written.</li>
+<li><strong>Regression test:</strong> <code>parse/PARSE-001</code> with <code>&amp; &amp;u8</code>, <code>&amp;mut &amp;[u32]</code> and <code>&amp; &amp;mut u16</code> in the generator's types, which fails with the fix removed (mutant Q31).</li>
+<li><strong>Law that would have caught it:</strong> PARSE-001, once its generator covered the shape.</li>
+<li><strong>Mitigation for the class:</strong> when a ticket adds a type or expression form, the generators get it in the same change. <code>fuzz_replay_parse</code> caught this only because new regress inputs become seeds.</li>
+</ul>
+<h3 id="bug-0025-0usize-and-7isize-were-typed-i32">BUG-0025: <code>0usize</code> and <code>7isize</code> were typed <code>i32</code></h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, while writing a KEEL-024 test (<code>for i in 0usize..=3</code> gave a <code>usize</code> index error) · <strong>Severity:</strong> S2 (a correct program failed to compile; the lexer had accepted the literal)</li>
+<li><strong>Symptom:</strong> <code>let x: usize = 0usize</code> was "expected <code>usize</code>, found <code>i32</code>".</li>
+<li><strong>Root cause:</strong> the checker's <code>parse_int</code> split the suffix at the <strong>last</strong> <code>u</code> or <code>i</code> in the text. <code>usize</code> and <code>isize</code> contain an <code>i</code> of their own, so the "suffix" was <code>ize</code>, which names no type, and the literal fell back to unsuffixed. The lexer's own check was right, so nothing reported it. KEEL-021's tests used <code>u8</code>, <code>i8</code> and <code>u64</code> suffixes only, and the typed generator makes no suffixed literals.</li>
+<li><strong>Fix:</strong> split at the first <code>u</code> or <code>i</code>. No digit, in any base, is either letter.</li>
+<li><strong>Regression test:</strong> <code>types/literals: every suffix is its type, usize and isize too (BUG-0025)</code> + mutant Q15.</li>
+<li><strong>Law that would have caught it:</strong> none yet. A law that every suffixed literal has its suffix's type would; the generator for it is a follow-up for the literal table (KEEL-021's <code>fits</code> already covers values).</li>
+<li><strong>Mitigation for the class:</strong> one implementation of a lexical rule. The checker re-parses what the lexer already parsed; it should take the suffix from the token. Noted in OPEN_QUESTIONS.</li>
+</ul>
+<h3 id="bug-0023-one-wrong-type-produced-two-or-three-messages">BUG-0023: One wrong type produced two or three messages</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, by TC-002 (KEEL-021, before merge) · <strong>Severity:</strong> S3 (noise; keel-errors(7) promises one message per mistake)</li>
+<li><strong>Symptom:</strong> in <code>(if d { true } else { 0 }) as i32</code>, both the branch and the cast were reported. In <code>true == (if c { 0 } else { 0 })</code>, every literal was. <code>var b = true</code> then <code>b += 1</code> reported the place and the value.</li>
+<li><strong>Root cause:</strong> after a mismatch, the checker went on with a real type instead of the poisoned <code>Error</code> type, and checked the second <code>if</code> branch against an expected type the first had already shown to be wrong.</li>
+<li><strong>Fix:</strong></li>
+<li>a branch that does not fit makes its <code>if</code> an <code>Error</code>;</li>
+<li>a <code>then</code> that does not fit stops the <code>else</code> from being checked against the same type;</li>
+<li>a compound assignment to a non-integer does not check its value;</li>
+<li>a suffixed literal the lexer rejected (L0004) is not reported again.</li>
+<li><strong>Regression test:</strong> <code>types/TC-002</code> + mutations M12, M14, M19, M20, and the unit tests that count messages.</li>
+<li><strong>Law that would have caught it:</strong> TC-002, which did, three times with three different shapes.</li>
+<li><strong>Mitigation for the class:</strong> "one mistake, one message" is a law now, not a review point. Every new rule that reports must say what type it leaves behind.</li>
+</ul>
+<h3 id="bug-0022-if-c-0-else-n-was-rejected-unless-n-was-an-i32">BUG-0022: <code>if c { 0 } else { n }</code> was rejected unless <code>n</code> was an i32</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, by TC-001 (KEEL-021, before merge) · <strong>Severity:</strong> S2 (a correct, natural program failed to compile)</li>
+<li><strong>Symptom:</strong> with <code>n: u64</code>, the <code>if</code> took the type of its first branch, a bare <code>0</code> that defaults to <code>i32</code>, and then reported the <code>u64</code> branch.</li>
+<li><strong>Root cause:</strong> the literal rule ("takes the type its place expects") only covered literals, not expressions made of them, so an <code>if</code> or block of literals defaulted before it met the type it should have taken.</li>
+<li><strong>Fix:</strong> keel-types(7) first: anything made only of literals (<code>(1 + 2)</code>, <code>{ 0 }</code>, <code>if c { 0 } else { 1 }</code>) takes its type from what it meets. The checker's <code>is_flexible</code> covers all of them, and every place that picks a side (operands, <code>if</code> branches, chains) checks the flexible side against the other.</li>
+<li><strong>Regression test:</strong> <code>types/TC-001</code> + mutations M2, M3.</li>
+<li><strong>Law that would have caught it:</strong> TC-001, which did. The unit tests had only tried <code>1 + x</code>, the case the first rule was written for.</li>
+<li><strong>Mitigation for the class:</strong> test a rule on the things it composes with, not only on its first example. A generator does that without being asked.</li>
+</ul>
+<h3 id="bug-0021-a-name-defined-twice-resolved-to-whichever-definition-came-first">BUG-0021: A name defined twice resolved to whichever definition came first</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, by RES-001 at 2 000 cases (KEEL-020, before merge) · <strong>Severity:</strong> S2 (the meaning of a program depended on the order of its items, which keel-modules(7) says never matters)</li>
+<li><strong>Symptom:</strong> with <code>const io</code> and <code>fn io</code> in one module, a pattern <code>io</code> referred to the const when the const came first (a value to match) and bound a new variable when the fn came first.</li>
+<li><strong>Root cause:</strong> "first definition wins" after N0002 was a convenience, and convenient choices that depend on order break the one property the resolver promises.</li>
+<li><strong>Fix:</strong> keel-modules(7) first: a name defined twice refers to neither definition until it is fixed, and its uses get no further errors (N0002 already says what is wrong). In the resolver, such names are <code>ambiguous_</code>; a use gets an invalid DefId that is not deferred.</li>
+<li><strong>Regression test:</strong> <code>resolve/RES-001</code>, now in its strict form (every use, no exceptions for duplicates) + mutation Q2.</li>
+<li><strong>Law that would have caught it:</strong> RES-001, which did. A first draft of the law skipped duplicated names "because first-wins is order by design". That excuse was the bug.</li>
+<li><strong>Mitigation for the class:</strong> when a law needs an exception, ask whether the exception is the defect. Here it was.</li>
+</ul>
+<h3 id="bug-0020-a-with-one-type-argument-list-open-left-a-owed-to-the-next-item">BUG-0020: A <code>&gt;&gt;</code> with one type argument list open left a <code>&gt;</code> owed to the next item</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, by PARSE-009 at 100 000 cases (KEEL-017, before merge) · <strong>Severity:</strong> S3 (only after a mistake; another item's tree changed)</li>
+<li><strong>Symptom:</strong> in <code>Map&lt;u8, Option, u64&gt;&gt;</code>, <code>&gt;&gt;</code> closed <code>Map&lt;</code> and set "one more <code>&gt;</code> owed". Nothing was open to take it, so the next <code>Option&lt;u32&gt;</code>, in another item, closed at once and lost its argument.</li>
+<li><strong>Root cause:</strong> the parser split <code>&gt;&gt;</code> into two closers without checking that two lists were open.</li>
+<li><strong>Fix:</strong> <code>&gt;&gt;</code> closes two levels only when at least two are open (<code>angle_depth_</code>); otherwise it is the P0002 it looks like, consumed, with nothing owed.</li>
+<li><strong>Regression test:</strong> <code>parse/PARSE-009</code> (the shape the generator found), the <code>&gt;&gt;</code> cases in <code>parse/W3: struct, enum, type, impl and test items, self, type arguments</code> + mutation X5.</li>
+<li><strong>Law that would have caught it:</strong> PARSE-009, which did, but only at 100k. The 10k CI run missed it, which is why the 100k run before merge stays in the Definition of Done.</li>
+<li><strong>Mitigation for the class:</strong> parser state that outlives one construct (owed tokens, flags) is suspect. Each piece is now either scoped to an RAII guard (<code>StructLits</code>) or checked against the depth it belongs to.</li>
+</ul>
+<h3 id="bug-0019-deleting-an-impls-made-every-item-after-it-a-member-of-the-impl">BUG-0019: Deleting an impl's <code>}</code> made every item after it a member of the impl</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, by PARSE-009 (KEEL-017, before merge) · <strong>Severity:</strong> S3 (recovery; one mistake changed every later item)</li>
+<li><strong>Symptom:</strong> <code>impl Show for Point {</code> with its <code>}</code> deleted, then <code>enum Shape {}</code>: no error until end of file, and <code>Shape</code> parsed as a member of the impl.</li>
+<li><strong>Root cause:</strong> a design gap. Blocks end at any item line (KEEL-015), but <code>fn</code> lines belong inside an impl, so nothing told a member from the next top-level item.</li>
+<li><strong>Fix:</strong> a language rule, written into keel-syntax(7) first: an impl's items are indented, and an item in the first column ends the impl with one P0002 ("expected <code>}</code> to close the impl", with a hint). keel-fmt already writes impls this way. The <code>}</code> such an impl leaves behind is consumed without a second message. The lexer records <code>first_column</code> (read through <code>lex::in_first_column</code>, NL-002).</li>
+<li><strong>Regression test:</strong> <code>parse/an impl's items are indented: one in the first column ends it, with one message</code>, <code>lex/in_first_column: a token with nothing before it on its line</code> + mutations X8, X9, X17.</li>
+<li><strong>Law that would have caught it:</strong> PARSE-009, which did.</li>
+<li><strong>Mitigation for the class:</strong> every construct that can hold items needs its own answer to "where does it end, if its closer is lost?". Traits (KEEL-031) inherit this rule.</li>
+</ul>
+<h3 id="bug-0018-a-type-ending-in-joined-the-next-line-on">BUG-0018: A type ending in <code>&gt;</code> joined the next line on</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, by PARSE-001 (KEEL-017, before merge) · <strong>Severity:</strong> S2 (correct, canonical programs failed to parse)</li>
+<li><strong>Symptom:</strong> <code>struct P {</code> / <code>x: Option&lt;u8&gt;</code> / <code>y: u8</code> / <code>}</code> gave P0002, and so did <code>type Port = Option&lt;u32&gt;</code> followed by <code>fn a() {}</code>.</li>
+<li><strong>Root cause:</strong> the newline rule (keel-lexical(7)) continues a line that ends with an operator, and the lexer cannot tell a closing <code>&gt;</code> from greater-than.</li>
+<li><strong>Fix:</strong> two rules, both in keel-lexical(7) first. A line starting with an item keyword always starts a new statement (no correct program continues an expression into <code>fn</code>). Between the elements of a braced list, a line break separates even after <code>&gt;</code>. The lexer, the independent newline oracle (tests/harness/nl_oracle.h) and the parser changed together.</li>
+<li><strong>Regression test:</strong> <code>lex/NL-001</code> (the oracle changed with the rule), <code>parse/W3: struct, enum, type, impl and test items, self, type arguments</code> + mutations X6, X7.</li>
+<li><strong>Law that would have caught it:</strong> PARSE-001, which did, once the generator produced type arguments.</li>
+<li><strong>Mitigation for the class:</strong> each new token in a type position gets the question "does it end a line as an operator would?". <code>&gt;</code> was the first; <code>|</code> in or-patterns (W5) will be next.</li>
+</ul>
+<h3 id="bug-0017-a-match-arm-on-its-own-line-hung-the-parser">BUG-0017: A match arm on its own line hung the parser</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-18, by <code>fuzz_replay_parse</code> on the committed corpus (KEEL-017, before merge) · <strong>Severity:</strong> S1 (a hang breaks totality, PARSE-003)</li>
+<li><strong>Symptom:</strong> any <code>match</code> with arms on separate lines (<code>binary_search.kl</code>, <code>door.kl</code>, the tour) never returned.</li>
+<li><strong>Root cause:</strong> <code>path()</code> insisted that its first segment be on the current line. An arm's pattern starts a line, so <code>pattern()</code> reported an error and consumed nothing, and the new arm loop had no progress assertion.</li>
+<li><strong>Fix:</strong> <code>path(at_line_start)</code> for patterns. Every new list loop asserts progress, and a broken element that consumes nothing ends the list instead of being retried.</li>
+<li><strong>Regression test:</strong> <code>fuzz_replay_parse</code>, the match cases in <code>parse/W3: struct literals, match and patterns, casts take a plain path</code> + mutation X19 (caught by the progress assertion, not by a timeout).</li>
+<li><strong>Law that would have caught it:</strong> PARSE-003, which did, through the corpus replay. The assertion turns the next such slip into a crash with a message instead of a hang.</li>
+<li><strong>Mitigation for the class:</strong> the KEEL-012 rule "every loop asserts progress" was followed by habit, not checked. Code review for a parser loop now asks for the <code>KEEL_ASSERT</code>.</li>
+</ul>
+<h3 id="bug-0016-unbounded-recursion-deeply-nested-input-would-overflow-the-stack">BUG-0016: Unbounded recursion: deeply nested input would overflow the stack</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by clang-tidy's <code>misc-no-recursion</code> on the new parser (KEEL-012, before merge) · <strong>Severity:</strong> S1 (a crash on a hostile or generated file; breaks totality, PARSE-003)</li>
+<li><strong>Symptom:</strong> none yet. Recursive descent recurses once per nesting level, so <code>fn f() = (((…1…)))</code> with 100 000 levels would exhaust the stack. The fuzzer could not find it, because <code>-max_len=4096</code> cannot nest deeply enough.</li>
+<li><strong>Root cause:</strong> a design omission. Nothing bounded recursion depth.</li>
+<li><strong>Fix:</strong> a nesting limit of 256 in <code>expr()</code>, <code>block()</code> and <code>if_expr()</code> (where <code>else if</code> chains recurse), with the new code <strong>P0006</strong>, reported once; the over-deep region is skipped by bracket balance, so the enclosing levels unwind cleanly. Recursion elsewhere (the AST walker) is bounded by the tree the parser can build.</li>
+<li><strong>Regression test:</strong> <code>regress/parse/P0006.ktest</code> (100 000 parentheses), <code>parse/P0006: deep nesting is reported once, without exhausting the stack</code> + mutation P21.</li>
+<li><strong>Law that would have caught it:</strong> PARSE-003, with an input shape fuzzing does not reach. Hence a test that targets depth directly.</li>
+<li><strong>Mitigation for the class:</strong> treat a <code>misc-no-recursion</code> warning as a question: what bounds this recursion? Every recursive function needs an answer, written next to its NOLINT.</li>
+</ul>
+<h3 id="bug-0015-statement-recovery-could-make-no-progress-at-the-start-of-a-line">BUG-0015: Statement recovery could make no progress at the start of a line</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by an assertion added while checking whether the block loop's progress guard was dead code (KEEL-012, before merge) · <strong>Severity:</strong> S3 (the guard covered it; but recovery was wrong)</li>
+<li><strong>Symptom:</strong> <code>{ &lt;newline&gt; ) &lt;newline&gt; … }</code>: the bad <code>)</code> begins a line, <code>sync_statement()</code> saw the line break before it and stopped without consuming anything. Only the block loop's "bump if nothing was consumed" guard kept the parser moving.</li>
+<li><strong>Root cause:</strong> sync treated "at a break" as "at the end of the statement" even when the break was the one <em>before</em> the statement.</li>
+<li><strong>Fix:</strong> syncing from a statement's first token always skips that token first. Both progress guards are now asserted invariants, not silent patches.</li>
+<li><strong>Regression test:</strong> <code>parse/one mistake gives one diagnostic, and lexer errors are not repeated</code> (the <code>)</code> case) + mutation P20.</li>
+<li><strong>Law that would have caught it:</strong> PARSE-003 with the invariant asserted; the property tests found it at once.</li>
+<li><strong>Mitigation for the class:</strong> a defensive guard hides bugs. Assert the invariant in checked builds and keep the guard only for release.</li>
+</ul>
+<h3 id="bug-0014-nodes-starting-with-an-empty-error-node-were-not-nested-in-their-own-spans">BUG-0014: Nodes starting with an empty error node were not nested in their own spans</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by law PARSE-002 (after 5 499 and 29 464 random cases, two shapes) (KEEL-012, before merge) · <strong>Severity:</strong> S2 (wrong spans after a syntax error: misplaced carets, and the LSP would map positions wrongly)</li>
+<li><strong>Symptom:</strong> in <code>fn x=</code> / <code>&lt;</code>, the binary <code>&lt;</code> started at the operator (2:1) while its empty error operand sat at the end of the previous line (1:6). Same for an expression statement whose expression failed and whose recovery skipped tokens.</li>
+<li><strong>Root cause:</strong> spans began at "the current token when the rule started", but an empty error child is placed at the end of the <em>previous</em> token, which is earlier.</li>
+<li><strong>Fix:</strong> a node whose first child is an expression (binary, chain, call, field, assignment, expression statement) starts where that child starts; a node that consumed nothing shares its error child's empty span.</li>
+<li><strong>Regression test:</strong> <code>parse/an operator node starts at its first operand, even an empty error</code>, the two inputs in <code>tests/fuzz/parse/regressions/</code> + mutations P11, P16.</li>
+<li><strong>Law that would have caught it:</strong> PARSE-002 did. The second shape needed 29 464 cases, which is why the laws ran at 200k before merge, not only at the 10k CI setting.</li>
+<li><strong>Mitigation for the class:</strong> derive a node's span from its children where possible, not from a cursor position remembered earlier.</li>
+</ul>
+<h3 id="bug-0013-an-operator-at-the-very-end-of-a-file-produced-a-token-past-the-end-of-the-file">BUG-0013: An operator at the very end of a file produced a token past the end of the file</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by law LEX-001 in its first 3 random cases (KEEL-010, before merge) · <strong>Severity:</strong> S1 (out-of-bounds span: the first <code>SourceMap</code> lookup on it aborts; a fuzzer would find it in seconds)</li>
+<li><strong>Symptom:</strong> lexing <code>/</code> gave a <code>Slash</code> token spanning bytes 0 to 4 of a 1-byte file.</li>
+<li><strong>Root cause:</strong> longest match tried lengths 4, 3, 2, 1 with <code>src.substr(pos, len)</code>. Near the end of the file <code>substr</code> returns <em>fewer</em> bytes than asked, so <code>"/"</code> matched the table entry <code>"/"</code> while <code>len</code> was still 4, and the token was emitted with length 4.</li>
+<li><strong>Fix:</strong> the longest length tried is <code>min(4, bytes left)</code>, so the candidate always has exactly <code>len</code> bytes.</li>
+<li><strong>Regression test:</strong> <code>lex/operators at end of file stay inside the file (BUG-0013)</code> + mutation X1 (also caught by <code>lex/LEX-001</code>, <code>lex/LEX-002</code>).</li>
+<li><strong>Law that would have caught it:</strong> LEX-001 did. Written before the code, its independent oracle checks every span against the file.</li>
+<li><strong>Mitigation for the class:</strong> <code>std::string_view::substr</code> clamps silently. When a length matters, compare it with what is left first, and let a coverage law check every span.</li>
+</ul>
+<h3 id="bug-0012-fuzz-targets-compiled-keel_assert-out-while-the-library-compiled-it-in">BUG-0012: Fuzz targets compiled <code>KEEL_ASSERT</code> out while the library compiled it in</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by clang-tidy on the new fuzz targets (KEEL-009): <code>suspicious usage of 'sizeof(sizeof(...))'</code> in <code>support.h</code>, which only appears when <code>KEEL_ASSERTIONS</code> is 0 · <strong>Severity:</strong> S2 (fuzzing with assertions silently off; an ODR violation between translation units)</li>
+<li><strong>Symptom:</strong> none at runtime. Inline functions from <code>support.h</code> were compiled with assertions in <code>keel_support</code> and without them in the fuzz targets.</li>
+<li><strong>Root cause:</strong> <code>KEEL_ASSERTIONS</code> came from <code>keel_core_options</code>, linked PRIVATE to libraries. Consumers had to add the define themselves: <code>keel_add_tests</code> did, new executables did not, and <code>#if KEEL_ASSERTIONS</code> quietly reads an undefined macro as 0.</li>
+<li><strong>Fix:</strong> <code>keel_support</code> exports <code>KEEL_ASSERTIONS</code> as a PUBLIC definition, so every consumer gets the library's value. <code>support.h</code> now <strong><code>#error</code>s if the macro is undefined</strong>. The per-test workaround in <code>keel_add_tests</code> is gone.</li>
+<li><strong>Regression test:</strong> compiling any TU against <code>support.h</code> without linking <code>keel_support</code> fails to build (checked by hand; the error is the test).</li>
+<li><strong>Law that would have caught it:</strong> "a header's configuration macros are usage requirements of its library". Enforced by the <code>#error</code>.</li>
+<li><strong>Mitigation for the class:</strong> configuration a header reads must be exported by the target that owns the header, and an undefined configuration macro is an error, never a default.</li>
+</ul>
+<h3 id="bug-0011-ledger-row-named-tests-that-do-not-exist">BUG-0011: Ledger row named tests that do not exist</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by the first run of <code>ledger_is_consistent</code> (KEEL-006) · <strong>Severity:</strong> S3 (documentation drift in the assurance record)</li>
+<li><strong>Symptom:</strong> <code>LEDGER-005: DIAG-007 (line 40): no ctest test named 'color.ktest'</code> (and <code>json.ktest</code>).</li>
+<li><strong>Root cause:</strong> when the goldens moved to ktest (KEEL-005), the row was written with abbreviated names. Nothing checked the ledger against reality.</li>
+<li><strong>Fix:</strong> the row names <code>regress/diag/color.ktest</code> and <code>regress/diag/json.ktest</code>.</li>
+<li><strong>Regression test:</strong> <code>ledger_is_consistent</code> (LEDGER-005).</li>
+<li><strong>Law that would have caught it:</strong> LEDGER-005, added in this ticket.</li>
+<li><strong>Mitigation for the class:</strong> the ledger is now checked on every build.</li>
+</ul>
+<h3 id="bug-0010-python-expanded-to-an-empty-string-in-every-ktest-file">BUG-0010: <code>%{python}</code> expanded to an empty string in every ktest file</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, when the first ktest files to use <code>%{python}</code> ran (KEEL-006) · <strong>Severity:</strong> S2 (latent; any test using it would fail confusingly)</li>
+<li><strong>Symptom:</strong> <code>sh: 1: …/check_ledger.py: Permission denied</code>. The command began with the script path because <code>%{python}</code> was empty.</li>
+<li><strong>Root cause:</strong> in <code>tests/CMakeLists.txt</code>, <code>KEEL_KTEST_DEFS</code> used <code>${Python3_EXECUTABLE}</code> before <code>find_package(Python3)</code> had run. CMake expands unset variables to nothing, silently.</li>
+<li><strong>Fix:</strong> <code>find_package(Python3)</code> moved above the definitions. <strong>ktest now rejects <code>-D name=</code> with an empty value</strong>, so any future unset variable fails with a clear message.</li>
+<li><strong>Regression test:</strong> <code>ktest_self_test</code> ("empty -D value"), plus every ledger fixture test.</li>
+<li><strong>Law that would have caught it:</strong> "every substitution has a non-empty value", now enforced by ktest itself.</li>
+<li><strong>Mitigation for the class:</strong> make silent configuration failures loud at the point of use.</li>
+</ul>
+<h3 id="bug-0009-the-documented-ktest-command-did-not-work">BUG-0009: The documented ktest command did not work</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by running the commands just written into <code>tests/README.md</code> before shipping (KEEL-005) · <strong>Severity:</strong> S2 (documentation sends users into a failure)</li>
+<li><strong>Symptom:</strong> <code>ktest -D diag_fixture=build/dev/... tests/regress</code> reported <code>0 passed, 3 failed</code> with exit 127, while <code>ctest -L regress</code> passed.</li>
+<li><strong>Root cause:</strong> ktest runs commands inside <code>%t</code>, so a <em>relative</em> path in a <code>-D</code> value points nowhere. ctest passes absolute paths, which is why every automated test was green. The README and the ktest(1) example both used the relative form.</li>
+<li><strong>Fix:</strong> both docs now use <code>$PWD/...</code>. ktest(1) states that <code>-D</code> values are literal and must be absolute paths. ktest prints a hint on exit 127 (self-test fixture <code>fail_not_found</code>).</li>
+<li><strong>Regression test:</strong> <code>ktest_self_test</code> checks the hint.</li>
+<li><strong>Law that would have caught it:</strong> <em>every command in the docs is executed before it ships.</em> Manual examples will be extracted and run automatically (KEEL-007). Until then, running documented commands is part of the Definition of Done.</li>
+<li><strong>Mitigation for the class:</strong> Definition of Done now says "commands you wrote into docs were run".</li>
+</ul>
+<h3 id="bug-0008-ktests-output-order-check-passed-against-a-reversing-runner">BUG-0008: ktest's output-order check passed against a reversing runner</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by mutation testing (KEEL-005, mutation K9) · <strong>Severity:</strong> S2 (a guardrail could not detect the bug it targets)</li>
+<li><strong>Symptom:</strong> replacing ktest's <code>std::sort</code> of test paths with <code>std::reverse</code> left the self-test green.</li>
+<li><strong>Root cause:</strong> the checker passed the fixtures in reversed order, and reversing them again produced path order.</li>
+<li><strong>Fix:</strong> the checker passes a <em>rotated</em> order. Neither "no sort" nor "reverse" turns that into path order.</li>
+<li><strong>Regression test:</strong> <code>ktest_self_test</code> (the <code>-j</code> determinism block). Mutations K9 and K9b are now caught.</li>
+<li><strong>Law that would have caught it:</strong> KTEST-002 was stated, but its test input was chosen badly.</li>
+<li><strong>Mitigation for the class:</strong> the rule "inputs must not be shaped like the bug's output" is now in <code>tests/README.md</code>, next to the BUG-0005 rule.</li>
+</ul>
+<h3 id="bug-0007-human-diagnostics-pointed-the-line-at-a-secondary-label">BUG-0007: Human diagnostics pointed the <code>--&gt;</code> line at a secondary label</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by reading the first human golden file line by line (KEEL-004) · <strong>Severity:</strong> S2 (wrong diagnostic location shown)</li>
+<li><strong>Symptom:</strong> for V0003 with a label on line 3 and the primary span on line 7, the header said <code>--&gt; src/ring.kl:3:5</code>, the label, instead of <code>7:12</code>.</li>
+<li><strong>Root cause:</strong> the snippet header used the first mark after sorting by offset, not the primary mark.</li>
+<li><strong>Fix:</strong> the <code>--&gt;</code> line uses the primary mark in that file, if there is one.</li>
+<li><strong>Regression test:</strong> <code>tests/regress/diag/human.ktest</code> and <code>color.ktest</code> (originally <code>diag_golden_*</code>, migrated in KEEL-005). The accepted goldens show <code>7:12</code>.</li>
+<li><strong>Law that would have caught it:</strong> "the <code>--&gt;</code> location of a diagnostic's first snippet equals its primary location" is now stated in keel-diagnostics(5) and covered by the goldens. A property version is planned when <code>ktest</code> lands.</li>
+<li><strong>Mitigation for the class:</strong> <strong>golden files are reviewed by reading them, never accepted blind.</strong> This was added to <code>tests/README.md</code>. A golden generated from buggy output makes the bug look correct.</li>
+</ul>
+<h3 id="bug-0006-asanubsan-builds-fail-to-link-once-a-library-has-a-virtual-class">BUG-0006: ASan/UBSan builds fail to link once a library has a virtual class</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, running the <code>asan-ubsan</code> preset for KEEL-004 · <strong>Severity:</strong> S1 (the <code>linux-asan-ubsan</code> CI job would be red)</li>
+<li><strong>Symptom:</strong> <code>undefined reference to 'typeinfo for keel::JsonRenderer'</code> when linking test executables.</li>
+<li><strong>Root cause:</strong> UBSan's <code>-fsanitize=vptr</code> makes RTTI-enabled code (the tests, because RapidCheck needs RTTI) reference the <code>typeinfo</code> of polymorphic types it uses. The compiler libraries are <code>-fno-rtti</code> (ADR-0010), so no <code>typeinfo</code> exists. KEEL-003 had no virtual classes, so this stayed hidden until <code>DiagSink</code>.</li>
+<li><strong>Fix:</strong> <code>-fno-sanitize=vptr</code> whenever UBSan is on (<code>cmake/KeelOptions.cmake</code>). The check cannot work on RTTI-free code anyway. All other UBSan checks stay enabled.</li>
+<li><strong>Regression test:</strong> the <code>asan-ubsan</code> preset, which is the CI job <code>linux-asan-ubsan</code>.</li>
+<li><strong>Law that would have caught it:</strong> none needed. CI catches it. It was found locally because every preset runs before a ticket is marked done.</li>
+<li><strong>Mitigation for the class:</strong> ADR-0010 now has a known interaction, recorded here and in the CMake comment.</li>
+</ul>
+<h3 id="bug-0005-interner-ownership-law-was-vacuous">BUG-0005: Interner ownership law was vacuous</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by mutation testing (KEEL-003, mutation M5) · <strong>Severity:</strong> S1 (a guardrail silently did not guard a memory-safety property)</li>
+<li><strong>Symptom:</strong> an <code>Interner</code> that stored a <code>string_view</code> into the caller's buffer, instead of copying it into its arena, passed every unit test and law.</li>
+<li><strong>Root cause:</strong> every test interned from storage that outlived the check and never changed: string literals, or RapidCheck's own argument. A dangling view still read the right bytes.</li>
+<li><strong>Fix:</strong> SUP-001 now overwrites the caller's buffer after interning and checks both <code>str()</code> and re-interning. There is also a matching unit test, "Interner: owns its copy of the text".</li>
+<li><strong>Regression test:</strong> mutation M5 is now killed by both.</li>
+<li><strong>Law that would have caught it:</strong> SUP-001 as now stated.</li>
+<li><strong>Mitigation for the class:</strong> when a law covers storage or ownership, its generator must change or destroy the caller's data after handing it over. Added to <code>tests/README.md</code>.</li>
+</ul>
+<h3 id="bug-0004-release-builds-with-gcc-fail-on-a-wnull-dereference-false-positive">BUG-0004: Release builds with GCC fail on a <code>-Wnull-dereference</code> false positive</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, running the <code>release</code> preset for KEEL-003 · <strong>Severity:</strong> S1 (the release build is broken; CI job <code>linux-gcc-release</code> would be red)</li>
+<li><strong>Symptom:</strong> <code>basic_string.h:1072: error: potential null pointer dereference [-Werror=null-dereference]</code> at <code>-O3</code>, inside libstdc++ while compiling the property tests.</li>
+<li><strong>Root cause:</strong> GCC's <code>-Wnull-dereference</code> is computed after optimization. Inlined standard-library code produces paths GCC cannot prove non-null, so the warning depends on the optimizer and the GCC version, not on our code.</li>
+<li><strong>Fix:</strong> <code>-Wnull-dereference</code> now applies to Clang only (<code>cmake/KeelOptions.cmake</code>). Clang's version is front-end based and stable.</li>
+<li><strong>Regression test:</strong> the <code>release</code> preset build, which is the <code>linux-gcc-release</code> CI job.</li>
+<li><strong>Law that would have caught it:</strong> none was needed. CI catches it. It was found locally first because every preset is run before marking a ticket done.</li>
+<li><strong>Mitigation for the class:</strong> warnings that depend on the optimizer stay out of <code>-Werror</code> sets for GCC.</li>
+</ul>
+<h3 id="bug-0003-findz3-lost-the-version-of-z3-installs-that-ship-a-cmake-config-package">BUG-0003: FindZ3 lost the version of Z3 installs that ship a CMake config package</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, while preparing the macOS CI job (KEEL-002) · <strong>Severity:</strong> S1 (the build is impossible on Homebrew and on source installs)</li>
+<li><strong>Symptom:</strong> configuring against a Z3 that provides <code>Z3Config.cmake</code> fails with <code>Could NOT find Z3 (missing: Z3_VERSION)</code>.</li>
+<li><strong>Root cause:</strong> in the config branch, <code>set(Z3_VERSION ${Z3_VERSION_STRING})</code> ran unconditionally. Z3's config sets <code>Z3_VERSION</code> (from <code>Z3ConfigVersion.cmake</code>) but not <code>Z3_VERSION_STRING</code>, so the line <em>unset</em> the version it was meant to provide. KEEL-001 only exercised the pip path, so this branch had never run.</li>
+<li><strong>Fix:</strong> keep <code>Z3_VERSION</code> from config mode, and fall back to <code>Z3_VERSION_STRING</code> only if it is empty.</li>
+<li><strong>Regression test:</strong> <code>z3_found_via_config_package</code> configures a probe against a generated fake config package (version 4.99.0). It was confirmed to fail on the old code.</li>
+<li><strong>Law that would have caught it:</strong> none was stated: <em>"every supported install method is exercised by a test"</em>. Added as BUILD-002.</li>
+<li><strong>Mitigation for the class:</strong> branches for other platforms or package managers get a simulated test the day they are written, not the day their CI job first runs.</li>
+</ul>
+<h3 id="bug-0001-layer-table-checks-crash-in-cmake-script-mode">BUG-0001: Layer-table checks crash in CMake script mode</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by the first run of the new smoke tests (KEEL-001) · <strong>Severity:</strong> S2 (a check gave the wrong result)</li>
+<li><strong>Symptom:</strong> <code>layer_table_is_acyclic</code> and the dependency checks failed with <code>if given arguments: "NOT" "dep" "IN_LIST" "below" Unknown arguments</code>. The same code worked during configure.</li>
+<li><strong>Root cause:</strong> <code>cmake -P</code> runs with no policy version, so <code>IN_LIST</code> (policy CMP0057) is unavailable. The main project sets policies through <code>cmake_minimum_required</code>, which hid the problem.</li>
+<li><strong>Fix:</strong> <code>tests/smoke/layering/layer_checks.cmake</code> begins with <code>cmake_minimum_required(VERSION 3.25)</code>.</li>
+<li><strong>Regression test:</strong> the three <code>layer_*</code> script tests themselves.</li>
+<li><strong>Law that would have caught it:</strong> LAYER-001 did, on its first run. That is the argument for writing the law before the implementation.</li>
+<li><strong>Mitigation for the class:</strong> rule for <code>tools/</code> and <code>tests/</code>: every CMake script entry point starts with <code>cmake_minimum_required</code>.</li>
+</ul>
+<h3 id="bug-0002-upward-include-law-passed-even-when-the-layering-was-broken">BUG-0002: Upward-include law passed even when the layering was broken</h3>
+<ul>
+<li><strong>Found:</strong> 2026-11-17, by mutation testing (KEEL-001) · <strong>Severity:</strong> S1 (a guardrail silently did not guard)</li>
+<li><strong>Symptom:</strong> after adding <code>target_link_libraries(keel_lex PRIVATE keel_proof)</code>, an upward link that bypasses <code>keel_add_library</code>, the test <code>layer_upward_include_fails</code> still passed.</li>
+<li><strong>Root cause:</strong> the probe was compiled as a <em>consumer</em> of <code>keel_lex</code>. Private dependencies do not propagate include paths to consumers, so the probe never saw what <code>keel_lex</code>'s own sources see.</li>
+<li><strong>Fix:</strong> the probe is now an object library compiled with <code>$&lt;TARGET_PROPERTY:keel_lex,INCLUDE_DIRECTORIES&gt;</code> and <code>$&lt;TARGET_PROPERTY:keel_lex,LINK_LIBRARIES&gt;</code>, which is exactly the library's own environment.</li>
+<li><strong>Regression test:</strong> mutation 2 is recorded in DEVLOG 2026-11-17. It becomes an automated mutation lane in KEEL-044.</li>
+<li><strong>Law that would have caught it:</strong> a meta-law: <em>every guardrail test is mutation-tested once when written.</em> Added to the Definition of Done for test-only tickets.</li>
+<li><strong>Mitigation for the class:</strong> test from inside the protected component, not from outside it.</li>
+</ul>
+<h2 id="mutation-survivor-triage">Mutation survivor triage</h2>
+<p>Survivors of mutation testing (KEEL-044, VC-002) are triaged line by line in <code>tests/proofs/mutation/triage.txt</code>, not here: the <code>proofs</code> lane fails on an untriaged survivor and on a stale line, which keeps that file exact. A survivor is either <em>equivalent</em> (it behaves as the original) or <em>weak</em> (the spec does not pin the code). A weak one is a spec to strengthen, not a bug in keel. A survivor that shows the <strong>VC generator</strong> proving something false is a bug: it gets an S0 entry here and a must_fail test.</p>
+<p>At KEEL-044: 35 equivalent, 8 weak (<code>digits</code> 3 and <code>grid_sum</code> 4, which wait on Q-15/KEEL-041; <code>search</code> 1, whose spec allows any index holding the key on purpose). None showed a generator bug.</p>
+<h2 id="fuzz-crash-triage">Fuzz crash triage</h2>
+<p>When the nightly fuzz job fails (or <code>tools/ci/lane.sh fuzz &lt;target&gt;</code> finds something locally):</p>
+<ol>
+<li><strong>Get the input.</strong> The failed run has already filed a <code>fuzz-crash</code> issue with the input's hash, a preview and the reproduce command (one issue per distinct input; a recurring one gets a comment). Download the <code>crash-&lt;target&gt;</code> artifact it names. Locally the input is in <code>build/fuzz/artifacts/</code>.</li>
+<li><strong>Reproduce:</strong> <code>build/fuzz/tests/fuzz/fuzz_&lt;target&gt; &lt;crash-file&gt;</code>. The sanitizer report names the bug class and the location.</li>
+<li><strong>Minimize:</strong> <code>build/fuzz/tests/fuzz/fuzz_&lt;target&gt; -minimize_crash=1 -runs=100000 -exact_artifact_path=min &lt;crash-file&gt;</code>.</li>
+<li><strong>Make it a regression test:</strong> copy <code>min</code> to <code>tests/fuzz/&lt;target&gt;/regressions/&lt;short-name&gt;</code>. From then on every build replays it (<code>fuzz_replay_&lt;target&gt;</code>), so confirm it fails before the fix.</li>
+<li><strong>Fix, then record</strong> a <code>BUG-NNNN</code> entry below (severity S0 if a law was violated in a TCB component). Answer "which law would have caught it", because the fuzz target encodes a law and a stronger property test may be due.</li>
+<li><strong>Never delete</strong> a file in <code>regressions/</code>.</li>
+<li><strong>Close the issue</strong> with the commit that adds the regression input.</li>
+</ol>
+<h2 id="pre-emptive-mitigations-bug-classes-we-expect">Pre-emptive mitigations (bug classes we expect)</h2>
+<p>These are bug <strong>classes</strong> known from other verifiers and compilers. Each has a mitigation planned before the first bug of that kind appears.</p>
+<table>
+<thead>
+<tr>
+<th>Class</th>
+<th>Typical cause</th>
+<th>Planned mitigation</th>
+<th>Ticket</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unsound desugaring</td>
+<td>Sugar lowered after safety obligations are collected</td>
+<td>Desugar in HIR before VC gen. HIR validator rejects sugar nodes</td>
+<td>KEEL-023, KEEL-032</td>
+</tr>
+<tr>
+<td>Missed overflow obligation</td>
+<td>New operator added without a <code>defined()</code> case</td>
+<td><code>-Wswitch-enum</code> on operator kinds. must_fail test per operator</td>
+<td>KEEL-033</td>
+</tr>
+<tr>
+<td>Trigger loops / timeouts</td>
+<td>Quantifier instantiates itself forever</td>
+<td>Auto-trigger validator. Timeouts reported as V0011</td>
+<td>KEEL-037</td>
+</tr>
+<tr>
+<td>Stale cache verdict</td>
+<td>Cache key misses an input</td>
+<td>Key includes normalized query + solver id/version/options. Cache-transparency law</td>
+<td>KEEL-038</td>
+</tr>
+<tr>
+<td>Ghost leaks into exec</td>
+<td>Spec value used in exec code</td>
+<td>Mode checks (T0010) + exec-only validator after erase</td>
+<td>KEEL-022, KEEL-052</td>
+</tr>
+<tr>
+<td>UB in generated C</td>
+<td>Signed overflow or shift in emitted wrapping ops</td>
+<td>Wrapping ops via unsigned. UBSan lane</td>
+<td>KEEL-053, KEEL-058</td>
+</tr>
+<tr>
+<td>Solver bug</td>
+<td>Z3 returns a wrong <code>unsat</code></td>
+<td>cvc5 cross-check nightly. Pinned version</td>
+<td>KEEL-043</td>
+</tr>
+<tr>
+<td>Cascading parse errors</td>
+<td>No recovery</td>
+<td>Sync points and Error nodes</td>
+<td>KEEL-015</td>
+</tr>
+</tbody>
+</table><p class="srcline">Source: <code>living/BUGS_AND_MITIGATIONS.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#open">Open</a></li><li class="l3"><a href="#bug-0074-a-contract-that-calls-an-exec-function-gives-the-caller-nothing-about-that-call">BUG-0074: a contract that calls an exec function gives the caller nothing about that call</a></li><li class="l3"><a href="#bug-0073-stdslicesort-runs-4-to-6-slower-than-the-same-heap-sort-in-c-by-block-layout">BUG-0073: std.slice.sort runs 4 to 6% slower than the same heap sort in C, by block layout</a></li><li class="l3"><a href="#bug-0067-a-program-named-c-cannot-be-built-its-binary-would-be-the-c-directory">BUG-0067: a program named c cannot be built: its binary would be the C directory</a></li><li class="l3"><a href="#bug-0063-a-structs-invariant-is-not-known-for-a-value-from-a-payload-or-across-a-loop">BUG-0063: a struct's invariant is not known for a value from a payload, or across a loop</a></li><li class="l3"><a href="#bug-0062-z3-through-keels-api-gives-up-on-queries-the-z3-binary-proves-from-the-same-text">BUG-0062: Z3 through keel's API gives up on queries the z3 binary proves from the same text</a></li><li class="l3"><a href="#bug-0060-keel-fmt-does-not-break-a-long-if-chain-at-its-branches">BUG-0060: keel fmt does not break a long if chain at its branches</a></li><li class="l2"><a href="#fixed">Fixed</a></li><li class="l3"><a href="#bug-0084-keelcs-resolver-reported-n0002-for-a-use-repeated-inside-a-trait-or-impl">BUG-0084: keelc's resolver reported N0002 for a use repeated inside a trait or impl</a></li><li class="l3"><a href="#bug-0083-keel-check-dump-hir-stopped-with-an-internal-error-on-a-test-block-or-const-_-assert">BUG-0083: keel check --dump-hir stopped with an internal error on a test block or const _ = assert(...)</a></li><li class="l3"><a href="#bug-0082-keel-check-dump-hir-threw-on-inline-asm">BUG-0082: keel check --dump-hir threw on inline asm</a></li><li class="l3"><a href="#bug-0077-heavy-run-tests-fail-once-in-a-full-preset-run-and-pass-on-the-rerun">BUG-0077: heavy run tests fail once in a full preset run, and pass on the rerun</a></li><li class="l3"><a href="#bug-0081-mapx-a-member-of-seq-set-or-map-that-is-not-a-call-stopped-keel-check-with-an-internal-error">BUG-0081: map.x (a member of seq, set or map that is not a call) stopped keel check with an internal error</a></li><li class="l3"><a href="#bug-0080-an-impl-of-a-trait-with-an-error-in-its-declaration-crashed-the-checker">BUG-0080: an impl of a trait with an error in its declaration crashed the checker</a></li><li class="l3"><a href="#bug-0079-a-path-on-through-a-name-defined-twice-in-another-module-crashed-the-resolver">BUG-0079: a path on through a name defined twice in another module crashed the resolver</a></li><li class="l3"><a href="#bug-0078-a-bounded-structs-field-of-another-bounded-type-was-refused">BUG-0078: a bounded struct's field of another bounded type was refused</a></li><li class="l3"><a href="#bug-0076-on-two-strs-did-not-compile">BUG-0076: == on two strs did not compile</a></li><li class="l3"><a href="#bug-0075-a-match-in-tail-position-on-a-call-returning-an-owning-enum-used-an-undeclared-drop-flag">BUG-0075: a match in tail position on a call returning an owning enum used an undeclared drop flag</a></li><li class="l3"><a href="#bug-0072-on-this-machine-the-parse-benchmark-ran-9-over-its-c-in-cpu-time-the-jcc-erratum">BUG-0072: on this machine, the parse benchmark ran 9% over its C in CPU time: the JCC erratum</a></li><li class="l3"><a href="#bug-0071-the-parser-overflowed-its-stack-on-deep-types-type-arguments-patterns-and-nested-impls">BUG-0071: the parser overflowed its stack on deep types, type arguments, patterns and nested impls</a></li><li class="l3"><a href="#bug-0070-the-hashmap-benchmark-executed-127-more-instructions-than-its-c-over-the-5-gate">BUG-0070: the hashmap benchmark executed 12.7% more instructions than its C, over the 5% gate</a></li><li class="l3"><a href="#bug-0069-smt-replaymust_pass-failed-on-a-loaded-machine-keels-timeout-not-a-wrong-query">BUG-0069: smt-replay/must_pass failed on a loaded machine: keel's timeout, not a wrong query</a></li><li class="l3"><a href="#bug-0068-a-field-moved-out-through-a-reference-and-put-back-was-dropped-as-it-was-put-back">BUG-0068: a field moved out through a reference and put back was dropped as it was put back</a></li><li class="l3"><a href="#bug-0066-the-drop-checker-counted-a-structs-copy-field-as-moved-once-another-field-was-borrowed">BUG-0066: the drop checker counted a struct's Copy field as moved once another field was borrowed</a></li><li class="l3"><a href="#bug-0065-two-forms-of-main-and-stdios-file-functions-were-documented-but-not-built">BUG-0065: two forms of main, and std.io's file functions, were documented but not built</a></li><li class="l3"><a href="#bug-0064-a-trigger-with-an-if-in-it-made-z3-refuse-a-query-and-a-refused-part-crashed-keel">BUG-0064: a trigger with an if in it made Z3 refuse a query, and a refused part crashed keel</a></li><li class="l3"><a href="#bug-0061-cvc5-corrupted-the-heap-when-keel-ran-it-on-several-threads-at-once">BUG-0061: cvc5 corrupted the heap when keel ran it on several threads at once</a></li><li class="l3"><a href="#bug-0059-paranoid-emitted-a-slice-check-that-gcc-rejects-under-werror">BUG-0059: --paranoid emitted a slice check that GCC rejects under -Werror</a></li><li class="l3"><a href="#bug-0058-the-hir-validator-rejected-a-payload-of-a-type-it-could-not-see">BUG-0058: the HIR validator rejected a payload of a type it could not see</a></li><li class="l3"><a href="#bug-0057-a-wrapping-operator-in-a-contract-did-not-wrap">BUG-0057: a wrapping operator in a contract did not wrap</a></li><li class="l3"><a href="#bug-0056-the-pages-workflow-could-not-build-the-site-after-keel-101">BUG-0056: the Pages workflow could not build the site after KEEL-101</a></li><li class="l3"><a href="#bug-0055-keel-fmt-diagjson-printed-a-header-and-a-summary-for-each-file">BUG-0055: keel fmt --diag=json printed a header and a summary for each file</a></li><li class="l3"><a href="#bug-0054-a-generic-structs-invariant-never-proved">BUG-0054: a generic struct's invariant never proved</a></li><li class="l3"><a href="#bug-0053-keel-run-refused-a-build-option-by-suggesting-that-same-option">BUG-0053: keel run refused a build option by suggesting that same option</a></li><li class="l3"><a href="#bug-0024-forall-self-true-crashed-keel-check-and-parse-009-once-in-a-long-while">BUG-0024: forall (self): true crashed keel check (and PARSE-009, once in a long while)</a></li><li class="l3"><a href="#bug-0035-a-mut-inside-an-argument-did-not-make-the-caller-forget">BUG-0035: a &amp;mut inside an argument did not make the caller forget</a></li><li class="l3"><a href="#bug-0052-a-trusted-blocks-tail-expression-was-not-walked-by-the-prover">BUG-0052: a trusted block's tail expression was not walked by the prover</a></li><li class="l3"><a href="#bug-0051-a-write-through-a-raw-pointer-left-the-prover-sure-the-local-was-unchanged">BUG-0051: a write through a raw pointer left the prover sure the local was unchanged</a></li><li class="l3"><a href="#bug-0050-a-generics-t-parameter-could-not-take-an-array-argument">BUG-0050: a generic's &amp;[T] parameter could not take an array argument</a></li><li class="l3"><a href="#bug-0049-keel-solved-its-quantifiers-at-weight-0-while-the-smt-lib-it-printed-meant-weight-1">BUG-0049: keel solved its quantifiers at weight 0, while the SMT-LIB it printed meant weight 1</a></li><li class="l3"><a href="#bug-0048-calls-inside-quantifiers-were-less-known-than-outside">BUG-0048: calls inside quantifiers were less known than outside</a></li><li class="l3"><a href="#bug-0047-after-a-match-what-an-arm-learned-and-which-arm-ran-were-forgotten">BUG-0047: after a match, what an arm learned and which arm ran were forgotten</a></li><li class="l3"><a href="#bug-0046-struct-equality-said-nothing-about-functions-of-the-values">BUG-0046: struct equality said nothing about functions of the values</a></li><li class="l3"><a href="#bug-0045-a-pub-law-about-a-pure-function-was-inert-where-it-was-imported">BUG-0045: a pub law about a pure function was inert where it was imported</a></li><li class="l3"><a href="#bug-0044-an-integer-literal-past-u64max-in-a-contract-wrapped-silently-a-false-refutation-and-a-false-proof-waiting">BUG-0044: an integer literal past u64.MAX in a contract wrapped silently (a false refutation, and a false proof waiting)</a></li><li class="l3"><a href="#bug-0043-a-block-whose-value-is-a-call-of-a-spec-function-lost-its-value">BUG-0043: a block whose value is a call of a spec function lost its value</a></li><li class="l3"><a href="#bug-0042-somea-b-in-a-contract-of-a-generic-stopped-the-compiler">BUG-0042: Some(a + b) in a contract of a generic stopped the compiler</a></li><li class="l3"><a href="#bug-0041-a-function-of-a-generic-type-called-through-the-type-was-never-instantiated">BUG-0041: a function of a generic type, called through the type, was never instantiated</a></li><li class="l3"><a href="#bug-0040-two-methods-of-the-same-name-on-different-types-had-the-same-c-name">BUG-0040: two methods of the same name on different types had the same C name</a></li><li class="l3"><a href="#bug-0039-a-definition-in-one-branch-lent-its-types-range-to-every-path-false-proofs">BUG-0039: a definition in one branch lent its type's range to every path (false proofs)</a></li><li class="l3"><a href="#bug-0038-a-match-arm-return-e-in-a-value-was-an-internal-compiler-error">BUG-0038: a match arm { return e } in a value was an internal compiler error</a></li><li class="l3"><a href="#bug-0037-passing-a-mut-did-not-conflict-with-a-shared-reborrow-through-it">BUG-0037: passing a &amp;mut did not conflict with a shared reborrow through it</a></li><li class="l3"><a href="#bug-0036-a-loop-did-not-forget-what-its-calls-changed-through-mut">BUG-0036: a loop did not forget what its calls changed through &amp;mut</a></li><li class="l3"><a href="#bug-0034-a-payload-that-is-a-reference-was-matched-as-what-it-points-at">BUG-0034: a payload that is a reference was matched as what it points at</a></li><li class="l3"><a href="#bug-0033-a-package-named-like-a-runtime-name-mangled-its-functions-into-the-runtimes">BUG-0033: a package named like a runtime name mangled its functions into the runtime's</a></li><li class="l3"><a href="#bug-0032-the-manuals-examples-were-never-run-as-tests-and-two-of-them-were-wrong">BUG-0032: the manual's examples were never run as tests, and two of them were wrong</a></li><li class="l3"><a href="#bug-0031-assigning-to-an-element-of-a-let-array-was-an-internal-compiler-error">BUG-0031: assigning to an element of a let array was an internal compiler error</a></li><li class="l3"><a href="#bug-0030-keeltomls-reader-accepted-a-file-with-no-package-and-placed-a-report-past-the-end-of-the-text">BUG-0030: keel.toml's reader accepted a file with no [package], and placed a report past the end of the text</a></li><li class="l3"><a href="#bug-0029-keel-prove-passed-a-false-law-an-unproved-test-block-and-a-reachable-unreachable">BUG-0029: keel prove passed a false law, an unproved test block, and a reachable unreachable()</a></li><li class="l3"><a href="#bug-0028-leaksanitizer-reported-a-leak-inside-libz3-when-the-machine-was-loaded">BUG-0028: LeakSanitizer reported a leak inside libz3 when the machine was loaded</a></li><li class="l3"><a href="#bug-0027-keel-c-dir-accepted-a-directory-that-does-not-exist">BUG-0027: keel -C &lt;dir&gt; accepted a directory that does not exist</a></li><li class="l3"><a href="#bug-0026-keel-fmt-printed-the-type-u8-as-u8-which-does-not-parse">BUG-0026: keel fmt printed the type &amp; &amp;u8 as &amp;&amp;u8, which does not parse</a></li><li class="l3"><a href="#bug-0025-0usize-and-7isize-were-typed-i32">BUG-0025: 0usize and 7isize were typed i32</a></li><li class="l3"><a href="#bug-0023-one-wrong-type-produced-two-or-three-messages">BUG-0023: One wrong type produced two or three messages</a></li><li class="l3"><a href="#bug-0022-if-c-0-else-n-was-rejected-unless-n-was-an-i32">BUG-0022: if c { 0 } else { n } was rejected unless n was an i32</a></li><li class="l3"><a href="#bug-0021-a-name-defined-twice-resolved-to-whichever-definition-came-first">BUG-0021: A name defined twice resolved to whichever definition came first</a></li><li class="l3"><a href="#bug-0020-a-with-one-type-argument-list-open-left-a-owed-to-the-next-item">BUG-0020: A &gt;&gt; with one type argument list open left a &gt; owed to the next item</a></li><li class="l3"><a href="#bug-0019-deleting-an-impls-made-every-item-after-it-a-member-of-the-impl">BUG-0019: Deleting an impl's } made every item after it a member of the impl</a></li><li class="l3"><a href="#bug-0018-a-type-ending-in-joined-the-next-line-on">BUG-0018: A type ending in &gt; joined the next line on</a></li><li class="l3"><a href="#bug-0017-a-match-arm-on-its-own-line-hung-the-parser">BUG-0017: A match arm on its own line hung the parser</a></li><li class="l3"><a href="#bug-0016-unbounded-recursion-deeply-nested-input-would-overflow-the-stack">BUG-0016: Unbounded recursion: deeply nested input would overflow the stack</a></li><li class="l3"><a href="#bug-0015-statement-recovery-could-make-no-progress-at-the-start-of-a-line">BUG-0015: Statement recovery could make no progress at the start of a line</a></li><li class="l3"><a href="#bug-0014-nodes-starting-with-an-empty-error-node-were-not-nested-in-their-own-spans">BUG-0014: Nodes starting with an empty error node were not nested in their own spans</a></li><li class="l3"><a href="#bug-0013-an-operator-at-the-very-end-of-a-file-produced-a-token-past-the-end-of-the-file">BUG-0013: An operator at the very end of a file produced a token past the end of the file</a></li><li class="l3"><a href="#bug-0012-fuzz-targets-compiled-keel_assert-out-while-the-library-compiled-it-in">BUG-0012: Fuzz targets compiled KEEL_ASSERT out while the library compiled it in</a></li><li class="l3"><a href="#bug-0011-ledger-row-named-tests-that-do-not-exist">BUG-0011: Ledger row named tests that do not exist</a></li><li class="l3"><a href="#bug-0010-python-expanded-to-an-empty-string-in-every-ktest-file">BUG-0010: %{python} expanded to an empty string in every ktest file</a></li><li class="l3"><a href="#bug-0009-the-documented-ktest-command-did-not-work">BUG-0009: The documented ktest command did not work</a></li><li class="l3"><a href="#bug-0008-ktests-output-order-check-passed-against-a-reversing-runner">BUG-0008: ktest's output-order check passed against a reversing runner</a></li><li class="l3"><a href="#bug-0007-human-diagnostics-pointed-the-line-at-a-secondary-label">BUG-0007: Human diagnostics pointed the --&gt; line at a secondary label</a></li><li class="l3"><a href="#bug-0006-asanubsan-builds-fail-to-link-once-a-library-has-a-virtual-class">BUG-0006: ASan/UBSan builds fail to link once a library has a virtual class</a></li><li class="l3"><a href="#bug-0005-interner-ownership-law-was-vacuous">BUG-0005: Interner ownership law was vacuous</a></li><li class="l3"><a href="#bug-0004-release-builds-with-gcc-fail-on-a-wnull-dereference-false-positive">BUG-0004: Release builds with GCC fail on a -Wnull-dereference false positive</a></li><li class="l3"><a href="#bug-0003-findz3-lost-the-version-of-z3-installs-that-ship-a-cmake-config-package">BUG-0003: FindZ3 lost the version of Z3 installs that ship a CMake config package</a></li><li class="l3"><a href="#bug-0001-layer-table-checks-crash-in-cmake-script-mode">BUG-0001: Layer-table checks crash in CMake script mode</a></li><li class="l3"><a href="#bug-0002-upward-include-law-passed-even-when-the-layering-was-broken">BUG-0002: Upward-include law passed even when the layering was broken</a></li><li class="l2"><a href="#mutation-survivor-triage">Mutation survivor triage</a></li><li class="l2"><a href="#fuzz-crash-triage">Fuzz crash triage</a></li><li class="l2"><a href="#pre-emptive-mitigations-bug-classes-we-expect">Pre-emptive mitigations (bug classes we expect)</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,5 @@
+# keel-diagnostics(5) SARIF Which commands (KEEL-104): every command but check, prove, build, fmt
+# and doc refuses --diag=sarif, and so does each option that prints text on stdout: exit 2, a
+# reason on stderr, nothing on stdout.
+# RUN: printf 'fn main() {}\n' > a.kl && for c in "run a.kl" "test a.kl" "explain V0003" "audit a.kl" "new p" "lsp" "check --dump-ast a.kl" "prove --explain main a.kl" "fmt --check a.kl" "doc --open a.kl"; do out=$(%{keel} $c --diag=sarif 2>err.txt); echo "keel $c: $? [$out] $(cat err.txt)"; done
+# EXPECT-OUT-FILE: golden/sarif-refused.txt

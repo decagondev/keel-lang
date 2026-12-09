@@ -1,0 +1,40 @@
+// must_fail: traps an unsound encoding of structs, enums and match would prove (KEEL-040). Each
+// assert is false for some input, so each must be V0008.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 15:5
+// EXPECT-CODE: V0008 @ 20:5
+// EXPECT-CODE: V0008 @ 24:5
+// EXPECT-CODE: V0008 @ 29:15
+// EXPECT-CODE: V0008 @ 33:5
+// EXPECT-CODE: V0008 @ 37:19
+struct P { x: u8, y: u8 }
+enum E { A(u8), B(u8), C }
+
+fn handles(a: P, b: P) {
+    assert a == b                       // two parameters need not be equal
+}
+fn update_keeps(p: P) {
+    var q = p
+    q.x = 1
+    assert q.y == 1                     // only x changed
+}
+fn arms(e: E) -> u8 {
+    let r = match e { A(v) => v, B(_) => 0, C => 0 }
+    assert r == 0                       // A(5) gives 5
+    r
+}
+fn fallthrough(e: E) -> u8 = match e {
+    A(v) if v > 3 => 1
+    A(_) => { assert false; 2 }         // reached by A(0)
+    _ => 0
+}
+fn variants_differ(x: u8) {
+    assert E.A(x) == E.B(x)             // different variants are not equal
+}
+fn payload(e: E) {
+    match e {
+        A(v) => { assert v == 0 }       // any payload
+        _ => {}
+    }
+}

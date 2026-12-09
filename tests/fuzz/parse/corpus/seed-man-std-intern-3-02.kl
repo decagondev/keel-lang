@@ -1,0 +1,3 @@
+pub struct Interner
+pub spec fn count(&self) -> int
+pub spec fn name(&self, i: int) -> seq<u8>

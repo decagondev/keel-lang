@@ -1,0 +1,74 @@
+// must_fail V0007: a measure that grows, a `continue` that skips the progress, a `while` with no
+// measure, recursion whose measure does not shrink, recursion with none, and mutual recursion
+// where one call does not shrink; and measures that shrink but go negative, in a loop and in
+// recursion, and a spec fn that does not terminate (keel-functions(7) TERMINATION).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0007 @ 19:19
+// EXPECT-CODE: V0007 @ 28:19
+// EXPECT-CODE: V0007 @ 37:5
+// EXPECT-CODE: V0007 @ 44:26
+// EXPECT-CODE: V0007 @ 46:49
+// EXPECT-CODE: V0007 @ 50:26
+// EXPECT-CODE: V0007 @ 61:19
+// EXPECT-CODE: V0007 @ 70:26
+// EXPECT-CODE: V0007 @ 74:3
+fn grows(n: u32) {
+    var i: u32 = 0
+    while i < n
+        decreases i
+    {
+        i += 1
+    }
+}
+
+fn stalls(n: u32, skip: bool) {
+    var i: u32 = 0
+    while i < n
+        decreases n - i
+    {
+        if skip { continue }
+        i += 1
+    }
+}
+
+fn unmeasured(n: u32) {
+    var i: u32 = 0
+    while i < n {
+        i += 1
+    }
+}
+
+fn same(n: u64) -> u64
+    decreases n
+= if n == 0 { 0 } else { same(n) }
+
+fn none(n: u64) -> u64 = if n == 0 { 0 } else { none(n - 1) }
+
+fn ping(n: u32) -> u32
+    decreases n
+= if n == 0 { 0 } else { pong(n) }
+
+fn pong(n: u32) -> u32
+    decreases n
+= if n == 0 { 0 } else { ping(n - 1) }
+
+fn below_zero(n: i32)
+    requires n >= 0
+{
+    var i: i32 = n
+    while i > -10
+        decreases i
+    {
+        i -= 1
+    }
+}
+
+fn sink(n: i32) -> i32
+    requires n > -100
+    decreases n
+= if n < -5 { 0 } else { sink(n - 1) }
+
+spec fn forever(n: nat) -> nat
+    decreases n
+= forever(n)

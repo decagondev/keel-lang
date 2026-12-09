@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing Strategy · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="active" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Design</h4><a href="../docs/00-problem-statement.html">Problem Statement</a><a href="../docs/01-principles.html">Design Principles</a><a href="../docs/03-prd.html">Product Requirements Document</a><a class="current" href="../docs/04-testing-strategy.html">Testing Strategy</a><a href="../docs/05-living-documents.html">Living Documents</a><a href="../docs/06-engineering-standards.html">Engineering Standards</a><a href="../docs/README.html">Design Documents</a></div><div class="group"><h4>Architecture</h4><a href="../docs/architecture/00-overview.html">Architecture Overview</a><a href="../docs/architecture/01-support-and-diagnostics.html">Support and Diagnostics</a><a href="../docs/architecture/02-lexer.html">Lexer</a><a href="../docs/architecture/03-parser-and-ast.html">Parser and AST</a><a href="../docs/architecture/04-resolver.html">Name Resolution</a><a href="../docs/architecture/05-type-checker.html">Type Checker and HIR</a><a href="../docs/architecture/06-ownership.html">Ownership</a><a href="../docs/architecture/07-verification.html">Verification Conditions</a><a href="../docs/architecture/08-proof-engine.html">Proof Engine and Solvers</a><a href="../docs/architecture/09-codegen.html">Erasure and Code Generation</a><a href="../docs/architecture/10-driver.html">Driver, CLI and Projects</a><a href="../docs/architecture/11-runtime-and-std.html">Runtime and Standard Library</a><a href="../docs/architecture/12-tooling.html">Tooling</a><a href="../docs/architecture/13-bootstrap.html">Bootstrap and Self-Hosting</a><a href="../docs/architecture/14-systems-layer.html">Systems Layer</a></div><div class="group"><h4>Decisions</h4><a href="../docs/adr/README.html">Architecture Decision Records</a><a href="../docs/adr/0000-template.html">ADR Template</a><a href="../docs/adr/0001-cpp20-stage0.html">ADR-0001: C++20 for the stage-0 compiler</a><a href="../docs/adr/0002-z3-behind-isolver.html">ADR-0002: Z3 first, behind an ISolver interface</a><a href="../docs/adr/0003-emit-c11-first.html">ADR-0003: Emit C11 as the first backend</a><a href="../docs/adr/0004-second-class-references.html">ADR-0004: Ownership with second-class references</a><a href="../docs/adr/0005-proofs-as-primary-tests.html">ADR-0005: Proofs as the primary test; smoke and regression tests forever</a><a href="../docs/adr/0006-int-encoding.html">ADR-0006: Integers encoded as SMT Int; bit-vectors opt-in</a><a href="../docs/adr/0007-braces-and-newlines.html">ADR-0007: Braces for blocks, newlines end statements</a><a href="../docs/adr/0008-unknown-is-failure.html">ADR-0008: Solver unknown is a failure; no unproven builds</a><a href="../docs/adr/0009-manual-first.html">ADR-0009: Manual-first development</a><a href="../docs/adr/0010-no-exceptions-no-rtti.html">ADR-0010: No exceptions or RTTI in the compiler core</a><a href="../docs/adr/0011-math-arithmetic-in-specs.html">ADR-0011: Arithmetic in specs is mathematical</a><a href="../docs/adr/0012-z3-version-policy.html">ADR-0012: Z3 version policy: minimum 4.13, CI pinned to 4.13.x</a><a href="../docs/adr/0013-ci-design.html">ADR-0013: CI design: one lane script, one required check</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../index.html">keel</a> / docs</div><h1 id="testing-strategy">Testing Strategy</h1>
+<blockquote>
+<p><strong>Write the law first. Enforce it with the strongest tool available today. Upgrade the tool when a stronger one arrives. Never delete a regression test.</strong></p>
+</blockquote>
+<h2 id="1-test-kinds">1. Test kinds</h2>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>What it checks</th>
+<th>Tool</th>
+<th>Lives in</th>
+<th>Runs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Smoke</strong></td>
+<td>The toolchain works end to end: <code>--version</code>, hello world, <code>keel new</code> then <code>run</code></td>
+<td>ktest</td>
+<td><code>tests/smoke/</code></td>
+<td>every PR, under 30 s</td>
+</tr>
+<tr>
+<td><strong>Regression</strong></td>
+<td>One test per fixed bug and per diagnostic code. Golden output</td>
+<td>ktest</td>
+<td><code>tests/regress/</code></td>
+<td>every PR</td>
+</tr>
+<tr>
+<td><strong>Unit</strong></td>
+<td>Small C++ functions with examples</td>
+<td>doctest</td>
+<td><code>tests/unit/</code></td>
+<td>every PR (pruned over time)</td>
+</tr>
+<tr>
+<td><strong>Property (law)</strong></td>
+<td>A law over many generated inputs</td>
+<td>RapidCheck</td>
+<td><code>tests/prop/</code></td>
+<td>every PR</td>
+</tr>
+<tr>
+<td><strong>Fuzz</strong></td>
+<td>Crashes and law violations on arbitrary input (§8)</td>
+<td>libFuzzer; replay of corpus and regressions in every build</td>
+<td><code>tests/fuzz/</code></td>
+<td>nightly (fuzzing), every PR (replay)</td>
+</tr>
+<tr>
+<td><strong>Proof: must_pass</strong></td>
+<td>Correct programs verify</td>
+<td><code>keel prove</code></td>
+<td><code>tests/proofs/must_pass/</code></td>
+<td>every PR (from W1)</td>
+</tr>
+<tr>
+<td><strong>Proof: must_fail</strong></td>
+<td>Buggy programs are rejected with the right V-code</td>
+<td><code>keel prove</code></td>
+<td><code>tests/proofs/must_fail/</code></td>
+<td>every PR (from W1)</td>
+</tr>
+<tr>
+<td><strong>Mutation</strong></td>
+<td>Specs and the VC generator are strong enough to catch mutants</td>
+<td><code>tools/mutate/keel_mutate.py</code></td>
+<td><code>tests/proofs/mutation/</code></td>
+<td>every PR (from W2; about a minute)</td>
+</tr>
+<tr>
+<td><strong>Differential codegen</strong></td>
+<td>Generated C gives the same output at every opt level, with gcc and clang, and under UBSan/ASan</td>
+<td>ktest</td>
+<td><code>tests/regress/run/</code></td>
+<td>every PR (from W2)</td>
+</tr>
+<tr>
+<td><strong>Bounded model checking</strong></td>
+<td>The C runtime <code>rt/</code> is correct</td>
+<td>CBMC</td>
+<td><code>rt/proofs/</code></td>
+<td>every PR (from W5)</td>
+</tr>
+<tr>
+<td><strong>Manual examples</strong></td>
+<td>Every tagged example in the manual behaves as documented (§7)</td>
+<td>extractor + ktest</td>
+<td>build tree (generated)</td>
+<td>every PR, from W1</td>
+</tr>
+<tr>
+<td><strong>Stability</strong></td>
+<td>No flaky proofs</td>
+<td><code>--stability 5</code></td>
+<td>whole repo</td>
+<td>nightly (from W6)</td>
+</tr>
+<tr>
+<td><strong>Bootstrap</strong></td>
+<td>stage2 == stage3</td>
+<td>CI job</td>
+<td>—</td>
+<td>every PR (from W7)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-the-shift-from-tests-to-proofs">2. The shift from tests to proofs</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    subgraph W0_W1[&quot;W0 to W1&quot;]
+        a1[&quot;Smoke + regress&quot;]
+        a2[&quot;Unit tests (many)&quot;]
+        a3[&quot;Laws as RapidCheck properties&quot;]
+    end
+    subgraph W2_W6[&quot;W2 to W6&quot;]
+        b1[&quot;Smoke + regress&quot;]
+        b2[&quot;Unit tests (fewer)&quot;]
+        b3[&quot;Laws as properties for the C++ compiler&quot;]
+        b4[&quot;Laws as Keel proofs for std, examples, kernel&quot;]
+        b5[&quot;CBMC for rt/&quot;]
+    end
+    subgraph W7_plus[&quot;W7 onwards&quot;]
+        c1[&quot;Smoke + regress (never deleted)&quot;]
+        c2[&quot;Laws as Keel proofs for the compiler itself&quot;]
+        c3[&quot;Few unit tests: only where proofs cannot reach&quot;]
+    end
+    W0_W1 --&gt; W2_W6 --&gt; W7_plus
+</pre></div>
+<h3 id="21-the-assurance-ledger">2.1 The Assurance Ledger</h3>
+<p><code>living/ASSURANCE_LEDGER.md</code> lists every law with its current enforcement level:</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Stated</code></td>
+<td>Written in the docs, not yet enforced (allowed only during design)</td>
+</tr>
+<tr>
+<td><code>Tested</code></td>
+<td>Example tests only</td>
+</tr>
+<tr>
+<td><code>Property</code></td>
+<td>RapidCheck property, 10k+ cases</td>
+</tr>
+<tr>
+<td><code>Bounded</code></td>
+<td>CBMC or bounded proof</td>
+</tr>
+<tr>
+<td><code>Proven</code></td>
+<td>Keel proof, all inputs</td>
+</tr>
+</tbody>
+</table>
+<p>A law only moves upward. A PR that lowers a law's level needs an ADR.</p>
+<p><strong>The ledger is checked, not trusted</strong> (KEEL-006). <code>tests/smoke/ledger/check_ledger.py</code> runs as the smoke test <code>ledger_is_consistent</code> and enforces these laws:</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Law</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LEDGER-001</td>
+<td>Every ID is unique and has the form <code>AREA-NNN</code></td>
+</tr>
+<tr>
+<td>LEDGER-002</td>
+<td>Every level is one of the five above</td>
+</tr>
+<tr>
+<td>LEDGER-003</td>
+<td>Every <code>LAW("ID", ...)</code> in <code>tests/prop/</code> has a ledger row at level <code>Property</code> or higher</td>
+</tr>
+<tr>
+<td>LEDGER-004</td>
+<td>Every row at level <code>Property</code> has at least one <code>LAW</code> in <code>tests/prop/</code>. The ledger cannot claim what no test checks</td>
+</tr>
+<tr>
+<td>LEDGER-005</td>
+<td>Every test named in backticks in <em>Enforced by</em> exists in ctest. Renaming a test without updating the ledger fails</td>
+</tr>
+<tr>
+<td>LEDGER-006</td>
+<td>A row is <code>Stated</code> exactly when its <em>Enforced by</em> is <code>—</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Row format</strong> (one table, six columns): <code>| ID | Law | Component | Level | Enforced by | Target |</code>. In <em>Enforced by</em>, put <strong>ctest names in backticks</strong>. Write a doctest or RapidCheck case as <code>&lt;lib&gt;/&lt;case name&gt;</code> or just <code>&lt;case name&gt;</code>, and use <code>*</code> for a family (<code>core_no_exceptions_rtti_*</code>). Plain words, such as "mutation M5" or "nightly", are free text and are not checked.</p>
+<h3 id="22-when-an-example-test-may-be-deleted">2.2 When an example test may be deleted</h3>
+<p>A unit test can be removed when <strong>all</strong> of these hold:</p>
+<ol>
+<li>A law at level <code>Proven</code> or <code>Property</code> covers the same behaviour.</li>
+<li>The test is not a regression test for a recorded bug.</li>
+<li>The ledger row links the law that replaces it.</li>
+</ol>
+<p>Smoke and regression tests are <strong>never</strong> deleted. Proofs cannot see the things those tests guard against: a wrong spec, <code>trusted</code> code, the C compiler, the solver, the build system.</p>
+<h2 id="3-proofs-as-early-as-possible">3. Proofs as early as possible</h2>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>What gets proved</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>W0</strong></td>
+<td>Compiler component laws</td>
+<td>RapidCheck properties (<code>LAW("LEX-001", ...)</code>), ready to become Keel laws later</td>
+</tr>
+<tr>
+<td><strong>W1</strong></td>
+<td>Every example program, from the first slice that produces a binary</td>
+<td>Keel + Z3. <code>must_pass</code>/<code>must_fail</code> corpora exist from the first proof</td>
+</tr>
+<tr>
+<td><strong>W3</strong></td>
+<td>std.core, option, result: 100% proven</td>
+<td>Keel</td>
+</tr>
+<tr>
+<td><strong>W5</strong></td>
+<td><code>rt/</code> C runtime</td>
+<td>CBMC</td>
+</tr>
+<tr>
+<td><strong>W7</strong></td>
+<td>Compiler laws, starting with the lexer</td>
+<td>Keel, self-hosted</td>
+</tr>
+</tbody>
+</table>
+<h2 id="4-directive-format-ktest">4. Directive format (ktest)</h2>
+<pre><code class="language-keel">// RUN: keel prove %s --diag=json
+// EXPECT-CODE: V0003 @ 4:5
+// EXPECT-EXIT: 1
+fn bad(a: u32, b: u32) -&gt; u32 {
+    a + b
+}
+</code></pre>
+<pre><code class="language-keel">// RUN: keel run %s
+// EXPECT-OUT: 55
+use std.io
+fn main() { io.println_u64(sum_to(10)) }
+</code></pre>
+<p>The full semantics (directives, <code>%s</code>/<code>%S</code>/<code>%t</code>/<code>%{name}</code> substitutions, <code>--update</code>, exit codes) are specified in <strong><a href="../manual/ktest.1.html">ktest(1)</a></strong>. In short:
+- <code>RUN</code>, <code>EXPECT-EXIT</code>, <code>EXPECT-OUT</code> / <code>EXPECT-OUT-FILE</code> (golden files), <code>EXPECT-CODE: &lt;code&gt; [@ line:col]</code> (exact match against <code>--diag=json</code> output), and <code>XFAIL: &lt;ticket + reason&gt;</code> (an unexpected pass fails).
+- Every file under <code>tests/regress/</code> and <code>tests/smoke/</code> is one ctest test, labelled <code>regress</code> or <code>smoke</code>.
+- <code>--update</code> rewrites golden output. It must be used deliberately, and the new golden must be <strong>read</strong> before committing (BUG-0007).</p>
+<h2 id="5-bug-driven-testing">5. Bug-driven testing</h2>
+<p>Every bug in <code>living/BUGS_AND_MITIGATIONS.md</code> must end with:</p>
+<ol>
+<li>a regression test that failed before the fix, and</li>
+<li>the answer to "which law would have caught this?". Either a new law is added to the ledger, or the reason none fits is recorded.</li>
+</ol>
+<h2 id="6-ci-lanes">6. CI lanes</h2>
+<p><strong>Every CI step is one call to <code>tools/ci/lane.sh</code>.</strong> The workflow only provisions machines, so any lane can be reproduced locally with the same command (ADR-0013).</p>
+<h3 id="61-pull-request-jobs-w0-implemented-in-keel-002">6.1 Pull-request jobs (W0, implemented in KEEL-002)</h3>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    pr[&quot;push / pull request&quot;] --&gt; gcc[&quot;linux-gcc: dev&quot;]
+    pr --&gt; clang[&quot;linux-clang: dev&quot;]
+    pr --&gt; rel[&quot;linux-gcc: release&quot;]
+    pr --&gt; asan[&quot;linux-clang: asan-ubsan&quot;]
+    pr --&gt; mac[&quot;macos-clang: dev, newest Z3&quot;]
+    pr --&gt; fmt[&quot;format&quot;]
+    pr --&gt; site[&quot;site&quot;]
+    gcc --&gt; ok{&quot;ci-ok&quot;}
+    clang --&gt; ok
+    rel --&gt; ok
+    asan --&gt; ok
+    mac --&gt; ok
+    fmt --&gt; ok
+    site --&gt; ok
+    ok --&gt; merge[&quot;merge allowed&quot;]
+</pre></div>
+<table>
+<thead>
+<tr>
+<th>Job</th>
+<th>Runner</th>
+<th>Lanes</th>
+<th>Z3</th>
+<th>Labels run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>linux-gcc-dev</td>
+<td>ubuntu-24.04</td>
+<td>build + test, <code>dev</code></td>
+<td>pip 4.13.4, <strong>strict</strong></td>
+<td>all (<code>smoke</code>, <code>regress</code>, <code>unit</code>, <code>prop</code>)</td>
+</tr>
+<tr>
+<td>linux-clang-dev</td>
+<td>ubuntu-24.04</td>
+<td>build + test, <code>dev</code> with <code>CXX=clang++</code></td>
+<td>pip 4.13.4, strict</td>
+<td>all</td>
+</tr>
+<tr>
+<td>linux-gcc-release</td>
+<td>ubuntu-24.04</td>
+<td>build + test, <code>release</code></td>
+<td>pip 4.13.4, strict</td>
+<td>all</td>
+</tr>
+<tr>
+<td>linux-asan-ubsan</td>
+<td>ubuntu-24.04</td>
+<td>build + test, <code>asan-ubsan</code></td>
+<td>pip 4.13.4, strict</td>
+<td>all</td>
+</tr>
+<tr>
+<td>macos-clang-dev</td>
+<td>macos-14</td>
+<td>build + test, <code>dev</code></td>
+<td>Homebrew (newest), <strong>non-strict</strong></td>
+<td>all</td>
+</tr>
+<tr>
+<td>format</td>
+<td>ubuntu-24.04</td>
+<td><code>clang-format --dry-run --Werror</code> on C++ sources</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>site</td>
+<td>ubuntu-24.04</td>
+<td><code>tools/site/build.py</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>ci-ok</strong></td>
+<td>ubuntu-24.04</td>
+<td>fails unless every job above succeeded</td>
+<td>—</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong><code>ci-ok</code> is the only required status check.</strong> Adding or renaming jobs never needs a branch-protection change, and a failed, cancelled or skipped job blocks the merge.</li>
+<li>Unit, property, smoke and regression tests run in <strong>one ctest invocation per build</strong>, selected by label locally (<code>ctest -L smoke</code>). Separate jobs per label would rebuild the same tree four times and break the 10-minute budget.</li>
+<li>The macOS job doubles as the <strong>newest-Z3 canary</strong> (resolves Q-10). It must build and pass the tests. From W1, proof corpora run there as non-blocking, because verdicts are authoritative only on the pinned Linux jobs (ADR-0012).</li>
+<li>Each job has <code>timeout-minutes: 10</code>, which enforces the budget.</li>
+<li>Later tickets add jobs to this table: proofs (KEEL-044), codegen differential (KEEL-058), link check and manual examples (KEEL-007).</li>
+</ul>
+<h3 id="62-target-topology-all-waves">6.2 Target topology (all waves)</h3>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart TD
+    pr[&quot;Pull request&quot;] --&gt; build[&quot;build (gcc, clang, macOS)&quot;]
+    build --&gt; unit[&quot;unit + prop&quot;]
+    build --&gt; smoke[&quot;smoke&quot;]
+    build --&gt; regress[&quot;regress + manual examples&quot;]
+    build --&gt; proofs[&quot;proofs: must_pass / must_fail&quot;]
+    pr --&gt; mut[&quot;proofs lane: mutation testing (release build)&quot;]
+    build --&gt; codegen[&quot;codegen: differential + sanitizers&quot;]
+    pr --&gt; fmtc[&quot;format + lint&quot;]
+    pr --&gt; site[&quot;site build + link check&quot;]
+    nightly[&quot;Nightly&quot;] --&gt; fuzz[&quot;fuzz (10 min per target, crashes filed)&quot;]
+    nightly --&gt; stab[&quot;stability --stability 5&quot;]
+    nightly --&gt; cross[&quot;cross-solver (cvc5)&quot;]
+    nightly --&gt; bench[&quot;benchmarks vs C&quot;]
+</pre></div>
+<p>The PR budget is 10 minutes. Anything slower moves to nightly.</p>
+<h3 id="63-reproducing-ci-locally">6.3 Reproducing CI locally</h3>
+<pre><code class="language-sh">tools/ci/lane.sh build dev &amp;&amp; tools/ci/lane.sh test dev &amp;&amp; tools/ci/lane.sh codegen dev
+tools/ci/lane.sh format
+tools/ci/lane.sh site
+tools/ci/lane.sh build release &amp;&amp; tools/ci/lane.sh proofs   # mutation testing (§6.4)
+</code></pre>
+<h3 id="64-mutation-testing">6.4 Mutation testing</h3>
+<p><code>tools/ci/lane.sh proofs</code> (KEEL-044, VC-002) changes each verified program in <code>tests/proofs/must_pass/</code> and the examples one place at a time and proves the result. A mutant that no longer proves is <em>killed</em>. Three mutations: a comparison flipped (<code>&lt;</code> to <code>&lt;=</code> and back, <code>==</code> to <code>!=</code>), an integer constant moved by one, and an invariant dropped. Lines that state a claim (<code>requires</code>, <code>ensures</code>, <code>assert</code>, <code>ghost</code>) and function signatures are not mutated: changing a claim only changes what is claimed.</p>
+<p>Only functions with an <code>ensures</code> are scored; in the rest only the safety checks can catch a mutant, and the count is shown apart. Every survivor needs a line in <code>tests/proofs/mutation/triage.txt</code>, which is one of two kinds:</p>
+<ul>
+<li><code>equivalent:</code> the mutant behaves as the original (a tie both branches agree on, an initial value overwritten, a redundant invariant). It is not a mutant at all and leaves the score.</li>
+<li><code>weak:</code> the spec does not pin the code there. It counts against the score, and is the list of specs to strengthen.</li>
+</ul>
+<p>The lane fails below 95% killed, on an untriaged survivor, and on a triage line for a mutant that no longer survives, so the file stays current. The full report is <code>build/mutation.json</code> (a CI artifact).</p>
+<h2 id="7-the-manual-is-tested">7. The manual is tested</h2>
+<p>The manual is the spec (ADR-0009), so its examples must work. Two checks enforce this (KEEL-007).</p>
+<h3 id="71-manual-examples-become-tests">7.1 Manual examples become tests</h3>
+<p>A <code>keel</code> code block becomes a test when an HTML comment directly above its fence tags it. The comment is invisible on GitHub and on the site:</p>
+<pre><code class="language-markdown">&lt;!-- test: fail:V0003 W1 --&gt;
+```keel
+fn add(a: u32, b: u32) -&gt; u32 {
+    a + b
+}
+```
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Tag</th>
+<th>The example must…</th>
+<th>Generated ktest checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>check W&lt;n&gt;</code></td>
+<td>pass the front end and every proof</td>
+<td><code>%{keel} prove %s --diag=json</code> exits 0</td>
+</tr>
+<tr>
+<td><code>run W&lt;n&gt;</code></td>
+<td>prove, build and run successfully</td>
+<td><code>%{keel} run %s</code> exits 0</td>
+</tr>
+<tr>
+<td><code>fail:&lt;CODE&gt; W&lt;n&gt;</code></td>
+<td>be rejected with exactly that diagnostic</td>
+<td><code>%{keel} prove %s --diag=json</code>, <code>EXPECT-CODE: &lt;CODE&gt;</code>, exit 1</td>
+</tr>
+</tbody>
+</table>
+<p><code>W&lt;n&gt;</code> is the wave whose features the example needs. <code>tools/manual/extract_examples.py</code> writes one ktest file per tagged block into the build tree, named <code>&lt;page&gt;-&lt;n&gt;.kl</code> (they are generated, never committed). CMake registers the ones whose wave is ≤ <code>KEEL_IMPLEMENTED_WAVE</code> under the ctest label <strong><code>manual</code></strong>. <strong>Finishing a wave means raising <code>KEEL_IMPLEMENTED_WAVE</code></strong> in <code>CMakeLists.txt</code>, and that wave's manual examples become tests at once.</p>
+<p>Untagged blocks are fragments, such as grammar sketches, partial snippets and error output, and are not tests. A malformed tag (unknown kind, missing wave, or a tag not directly above a <code>```keel</code> fence) fails the smoke test <code>manual_examples_well_formed</code>.</p>
+<h3 id="72-no-broken-links">7.2 No broken links</h3>
+<p>The <code>site</code> CI lane builds the site and runs <code>tools/site/check_links.py</code>, which fails on any internal link or <code>#anchor</code> that does not resolve (SITE-001).</p>
+<h2 id="8-fuzzing">8. Fuzzing</h2>
+<p>Fuzzing searches for inputs that crash a component or break one of its laws (KEEL-009).</p>
+<pre><code class="language-text">tests/fuzz/&lt;target&gt;/
+  fuzz_&lt;target&gt;.cpp     LLVMFuzzerTestOneInput: run the component, abort if a law breaks
+  corpus/               seed inputs (committed): seed-* generated, the rest hand-written
+  regressions/          minimized crash inputs (committed, never deleted)
+  keel.dict             lex and parse: every keyword and operator, for libFuzzer -dict (generated)
+</code></pre>
+<ul>
+<li><strong>Two builds of every target.</strong> In the <code>fuzz</code> preset (Clang, <code>-fsanitize=fuzzer,address,undefined</code>) the target is a libFuzzer binary. In <strong>every other build</strong> the same source links a tiny standalone <code>main</code>, and ctest <strong>replays</strong> <code>corpus/</code> and <code>regressions/</code> through it as the smoke test <code>fuzz_replay_&lt;target&gt;</code> (law FUZZ-001). A crash found once stays tested on every PR, every compiler and every sanitizer configuration.</li>
+<li><strong>Targets assert laws, not just "no crash".</strong> For example, <code>fuzz_source_map</code> checks SUP-003 and SUP-004 on arbitrary bytes, and <code>fuzz_diag_render</code> checks DIAG-004 and DIAG-006.</li>
+<li><strong>Seeds come from the repository's own Keel</strong> (KEEL-019). <code>tools/fuzz/seed_corpus.py --write</code> copies every example, every <code>```keel</code> block in the manual and every <code>.kl</code> input under <code>tests/regress/</code> into the lex and parse corpora as <code>seed-*</code> files, and writes <code>keel.dict</code> from the lexer's token tables. <code>fuzz_seeds_are_current</code> (FUZZ-003) fails when a new example or manual block is not yet a seed, so the fuzzer always starts from the newest syntax. Hand-written seeds (<code>deep-nesting.kl</code>, the lexer's error cases) have other names and are left alone.</li>
+<li><strong>Nightly.</strong> <code>.github/workflows/nightly.yml</code> fuzzes each target for 10 minutes. An input that crashes, hangs or exhausts memory is uploaded as an artifact and filed as a <code>fuzz-crash</code> issue, one per distinct input: a recurring crash gets a comment on its open issue, not a new one (<code>tools/ci/lane.sh report_crash</code>, FUZZ-002). Run it locally with <code>tools/ci/lane.sh fuzz &lt;target&gt; [seconds|&lt;n&gt;m]</code>.</li>
+<li><strong>Long runs.</strong> <code>.github/workflows/fuzz-long.yml</code> is started by hand and fuzzes one target for up to 330 minutes. The W2 exit gate is 24 hours of cumulative fuzzing of each of lex and parse without a crash. Each run's hours go into the DEVLOG until the gate is met.</li>
+<li><strong>New targets</strong> start as a copy of <code>tests/fuzz/source_map/</code> and one <code>keel_add_fuzzer(...)</code> line. The lexer target (<code>tests/fuzz/lex/</code>, LEX-003) arrived with KEEL-010 and the parser target (PARSE-001 to 004) with KEEL-012; KEEL-019 gave both their seeds, dictionary and crash filing.</li>
+<li><strong>Shared oracles.</strong> When a law needs an independent checker, it lives in <code>tests/harness/</code> (e.g. <code>lex_oracle.h</code>) and both the property test and the fuzz target use it, so they check the same thing.</li>
+<li><strong>Crash triage</strong> is a fixed procedure in <code>living/BUGS_AND_MITIGATIONS.md</code>.</li>
+</ul><p class="srcline">Source: <code>docs/04-testing-strategy.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#1-test-kinds">1. Test kinds</a></li><li class="l2"><a href="#2-the-shift-from-tests-to-proofs">2. The shift from tests to proofs</a></li><li class="l3"><a href="#21-the-assurance-ledger">2.1 The Assurance Ledger</a></li><li class="l3"><a href="#22-when-an-example-test-may-be-deleted">2.2 When an example test may be deleted</a></li><li class="l2"><a href="#3-proofs-as-early-as-possible">3. Proofs as early as possible</a></li><li class="l2"><a href="#4-directive-format-ktest">4. Directive format (ktest)</a></li><li class="l2"><a href="#5-bug-driven-testing">5. Bug-driven testing</a></li><li class="l2"><a href="#6-ci-lanes">6. CI lanes</a></li><li class="l3"><a href="#61-pull-request-jobs-w0-implemented-in-keel-002">6.1 Pull-request jobs (W0, implemented in KEEL-002)</a></li><li class="l3"><a href="#62-target-topology-all-waves">6.2 Target topology (all waves)</a></li><li class="l3"><a href="#63-reproducing-ci-locally">6.3 Reproducing CI locally</a></li><li class="l3"><a href="#64-mutation-testing">6.4 Mutation testing</a></li><li class="l2"><a href="#7-the-manual-is-tested">7. The manual is tested</a></li><li class="l3"><a href="#71-manual-examples-become-tests">7.1 Manual examples become tests</a></li><li class="l3"><a href="#72-no-broken-links">7.2 No broken links</a></li><li class="l2"><a href="#8-fuzzing">8. Fuzzing</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

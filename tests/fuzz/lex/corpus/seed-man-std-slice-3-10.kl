@@ -1,0 +1,9 @@
+pub spec fn le<T: Ord>(x: T, y: T) -> bool                 // x.cmp(&y) != Greater
+pub spec fn sorted_between<T: Ord>(a: &[T], lo: int, hi: int) -> bool
+                                                            // le(a[i], a[j]) for lo <= i <= j < hi
+pub spec fn sorted<T: Ord>(a: &[T]) -> bool                // le(a[i], a[j]) for i <= j
+pub spec fn count<T>(a: &[T], x: T, n: int) -> nat          // how many of a[0..n] are x
+pub spec fn is_permutation<T>(a: &[T], b: &[T]) -> bool    // the same elements, as many times
+pub lemma perm_refl<T>(a: &[T])                            // is_permutation(a, a)
+pub lemma perm_trans<T>(a: &[T], b: &[T], c: &[T])         // a ~ b and b ~ c: a ~ c
+pub lemma swap_perm<T>(a: &[T], b: &[T], i: int, j: int)   // b is a with a[i], a[j] exchanged: a ~ b

@@ -1,0 +1,74 @@
+// must_pass: structs are values: building, reading and assigning fields, equality field by field,
+// and a struct's invariant assumed where it comes from and proven where it goes (KEEL-040).
+// RUN: %{keel} prove --diag=json %s
+struct Range {
+    lo: u32
+    hi: u32
+} invariant lo <= hi
+
+struct Pair {
+    a: Range
+    b: u8
+}
+
+fn make(lo: u32, hi: u32) -> Range
+    requires lo <= hi
+    ensures result.lo == lo && result.hi == hi
+= Range { lo: lo, hi: hi }
+
+fn width(r: Range) -> u32
+    ensures result == r.hi - r.lo
+= r.hi - r.lo // no overflow: the invariant is assumed for a parameter
+
+fn widened(r: Range) -> Range
+    requires r.hi < u32.MAX
+    ensures result.hi == r.hi + 1 && result.lo == r.lo
+{
+    var s = r
+    s.hi += 1 // proven: lo <= hi + 1
+    s
+}
+
+fn same(a: Range) -> Range
+    ensures result == a // equal fields: equal structs
+= make(a.lo, a.hi)
+
+fn nested(p: Pair) -> u32
+    ensures result == p.a.hi - p.a.lo
+{
+    var q = p
+    q.b = 7 // the other fields are as before
+    width(q.a)
+}
+
+fn swap_fields(p: Pair) -> Pair
+    ensures result.a == p.a
+    ensures result.b == 0
+{
+    var q = p
+    q.b = 0
+    q
+}
+
+fn opaque() -> Range = Range { lo: 1, hi: 2 }
+
+fn width_of_result() -> u32 {
+    let r = opaque()
+    r.hi - r.lo // no overflow: a call's result's invariant is assumed (no ensures)
+}
+
+impl Range {
+    fn grow(&mut self)
+        requires self.hi < 100
+    {
+        self.hi += 1
+    }
+}
+
+fn width_after_grow(r: Range) -> u32
+    requires r.hi < 100
+{
+    var s = r
+    s.grow()
+    s.hi - s.lo // no overflow: the invariant is assumed of a `&mut` argument after
+}

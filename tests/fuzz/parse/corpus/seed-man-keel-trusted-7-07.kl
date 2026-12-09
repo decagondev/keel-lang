@@ -1,0 +1,10 @@
+// riscv64: wait for an interrupt, and read the cycle counter
+trusted fn wfi() {
+    asm("wfi")
+}
+
+trusted fn cycles() -> u64 {
+    var c: u64 = 0
+    asm("rdcycle {0}", out(reg) c)
+    c
+}

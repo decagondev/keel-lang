@@ -1,0 +1,33 @@
+// must_fail: what layouts do not say must not prove (keel-layout(7), KEEL-083). Each trap is
+// wrong: a size thought smaller than C's (the padding forgotten), a packed struct thought padded,
+// and an alignment thought larger than the fields'.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 24:13
+// EXPECT-CODE: V0002 @ 28:13
+// EXPECT-CODE: V0002 @ 32:13
+
+@repr(C)
+struct Pair {
+    a: u8,
+    b: u32,
+}
+
+@repr(C)
+@packed
+struct Packed {
+    a: u8,
+    b: u32,
+}
+
+fn padding_forgotten() -> usize
+    ensures result == 5
+= size_of::<Pair>()
+
+fn packed_padded() -> usize
+    ensures result == 8
+= size_of::<Packed>()
+
+fn alignment_overstated() -> usize
+    ensures result == 8
+= align_of::<Pair>()

@@ -1,0 +1,93 @@
+// must_pass: trusted code as the prover sees it (keel-trusted(7), KEEL-080). A trusted fn's
+// contract is assumed by its callers, and its own body is not proven (a loop with no invariant, an
+// unchecked index); a trusted block's `assume`s hold after it, of the values its writes left; what
+// it did not write keeps its value and its facts; and verified code holds, passes and compares raw
+// pointers.
+// RUN: %{keel} prove --diag=json %s
+trusted fn clamp_index(i: usize, n: usize) -> usize
+    requires n > 0
+    ensures result < n
+{
+    var k = i
+    while k >= n { k = k - n }
+    k
+}
+
+fn pick(a: &[u32], i: usize) -> u32
+    requires a.len > 0
+= a[clamp_index(i, a.len)]
+
+trusted fn read(p: *u8) -> u8
+    ensures result <= 200
+= *p
+
+fn first_byte(p: *u8) -> u8
+    ensures result < 128
+{
+    var b: u8 = 0
+    trusted {
+        b = *p
+        assume b < 128
+    }
+    b
+}
+
+fn kept(p: *u8, x: u8) -> u8
+    requires x == 7
+    ensures result == 7
+{
+    var y: u8 = 0
+    trusted {
+        y = *p
+    }
+    x
+}
+
+fn same(p: *u8, q: *u8) -> bool
+    requires p == q
+    ensures result
+= p == q
+
+struct Buffer {
+    base: *u8
+    len: usize
+}
+
+fn length(b: Buffer) -> usize
+    ensures result == b.len
+= b.len
+
+// What no pointer can reach survives trusted code: `k`, whose `&mut` is never taken; and a
+// trusted fn's ensures about its `&mut` argument hold after the call.
+trusted fn set5(r: &mut u8)
+    ensures *r == 5
+{
+    *r = 5
+}
+
+fn unreached(n: u8) -> u8
+    requires n < 10
+    ensures result == n + 5
+{
+    var y: u8 = 0
+    let k = n
+    trusted {
+        let q = 1
+    }
+    set5(&mut y)
+    y + k
+}
+
+// Nothing inside a trusted block is an obligation: not its arithmetic, nor its calls' requires.
+trusted fn even(n: u8) -> u8
+    requires n % 2 == 0
+= n / 2
+
+fn unchecked(x: u8) -> u8 {
+    var y: u8 = 0
+    trusted {
+        y = x + 200
+        y = even(y + 1)
+    }
+    y
+}

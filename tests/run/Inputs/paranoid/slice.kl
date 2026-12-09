@@ -1,0 +1,10 @@
+// paranoid: `s[lo..hi]` with hi past s.len (V0004), through a slice.
+use std.io
+
+fn part(s: &[u8], lo: usize, hi: usize) -> usize = s[lo..hi].len
+
+fn main() {
+    let a: [u8; 4] = [1, 2, 3, 4]
+    io.println_u64(part(&a, 1, 4) as u64)
+    io.println_u64(part(&a, 2, 5) as u64)
+}

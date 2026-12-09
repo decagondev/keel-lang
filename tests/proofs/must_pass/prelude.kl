@@ -1,0 +1,48 @@
+// must_pass: Option's and Result's methods (std.option(3), std.result(3), KEEL-090): each is
+// proven for each type it is used at, and a caller knows its contract.
+// RUN: %{keel} prove --diag=json %s
+struct Pt {
+    x: u8
+    y: u8
+}
+
+fn first_or(o: Option<u32>) -> u32
+    ensures o == None ==> result == 7
+    ensures o == Some(3) ==> result == 3
+= o.unwrap_or(7)
+
+fn flag(b: Option<bool>) -> bool
+    requires b != None
+    ensures Some(result) == b
+= b.unwrap()
+
+fn point(o: Option<Pt>) -> u8
+    requires o.is_some()
+= o.unwrap().x // a struct payload
+
+fn to_result(o: Option<u8>) -> Result<u8, bool>
+    ensures o == None ==> result == Err(false)
+    ensures o == Some(1) ==> result == Ok(1)
+= o.ok_or(false) // E inferred: bool
+
+fn status(r: Result<u8, u32>) -> bool
+    ensures result == r.is_ok()
+    ensures result != r.is_err()
+= r.is_ok()
+
+fn value(r: Result<u8, u32>) -> Option<u8>
+    ensures r == Ok(5) ==> result == Some(5)
+    ensures r.is_err() ==> result == None
+= r.ok()
+
+fn checked(r: Result<u16, bool>) -> u16
+    requires r.is_ok()
+= r.unwrap()
+
+fn fallback(r: Result<u16, bool>) -> u16
+    ensures r == Err(true) ==> result == 0
+= r.unwrap_or(0)
+
+fn both(a: Option<u32>, b: Option<bool>) -> bool
+    ensures a == Some(1) && b == None ==> result
+= a.is_some() && b.is_none() // two instances of each, side by side

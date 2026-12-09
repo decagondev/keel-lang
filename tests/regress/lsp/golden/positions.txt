@@ -1,0 +1,24 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> open text.kl
+> hover text.kl "x)"
+  5:21-5:22
+  | ```keel
+  | x: u32
+  | ```
+> definition text.kl "x)"
+  <dir>/text.kl 4:9-4:10
+> rename text.kl "x)" count
+  <dir>/text.kl: 4:9-4:10 count, 5:21-5:22 count
+> edit text.kl "x)" 1 "x +% 1"
+> diags
+> rename text.kl "x +%" n
+  <dir>/text.kl: 4:9-4:10 n, 5:21-5:22 n
+> hover text.kl "y\n"
+  6:13-6:14
+  | ```keel
+  | y: u32
+  | ```
+> shutdown
+  null
+  exit 0

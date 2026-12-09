@@ -1,0 +1,7 @@
+// must_pass: clamping to a range (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn clamp(x: i64, lo: i64, hi: i64) -> i64
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+    ensures lo <= x && x <= hi ==> result == x
+= if x < lo { lo } else if x > hi { hi } else { x }

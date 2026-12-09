@@ -1,0 +1,3 @@
+# RUN: printf 'a\nb\n'
+# EXPECT-OUT: a
+# EXPECT-OUT: b

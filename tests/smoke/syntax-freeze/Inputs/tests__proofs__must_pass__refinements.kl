@@ -1,0 +1,36 @@
+// must_pass: refinement types: the `where` assumed for what is read from one, proven for what
+// flows into one (KEEL-040).
+// RUN: %{keel} prove --diag=json %s
+type Port = u16 where self >= 1024
+
+type Small = u8 where self < 10
+
+fn next(p: Port) -> Port
+    requires p < 65535
+    ensures result == p + 1
+= p + 1 // proven: p + 1 >= 1024, since p >= 1024 is assumed
+
+fn lowest() -> Port = 1024
+
+fn sum(a: Small, b: Small) -> u8
+    ensures result < 20
+= a + b // no overflow: both are below 10
+
+fn use_next() -> u16
+    ensures result == 2002
+{
+    let p: Port = 2000
+    let q = next(p) // q is a Port: assumed >= 1024
+    q + 1
+}
+
+struct Server {
+    port: Port
+    up: bool
+}
+
+fn server(p: Port) -> Server = Server { port: p, up: false }
+
+fn port_of(s: Server) -> u16
+    ensures result >= 1024
+= s.port

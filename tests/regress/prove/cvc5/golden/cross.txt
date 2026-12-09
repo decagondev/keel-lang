@@ -1,0 +1,22 @@
+keel 0.0.0 (z3 X, cvc5 1.3.1)
+proved 2 obligations
+cross-checked 2 obligations with cvc5 1.3.1: 2 agree, 0 undecided by cvc5, 0 undecided by z3
+proved 26 obligations
+cross-checked 26 obligations with cvc5 1.3.1: 26 agree, 0 undecided by cvc5, 0 undecided by z3
+proved 16 obligations
+cross-checked 16 obligations with cvc5 1.3.1: 16 agree, 0 undecided by cvc5, 0 undecided by z3
+proved 26 obligations
+exit 0
+proved 3 obligations
+proved 3 obligations
+cross-checked 3 obligations with z3 X: 3 agree, 0 undecided by z3, 0 undecided by cvc5
+error[V0003]: arithmetic overflow possible
+  --> examples/overflow_bug.kl:7:5
+  |
+7 |     a + b
+  |     ^^^^^ u32 addition may overflow
+  = counterexample: a = 1, b = 4294967295
+  = help: add a `requires` that bounds the operands, widen the type, or use a wrapping operator (`+%`) if wrapping is meant
+
+1 error
+cross-checked 1 obligation with cvc5 1.3.1: 1 agree, 0 undecided by cvc5, 0 undecided by z3

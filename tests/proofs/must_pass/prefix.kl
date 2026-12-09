@@ -1,0 +1,18 @@
+// must_pass: prefix sums with a bound (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn prefix(a: &[u8; 8]) -> [u32; 8]
+    ensures forall i in 0..8usize: result[i] <= 255 * (i + 1)
+    ensures forall i in 0..8usize: result[i] >= a[i]
+{
+    var out = [0u32; 8]
+    var acc: u32 = 0
+    for i in 0..8usize
+        invariant acc <= 255 * i
+        invariant forall j in 0..i: out[j] <= 255 * (j + 1)
+        invariant forall j in 0..i: out[j] >= a[j]
+    {
+        acc += a[i] as u32
+        out[i] = acc
+    }
+    out
+}

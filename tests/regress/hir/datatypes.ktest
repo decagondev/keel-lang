@@ -1,0 +1,7 @@
+# Golden: HIR for structs, enums, methods and match (KEEL-026). A method call `r.m(a)` is a call
+# of the method with `self` first, borrowed as the method takes it (`&mut c` for a var, `r` as it
+# is when it already is a `&mut`); `Counter.make` is an item; a struct literal's values are in
+# field order; a variant, bare or named, is a Variant node with its index; a match keeps its arms,
+# with patterns that bind locals. The validator accepts it. READ it after --update.
+# RUN: %{keel} -C %S check --dump-hir Inputs/datatypes.kl
+# EXPECT-OUT-FILE: golden/datatypes.txt

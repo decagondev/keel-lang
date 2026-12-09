@@ -1,0 +1,4 @@
+# LEDGER-002: check_ledger.py must reject this broken ledger (fixtures/bad_level.md).
+# RUN: %{python} %S/check_ledger.py --ledger %S/fixtures/bad_level.md --laws-dir %S/fixtures/laws --ctest-names %S/fixtures/ctest_names.txt
+# EXPECT-EXIT: 1
+# EXPECT-OUT: LEDGER-002: FIX-003 (line 5): unknown level 'Testd'

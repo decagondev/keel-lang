@@ -1,0 +1,9 @@
+let total = price +
+    tax                                  // rule 1
+let m = max(first,
+            second)                      // rule 2
+fn f(x: u32) -> u32
+    requires x > 0                       // rule 3
+= x - 1
+if ok { a() }
+else { b() }                             // rule 3

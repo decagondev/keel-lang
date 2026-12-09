@@ -1,0 +1,37 @@
+use std.io
+
+/// The invariant holds but is too weak: it never says s == 2 * i, so the ensures fails (V0002).
+fn doubled(n: u32) -> u32
+    requires n < 1000
+    ensures result == 2 * n
+{
+    var s: u32 = 0
+    for i in 0..n
+        invariant s <= 2 * i
+    {
+        s += 2
+    }
+    s
+}
+
+/// The invariant `s == last` cannot be kept, because a fact it relies on is missing:
+/// `last == 2 * i` (only `<=` is stated). V0006, with the state that breaks it.
+fn evens(n: u32) -> u32
+    requires n < 1000
+{
+    var s: u32 = 0
+    var last: u32 = 0
+    for i in 0..n
+        invariant s == last
+        invariant last <= 2 * i
+    {
+        last = 2 * (i + 1)
+        s += 2
+    }
+    s
+}
+
+fn main() {
+    io.println_u64(doubled(3) as u64)
+    io.println_u64(evens(3) as u64)
+}

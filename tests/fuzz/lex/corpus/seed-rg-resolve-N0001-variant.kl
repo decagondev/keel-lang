@@ -1,0 +1,9 @@
+// N0001: `Enum.Variant` names a variant the enum does not have; a bare variant is left to the type
+// checker, so `Push` is not an error here.
+// RUN: %{resolvedump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: N0001 @ 9:56
+enum Event { Push, Pull }
+
+fn f(e: Event) -> bool = e == Push
+fn g(e: Event) -> bool = e == Event.Push || e == Event.Psh

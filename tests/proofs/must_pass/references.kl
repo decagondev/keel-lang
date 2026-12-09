@@ -1,0 +1,151 @@
+// must_pass: writes through references other than `&mut` parameters (KEEL-042). A local
+// `r = &mut p` writes p back, its indexes as they were at the borrow; a payload's `&mut` writes
+// the caller's memory; a reference lent on as `&mut` comes back with the callee's ensures; a
+// caller keeps what it knows of everything no `&mut` reaches.
+// RUN: %{keel} prove --diag=json %s
+struct P {
+    a: u32
+    b: u32
+}
+
+fn local_ref() -> u32
+    ensures result == 5
+{
+    var n: u32 = 1
+    let r = &mut n
+    *r = *r + 4
+    n
+}
+
+fn field_ref() -> u32
+    ensures result == 9
+{
+    var p = P { a: 1, b: 2 }
+    let r = &mut p.a
+    *r = *r + 6
+    p.a + p.b
+}
+
+fn element_ref() -> u32
+    ensures result == 341
+{
+    var a: [u32; 3] = [1, 2, 3]
+    var i: usize = 1
+    let r = &mut a[i]
+    i = 0 // the borrow keeps the index it was taken at
+    *r = *r + 2
+    a[0] + 10 * a[1] + 100 * a[2] + i as u32 // which element changed shows
+}
+
+fn read_through() -> u32
+    ensures result == 6
+{
+    let n: u32 = 6
+    let r = &n
+    *r
+}
+
+fn twice() -> u32
+    ensures result == 3
+{
+    var n: u32 = 1
+    let r = &mut n
+    *r = *r + 1
+    *r = *r + 1
+    n
+}
+
+fn set(o: Option<&mut u32>) -> bool {
+    match o {
+        Some(r) => {
+            *r = 7
+            *r == 7
+        }
+        None => false
+    }
+}
+
+fn keeps_what_no_mut_reaches() -> u32
+    ensures result == 3
+{
+    var v: u32 = 1
+    let w: u32 = 3
+    let b = set(Some(&mut v))
+    w
+}
+
+fn bump(x: &mut u32)
+    requires *x < 10
+    ensures *x == old(*x) + 1
+{
+    *x = *x + 1
+}
+
+fn lent_on() -> u32
+    ensures result == 2
+{
+    var n: u32 = 1
+    let r = &mut n
+    bump(r)
+    n
+}
+
+fn swap(x: &mut u32, y: &mut u32)
+    ensures *x == old(*y) && *y == old(*x)
+{
+    let t = *x
+    *x = *y
+    *y = t
+}
+
+fn swapped() -> u32
+    ensures result == 21
+{
+    var a: u32 = 1
+    var b: u32 = 2
+    swap(&mut a, &mut b)
+    a * 10 + b
+}
+
+fn through_self(p: &mut P)
+    requires p.a < 100
+    ensures p.a == old(p.a) + 1 && p.b == old(p.b)
+{
+    let r = &mut p.a
+    *r = *r + 1
+}
+
+struct Q {
+    x: u32
+    y: u32
+}
+
+fn field_of_an_element() -> u32
+    ensures result == 2511
+{
+    var a: [Q; 2] = [Q { x: 1, y: 10 }, Q { x: 2, y: 20 }]
+    var i: usize = 1
+    let r = &mut a[i].x
+    i = 0 // the containing element is the one at the borrow, too
+    *r = *r + 3
+    a[0].x + a[0].y + 100 * (a[1].x + a[1].y) + i as u32
+}
+
+fn next(k: &mut usize) -> usize
+    requires *k < 2
+    ensures result == old(*k) && *k == old(*k) + 1
+{
+    let v = *k
+    *k = v + 1
+    v
+}
+
+fn call_in_the_index() -> usize
+    ensures result == 1
+{
+    var a: [u32; 3] = [1, 2, 3]
+    var k: usize = 0
+    let r = &mut a[next(&mut k)] // called once
+    *r = 9
+    k
+}

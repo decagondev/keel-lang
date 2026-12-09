@@ -1,0 +1,403 @@
+// keelc's tokens (KEEL-111): the kinds, their spellings, and the keyword table, exactly the C++
+// lexer's (compiler/lex/include/keel/lex.h), in its order. keel-lexical(7) is the spec.
+use std.str
+
+/// A token's kind: a keyword, an operator or delimiter, or a token that carries text.
+pub enum Kind {
+    KwAs,
+    KwAsm,
+    KwAssert,
+    KwAssume,
+    KwBreak,
+    KwBy,
+    KwConst,
+    KwContinue,
+    KwDecreases,
+    KwEffects,
+    KwElse,
+    KwEnsures,
+    KwEnum,
+    KwExists,
+    KwExtern,
+    KwFalse,
+    KwFn,
+    KwFor,
+    KwForall,
+    KwFuel,
+    KwGhost,
+    KwIf,
+    KwImpl,
+    KwIn,
+    KwInvariant,
+    KwLaw,
+    KwLemma,
+    KwLet,
+    KwLoop,
+    KwMatch,
+    KwMut,
+    KwNever,
+    KwOld,
+    KwPub,
+    KwRequires,
+    KwResult,
+    KwReturn,
+    KwReveal,
+    KwSelf,
+    KwSpec,
+    KwStruct,
+    KwTest,
+    KwTrait,
+    KwTrue,
+    KwTrusted,
+    KwType,
+    KwUse,
+    KwVar,
+    KwWhere,
+    KwWhile,
+    KwWith,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    PlusWrap,
+    MinusWrap,
+    StarWrap,
+    EqEq,
+    NotEq,
+    Lt,
+    LtEq,
+    Gt,
+    GtEq,
+    AndAnd,
+    OrOr,
+    Bang,
+    Implies,
+    Iff,
+    Amp,
+    Pipe,
+    Caret,
+    Shl,
+    Shr,
+    Eq,
+    PlusEq,
+    MinusEq,
+    StarEq,
+    SlashEq,
+    PercentEq,
+    AmpEq,
+    PipeEq,
+    CaretEq,
+    ShlEq,
+    ShrEq,
+    Arrow,
+    FatArrow,
+    Dot,
+    DotDot,
+    DotDotEq,
+    ColonColon,
+    Colon,
+    Comma,
+    Semi,
+    At,
+    Question,
+    LParen,
+    RParen,
+    LBracket,
+    RBracket,
+    LBrace,
+    RBrace,
+    Ident,
+    Int,
+    Str,
+    Byte,
+    Doc,
+    Underscore,
+    Error,
+    Eof
+}
+
+/// A token: its kind, its bytes [lo, hi) in the file, and the two layout facts the newline rule
+/// and keel fmt use.
+pub struct Token {
+    pub kind: Kind
+    pub lo: usize
+    pub hi: usize
+    pub nl_before: bool // a newline came before it (keel-lexical(7) NEWLINES)
+    pub first_column: bool // nothing, not even a space, comes before it on its line
+} invariant lo <= hi
+
+/// What `keel check --dump-tokens` prints for a kind.
+pub fn spelling(k: Kind) -> str = match k {
+    Kind.KwAs => "as"
+    Kind.KwAsm => "asm"
+    Kind.KwAssert => "assert"
+    Kind.KwAssume => "assume"
+    Kind.KwBreak => "break"
+    Kind.KwBy => "by"
+    Kind.KwConst => "const"
+    Kind.KwContinue => "continue"
+    Kind.KwDecreases => "decreases"
+    Kind.KwEffects => "effects"
+    Kind.KwElse => "else"
+    Kind.KwEnsures => "ensures"
+    Kind.KwEnum => "enum"
+    Kind.KwExists => "exists"
+    Kind.KwExtern => "extern"
+    Kind.KwFalse => "false"
+    Kind.KwFn => "fn"
+    Kind.KwFor => "for"
+    Kind.KwForall => "forall"
+    Kind.KwFuel => "fuel"
+    Kind.KwGhost => "ghost"
+    Kind.KwIf => "if"
+    Kind.KwImpl => "impl"
+    Kind.KwIn => "in"
+    Kind.KwInvariant => "invariant"
+    Kind.KwLaw => "law"
+    Kind.KwLemma => "lemma"
+    Kind.KwLet => "let"
+    Kind.KwLoop => "loop"
+    Kind.KwMatch => "match"
+    Kind.KwMut => "mut"
+    Kind.KwNever => "never"
+    Kind.KwOld => "old"
+    Kind.KwPub => "pub"
+    Kind.KwRequires => "requires"
+    Kind.KwResult => "result"
+    Kind.KwReturn => "return"
+    Kind.KwReveal => "reveal"
+    Kind.KwSelf => "self"
+    Kind.KwSpec => "spec"
+    Kind.KwStruct => "struct"
+    Kind.KwTest => "test"
+    Kind.KwTrait => "trait"
+    Kind.KwTrue => "true"
+    Kind.KwTrusted => "trusted"
+    Kind.KwType => "type"
+    Kind.KwUse => "use"
+    Kind.KwVar => "var"
+    Kind.KwWhere => "where"
+    Kind.KwWhile => "while"
+    Kind.KwWith => "with"
+    Kind.Plus => "+"
+    Kind.Minus => "-"
+    Kind.Star => "*"
+    Kind.Slash => "/"
+    Kind.Percent => "%"
+    Kind.PlusWrap => "+%"
+    Kind.MinusWrap => "-%"
+    Kind.StarWrap => "*%"
+    Kind.EqEq => "=="
+    Kind.NotEq => "!="
+    Kind.Lt => "<"
+    Kind.LtEq => "<="
+    Kind.Gt => ">"
+    Kind.GtEq => ">="
+    Kind.AndAnd => "&&"
+    Kind.OrOr => "||"
+    Kind.Bang => "!"
+    Kind.Implies => "==>"
+    Kind.Iff => "<==>"
+    Kind.Amp => "&"
+    Kind.Pipe => "|"
+    Kind.Caret => "^"
+    Kind.Shl => "<<"
+    Kind.Shr => ">>"
+    Kind.Eq => "="
+    Kind.PlusEq => "+="
+    Kind.MinusEq => "-="
+    Kind.StarEq => "*="
+    Kind.SlashEq => "/="
+    Kind.PercentEq => "%="
+    Kind.AmpEq => "&="
+    Kind.PipeEq => "|="
+    Kind.CaretEq => "^="
+    Kind.ShlEq => "<<="
+    Kind.ShrEq => ">>="
+    Kind.Arrow => "->"
+    Kind.FatArrow => "=>"
+    Kind.Dot => "."
+    Kind.DotDot => ".."
+    Kind.DotDotEq => "..="
+    Kind.ColonColon => "::"
+    Kind.Colon => ":"
+    Kind.Comma => ","
+    Kind.Semi => ";"
+    Kind.At => "@"
+    Kind.Question => "?"
+    Kind.LParen => "("
+    Kind.RParen => ")"
+    Kind.LBracket => "["
+    Kind.RBracket => "]"
+    Kind.LBrace => "{"
+    Kind.RBrace => "}"
+    Kind.Ident => "ident"
+    Kind.Int => "int"
+    Kind.Str => "str"
+    Kind.Byte => "byte"
+    Kind.Doc => "doc"
+    Kind.Underscore => "_"
+    Kind.Error => "error"
+    Kind.Eof => "eof"
+}
+
+/// Whether w is s, byte for byte.
+pub fn same(w: &[u8], s: str) -> bool {
+    let b = str.bytes(s)
+    if w.len != b.len { return false }
+    for i in 0..w.len { if w[i] != b[i] { return false } }
+    true
+}
+
+/// The keyword w spells, if it is one.
+pub fn keyword(w: &[u8]) -> Option<Kind> {
+    if w.len < 2 || w.len > 9 { return None }
+    if same(w, "as") { return Some(Kind.KwAs) }
+    if same(w, "asm") { return Some(Kind.KwAsm) }
+    if same(w, "assert") { return Some(Kind.KwAssert) }
+    if same(w, "assume") { return Some(Kind.KwAssume) }
+    if same(w, "break") { return Some(Kind.KwBreak) }
+    if same(w, "by") { return Some(Kind.KwBy) }
+    if same(w, "const") { return Some(Kind.KwConst) }
+    if same(w, "continue") { return Some(Kind.KwContinue) }
+    if same(w, "decreases") { return Some(Kind.KwDecreases) }
+    if same(w, "effects") { return Some(Kind.KwEffects) }
+    if same(w, "else") { return Some(Kind.KwElse) }
+    if same(w, "ensures") { return Some(Kind.KwEnsures) }
+    if same(w, "enum") { return Some(Kind.KwEnum) }
+    if same(w, "exists") { return Some(Kind.KwExists) }
+    if same(w, "extern") { return Some(Kind.KwExtern) }
+    if same(w, "false") { return Some(Kind.KwFalse) }
+    if same(w, "fn") { return Some(Kind.KwFn) }
+    if same(w, "for") { return Some(Kind.KwFor) }
+    if same(w, "forall") { return Some(Kind.KwForall) }
+    if same(w, "fuel") { return Some(Kind.KwFuel) }
+    if same(w, "ghost") { return Some(Kind.KwGhost) }
+    if same(w, "if") { return Some(Kind.KwIf) }
+    if same(w, "impl") { return Some(Kind.KwImpl) }
+    if same(w, "in") { return Some(Kind.KwIn) }
+    if same(w, "invariant") { return Some(Kind.KwInvariant) }
+    if same(w, "law") { return Some(Kind.KwLaw) }
+    if same(w, "lemma") { return Some(Kind.KwLemma) }
+    if same(w, "let") { return Some(Kind.KwLet) }
+    if same(w, "loop") { return Some(Kind.KwLoop) }
+    if same(w, "match") { return Some(Kind.KwMatch) }
+    if same(w, "mut") { return Some(Kind.KwMut) }
+    if same(w, "never") { return Some(Kind.KwNever) }
+    if same(w, "old") { return Some(Kind.KwOld) }
+    if same(w, "pub") { return Some(Kind.KwPub) }
+    if same(w, "requires") { return Some(Kind.KwRequires) }
+    if same(w, "result") { return Some(Kind.KwResult) }
+    if same(w, "return") { return Some(Kind.KwReturn) }
+    if same(w, "reveal") { return Some(Kind.KwReveal) }
+    if same(w, "self") { return Some(Kind.KwSelf) }
+    if same(w, "spec") { return Some(Kind.KwSpec) }
+    if same(w, "struct") { return Some(Kind.KwStruct) }
+    if same(w, "test") { return Some(Kind.KwTest) }
+    if same(w, "trait") { return Some(Kind.KwTrait) }
+    if same(w, "true") { return Some(Kind.KwTrue) }
+    if same(w, "trusted") { return Some(Kind.KwTrusted) }
+    if same(w, "type") { return Some(Kind.KwType) }
+    if same(w, "use") { return Some(Kind.KwUse) }
+    if same(w, "var") { return Some(Kind.KwVar) }
+    if same(w, "where") { return Some(Kind.KwWhere) }
+    if same(w, "while") { return Some(Kind.KwWhile) }
+    if same(w, "with") { return Some(Kind.KwWith) }
+    None
+}
+
+/// Kinds whose tokens carry text (`ident main`).
+pub fn has_text(k: Kind) -> bool = match k {
+    Kind.Ident => true
+    Kind.Int => true
+    Kind.Str => true
+    Kind.Byte => true
+    Kind.Doc => true
+    Kind.Error => true
+    _ => false
+}
+
+/// Item keywords: a line that starts with one closes any open brackets (keel-lexical(7)).
+pub fn is_item_keyword(k: Kind) -> bool = match k {
+    Kind.KwFn => true
+    Kind.KwPub => true
+    Kind.KwUse => true
+    Kind.KwConst => true
+    Kind.KwSpec => true
+    Kind.KwStruct => true
+    Kind.KwEnum => true
+    Kind.KwType => true
+    Kind.KwTrait => true
+    Kind.KwImpl => true
+    Kind.KwLaw => true
+    Kind.KwLemma => true
+    Kind.KwExtern => true
+    Kind.KwTest => true
+    _ => false
+}
+
+/// Newline rule 1: a line ending with one of these cannot be a complete statement.
+pub fn leaves_line_open(k: Kind) -> bool = match k {
+    Kind.Plus => true
+    Kind.Minus => true
+    Kind.Star => true
+    Kind.Slash => true
+    Kind.Percent => true
+    Kind.PlusWrap => true
+    Kind.MinusWrap => true
+    Kind.StarWrap => true
+    Kind.EqEq => true
+    Kind.NotEq => true
+    Kind.Lt => true
+    Kind.LtEq => true
+    Kind.Gt => true
+    Kind.GtEq => true
+    Kind.AndAnd => true
+    Kind.OrOr => true
+    Kind.Implies => true
+    Kind.Iff => true
+    Kind.Amp => true
+    Kind.Pipe => true
+    Kind.Caret => true
+    Kind.Shl => true
+    Kind.Shr => true
+    Kind.DotDot => true
+    Kind.DotDotEq => true
+    Kind.KwAs => true
+    Kind.Eq => true
+    Kind.PlusEq => true
+    Kind.MinusEq => true
+    Kind.StarEq => true
+    Kind.SlashEq => true
+    Kind.PercentEq => true
+    Kind.AmpEq => true
+    Kind.PipeEq => true
+    Kind.CaretEq => true
+    Kind.ShlEq => true
+    Kind.ShrEq => true
+    Kind.Comma => true
+    Kind.LParen => true
+    Kind.LBracket => true
+    Kind.LBrace => true
+    Kind.Arrow => true
+    Kind.FatArrow => true
+    Kind.Colon => true
+    Kind.Dot => true
+    _ => false
+}
+
+/// Newline rule 3: a line starting with one of these continues the previous one.
+pub fn continues_previous(k: Kind) -> bool = match k {
+    Kind.KwRequires => true
+    Kind.KwEnsures => true
+    Kind.KwDecreases => true
+    Kind.KwInvariant => true
+    Kind.KwEffects => true
+    Kind.KwWhere => true
+    Kind.KwBy => true
+    Kind.Eq => true
+    Kind.Dot => true
+    Kind.KwElse => true
+    _ => false
+}

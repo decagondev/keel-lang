@@ -1,0 +1,19 @@
+// must_fail T0020: a Hash impl whose `same` is not `==` breaks the trait's law (std.map(3) THE
+// HASH TRAIT, KEEL-095): a key compared by one field of two would make the map's model wrong.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0020 @ 13:15
+use std.map.{Hash}
+
+struct Name {
+    id: u32
+    tag: u8
+}
+
+impl Hash for Name {
+    fn hash(&self) -> u64 = self.id as u64
+
+    fn same(&self, other: &Self) -> bool = self.id == other.id
+}
+
+fn main() {}

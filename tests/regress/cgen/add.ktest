@@ -1,0 +1,7 @@
+# Golden: the C keel writes for examples/add.kl (KEEL-053): mangled names, forward declarations,
+# #line directives back to the .kl lines, a call as a statement into a temporary, the contract
+# gone, and keel_program_main calling main. READ it after --update.
+# RUN: cp %S/../../../examples/add.kl %t/add.kl
+# RUN: %{keel} -C %t build --emit c add.kl
+# RUN: cat %t/.keel/build/c/add.c
+# EXPECT-OUT-FILE: golden/add.txt

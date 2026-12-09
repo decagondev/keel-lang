@@ -1,0 +1,90 @@
+// must_fail: what traits let the prover know, and no more (KEEL-028). An impl whose methods break
+// a law of its trait is T0020, once per law it breaks, at the impl; an impl's method must
+// establish its trait's ensures (V0002); a caller of a trait's method knows its contract and its
+// laws, not its body; and `==` in a contract is identity, which `eq` need not be. One trap per
+// function or law.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 18:17
+// EXPECT-CODE: T0020 @ 27:16
+// EXPECT-CODE: T0020 @ 45:13
+// EXPECT-CODE: T0020 @ 45:13
+// EXPECT-CODE: T0020 @ 57:14
+// EXPECT-CODE: T0020 @ 57:14
+// EXPECT-CODE: V0002 @ 73:13
+// EXPECT-CODE: V0002 @ 87:13
+trait Shape {
+    fn area(&self) -> u32
+        ensures result >= 1
+    fn sides(&self) -> u8
+    law some_sides(s: Self): s.sides() >= 3
+}
+
+struct Line {
+    n: u8
+}
+
+impl Shape for Line {
+    fn area(&self) -> u32 = 1
+    fn sides(&self) -> u8 = 2 // breaks some_sides
+}
+
+struct Dot {
+    n: u8
+}
+
+impl Shape for Dot {
+    fn area(&self) -> u32 = self.n as u32 // breaks area's ensures when n == 0
+    fn sides(&self) -> u8 = 3
+}
+
+struct Odd {
+    x: u8
+}
+
+impl Eq for Odd {
+    fn eq(&self, other: &Self) -> bool = self.x != other.x // not reflexive, not transitive
+}
+
+struct Skew {
+    x: u8
+}
+
+impl Eq for Skew {
+    fn eq(&self, other: &Self) -> bool = self.x == other.x
+}
+
+impl Ord for Skew {
+    fn cmp(&self, other: &Self) -> Ordering = if self.x < other.x { Less } else { Greater }
+    // never Equal: not consistent with eq, and not antisymmetric when x == other.x
+}
+
+struct Rect {
+    w: u8
+    h: u8
+}
+
+impl Shape for Rect {
+    fn area(&self) -> u32 = (self.w as u32) * (self.h as u32) + 1
+    fn sides(&self) -> u8 = 4
+}
+
+fn caller_knows_only_the_contract(r: &Rect) -> u32
+    ensures result == (r.w as u32) * (r.h as u32) + 1 // area's body is not its contract
+= r.area()
+
+struct Letter {
+    c: u8
+}
+
+fn lower(c: u8) -> u8 = if c >= 65 && c <= 90 { c + 32 } else { c }
+
+impl Eq for Letter {
+    fn eq(&self, other: &Self) -> bool = lower(self.c) == lower(other.c)
+}
+
+fn eq_is_identity<T: Eq>(a: T, b: T) -> bool
+    ensures result == (a == b) // `==` here is identity; `eq` ignores case
+= a == b
+
+fn letters(a: Letter, b: Letter) -> bool = eq_is_identity(a, b)

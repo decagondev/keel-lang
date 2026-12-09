@@ -1,0 +1,7 @@
+# KEEL-085 (std.mmio(3), keel-examples(7)): examples/uart.kl, a proven 16550 driver over std.mmio's
+# Reg, drives qemu virt's serial port: a kernel built on it prints its line, then the count of
+# bytes sent, 16, as the character 16 past '0'. The package has no trusted code of its own.
+# RUN: cp -R %S/Inputs/virt/. . && cp %S/Inputs/uart-main.kl src/main.kl && cp %S/../../examples/uart.kl src/uart.kl && ! grep -rqE '^ *(pub )?trusted |trusted \{|asm\(' src && %{keel} build -q && timeout 20 %{qemu_riscv64} -machine virt -bios none -nographic -monitor none -kernel .keel/build/virt.elf; echo "qemu: exit $?"
+# EXPECT-OUT: hello from keel
+# EXPECT-OUT: @
+# EXPECT-OUT: qemu: exit 0

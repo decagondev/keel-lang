@@ -1,0 +1,5 @@
+# keel-lsp(1) Hover and Go to definition (KEEL-102): items with their declaration, contracts and
+# comment; variants; fields, locals and parameters with their types; std's items, which have no
+# definition to go to; built-ins.
+# RUN: cp %S/Inputs/kinds.kl . && %{python} %S/client.py %{keel} %S/Inputs/hover.lsp
+# EXPECT-OUT-FILE: golden/hover.txt

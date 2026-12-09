@@ -1,0 +1,49 @@
+// run: std.mem (KEEL-091, std.mem(3)) on every compiler and level, and under ASan and UBSan with
+// leaks checked: swap of two values that need dropping and of two integers, replace (the value
+// taken out is returned, dropped when mem.drop takes it: then, not at the end of main), and a
+// Vec replaced by an empty one, both freed. Each N is dropped exactly once: d2 by mem.drop, then
+// d1 and d3 at the end, in reverse order of declaration (b, then a).
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 2
+// EXPECT-OUT: 2
+// EXPECT-OUT: d2
+// EXPECT-OUT: dropped
+// EXPECT-OUT: 6
+// EXPECT-OUT: 1
+// EXPECT-OUT: d1
+// EXPECT-OUT: d3
+use std.mem
+use std.io
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+        io.print("d")
+        io.println_u64(self.id as u64)
+    }
+}
+
+fn main() {
+    var a = N { id: 1 }
+    var b = N { id: 2 }
+    mem.swap(&mut a, &mut b)
+    io.println_u64(a.id as u64)
+    let prev = mem.replace(&mut a, N { id: 3 })
+    io.println_u64(prev.id as u64)
+    mem.drop(prev)
+    io.println("dropped")
+    var x: u32 = 5
+    var y: u32 = 6
+    mem.swap(&mut x, &mut y)
+    io.println_u64(x as u64)
+    var heap = SysAlloc.new()
+    var v: Vec<u8> = Vec.new()
+    let r = v.push(&mut heap, 9)
+    let w = mem.replace(&mut v, Vec.new())
+    io.println_u64(w.len() as u64)
+}

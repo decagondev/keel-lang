@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-types(7) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a class="current" href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-TYPES(7)</span><span>Keel Manual</span><span>KEEL-TYPES(7)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-types7">keel-types(7)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-types: Keel's types</p>
+<p><strong>Available:</strong> primitives W1, arrays and slices W2, structs/enums/refinements W3</p>
+<h2 id="primitives">PRIMITIVES</h2>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>i8 i16 i32 i64 isize</code></td>
+<td>signed integers</td>
+</tr>
+<tr>
+<td><code>u8 u16 u32 u64 usize</code></td>
+<td>unsigned integers</td>
+</tr>
+<tr>
+<td><code>bool</code></td>
+<td><code>true</code>, <code>false</code></td>
+</tr>
+<tr>
+<td><code>()</code></td>
+<td>unit, the value of statements</td>
+</tr>
+<tr>
+<td><code>never</code></td>
+<td>no value. Functions that never return (<code>panic</code>, kernel main loops)</td>
+</tr>
+<tr>
+<td><code>str</code></td>
+<td>UTF-8 text: <code>&amp;[u8]</code> known to be valid UTF-8</td>
+</tr>
+</tbody>
+</table>
+<p>Each integer type has <code>T.MIN</code> and <code>T.MAX</code>. There are <strong>no implicit conversions</strong>. Use <code>as</code>, which is proven to preserve the value (see <a href="keel-arith.7.html">keel-arith(7)</a>).</p>
+<h2 id="type-checking">TYPE CHECKING</h2>
+<p>Signatures are written out in full, and types flow from them into the body. Nothing is inferred across functions.</p>
+<ul>
+<li><strong>Literals</strong> take the type their place expects: <code>let x: u8 = 200</code>, or <code>f(1)</code> where <code>f</code> takes a <code>u64</code>. With nothing expected, an integer literal is an <code>i32</code>. A suffix fixes the type: <code>255u8</code>. A literal must fit its type, so <code>let x: u8 = 300</code> is <code>T0001</code>. <code>b'a'</code> is a <code>u8</code>, <code>"text"</code> a <code>str</code>, <code>true</code> and <code>false</code> are <code>bool</code>.</li>
+<li><strong><code>let x = e</code></strong> gives <code>x</code> the type of <code>e</code>; <code>let x: T = e</code> checks <code>e</code> against <code>T</code>.</li>
+<li><strong>No implicit conversions.</strong> <code>u8</code> and <code>u32</code> are different types, and mixing them is <code>T0001</code>. Convert with <code>as</code>, which works between integer types only (keel-arith(7)): <code>true as u8</code> is <code>T0001</code>.</li>
+<li><strong>Operators:</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Operators</th>
+<th>Operands</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>+ - * / % +% -% *% &amp; \| ^</code></td>
+<td>two of the same integer type</td>
+<td>that type</td>
+</tr>
+<tr>
+<td><code>&lt;&lt; &gt;&gt;</code></td>
+<td>an integer, shifted by any integer</td>
+<td>the left operand's type</td>
+</tr>
+<tr>
+<td>unary <code>-</code></td>
+<td>an integer</td>
+<td>its type</td>
+</tr>
+<tr>
+<td><code>!</code></td>
+<td><code>bool</code>, or an integer (bitwise not)</td>
+<td>its type</td>
+</tr>
+<tr>
+<td><code>== !=</code></td>
+<td>two of the same type (in executable code: not a struct, and not an enum with a struct in its payloads; see ENUMS)</td>
+<td><code>bool</code></td>
+</tr>
+<tr>
+<td><code>&lt; &lt;= &gt; &gt;=</code>, and chains like <code>a &lt;= b &lt; c</code></td>
+<td>the same integer type</td>
+<td><code>bool</code></td>
+</tr>
+<tr>
+<td><code>&amp;&amp; \|\| ==&gt; &lt;==&gt;</code></td>
+<td><code>bool</code></td>
+<td><code>bool</code></td>
+</tr>
+</tbody>
+</table>
+<p>A literal operand takes the other operand's type: <code>x + 1</code> and <code>1 + x</code> both have <code>x</code>'s type. The same holds for anything whose value is made only of literals, like <code>(1 + 2)</code>, <code>{ 0 }</code> or <code>if c { 0 } else { 1 }</code>.
+- <strong><code>if</code></strong>: the condition is a <code>bool</code>. With <code>else</code>, both branches have the same type, and a branch made only of literals takes the other's: <code>if c { 0 } else { n }</code> has <code>n</code>'s type. Without <code>else</code>, the <code>if</code> is <code>()</code>.
+- <strong>Blocks</strong> have the type of their last expression, or <code>()</code> if they end with a statement, or <code>never</code> if they end with <code>return</code>.
+- <strong><code>never</code></strong> (the type of <code>return</code>, <code>panic(...)</code> and <code>unreachable()</code>) fits wherever any type is expected.
+- <strong>Calls</strong> pass exactly as many arguments as the function has parameters (<code>T0002</code>), each checked against its parameter. Calling something that is not a function is <code>T0003</code>.
+- <strong>Assignment</strong> is only to a <code>var</code>. Assigning to a <code>let</code> or a parameter is <code>T0006</code>.
+- <strong><code>T.MIN</code> and <code>T.MAX</code></strong> are values of the integer type <code>T</code>.
+- <strong>In contracts, laws, spec functions and ghost code</strong> integers are mathematical (keel-arith(7)): integers of any types mix, and arithmetic on them gives an <code>int</code>. So <code>ensures result == n * (n + 1) / 2</code> compares a <code>u64</code> with an <code>int</code>, and that is fine.</p>
+<p>Names brought in by <code>use</code> are type-checked once modules are (multi-module, KEEL-025); until then, what they refer to is taken on trust.</p>
+<h2 id="arrays-and-slices">ARRAYS AND SLICES</h2>
+<pre><code class="language-keel">let a: [u32; 4] = [1, 2, 3, 4]      // fixed size, value type
+let z = [0u8; 4096]                 // repeated element
+let s: &amp;[u32] = &amp;a                  // slice: borrowed view, length known at run time
+let t = s[1..3]                     // sub-slice
+a.len, s.len                        // usize
+</code></pre>
+<p>Indexing <code>a[i]</code> requires a proof that <code>i &lt; a.len</code> (<code>V0004</code>).</p>
+<p>Their typing rules:</p>
+<ul>
+<li><strong><code>[T; n]</code></strong> has a fixed length <code>n</code>, written as an integer literal, a <code>const</code>, or a generic's const parameter (keel-generics(7) Const parameters). <code>[1, 2, 3]</code> is a <code>[i32; 3]</code> (its elements' type, which an expected type can set), <code>[0u8; 4096]</code> a <code>[u8; 4096]</code>, and <code>[]</code> needs an expected type to know its element type.</li>
+<li><strong><code>a[i]</code></strong> takes a <code>usize</code> index and gives an element. <code>a[lo..hi]</code> gives a slice <code>[T]</code>. Indexing works through a reference: <code>s[i]</code> for <code>s: &amp;[u32]</code>. A <code>str</code> indexes as its bytes: <code>s[i]</code> is a <code>u8</code> and <code>s.len</code> counts bytes. <code>s[lo..hi]</code> is a <code>str</code>, and <code>lo</code> and <code>hi</code> must be proven character boundaries (V0016, std.str(3)).</li>
+<li><strong><code>a.len</code></strong> is a <code>usize</code>, for arrays, slices and references to them.</li>
+<li><strong><code>&amp;x</code></strong> is a <code>&amp;T</code> and <strong><code>&amp;mut x</code></strong> a <code>&amp;mut T</code>; <strong><code>*r</code></strong> is what <code>r</code> points at. A reference to a reference is written <code>&amp; &amp;T</code> (<code>&amp;&amp;</code> is always the logical operator, <a href="keel-syntax.7.html">keel-syntax(7)</a>). Where a <code>&amp;[T]</code> is expected a <code>&amp;[T; n]</code> may be given, and where a <code>&amp;T</code> is expected a <code>&amp;mut T</code> may be; nothing else converts.</li>
+<li><strong><code>a..b</code> and <code>a..=b</code></strong> are ranges of their operands' integer type. A <code>for</code> loop runs over one, and its variable has that type, as does a quantifier's (<code>forall i in 0..n: ...</code>). Messages call a range's type <code>Range&lt;T&gt;</code>; it is not a type you can write.</li>
+</ul>
+<h2 id="structs">STRUCTS</h2>
+<!-- test: check W3 -->
+
+<pre><code class="language-keel">pub struct Point {
+    pub x: i32
+    pub y: i32
+}
+
+pub struct Range {
+    lo: u32
+    hi: u32
+} invariant lo &lt;= hi
+
+pub fn origin() -&gt; Point = Point { x: 0, y: 0 }
+</code></pre>
+<p>An <code>invariant</code> must hold whenever a value is built, passed, returned or borrowed. Inside methods taking <code>&amp;mut self</code> it may be broken temporarily, but it must be restored before returning (<code>V0012</code>). keel-contracts(7) VERIFICATION lists exactly where it is proven and where assumed.</p>
+<p>Fields are private to the module unless marked <code>pub</code>. A struct with private fields can only be built inside its module, which is how invariants stay trustworthy.</p>
+<p>Their typing rules:</p>
+<ul>
+<li><strong>A struct literal</strong> <code>Point { x: 1, y: 2 }</code> gives every field exactly once, in any order. Each value is checked against its field's type, so literals take it (<code>head: 0</code> is a <code>usize</code> in <code>Ring</code>). An unknown field, a field given twice and a field left out are each <code>T0004</code>.</li>
+<li><strong><code>p.x</code></strong> is the field's type. It works through references: <code>r.x</code> for <code>r: &amp;Point</code> or <code>&amp;mut Point</code>, as for <code>.len</code>. A name that is neither a field nor a method is <code>T0004</code>, with a did-you-mean.</li>
+<li><strong>Assigning a field</strong> (<code>p.x = 3</code>, <code>self.len += 1</code>) needs a place that may change: a field of a <code>var</code>, or of something reached through <code>&amp;mut</code>. Anything else is <code>T0006</code>.</li>
+<li><strong>Inside the invariant</strong> the fields are in scope by bare name (<code>lo &lt;= hi</code>) and as <code>self.lo</code>. Integers there are mathematical, as in contracts.</li>
+<li><strong>Methods</strong> are functions in an <code>impl</code> block for the struct, called as <code>p.m(args)</code>, or <code>Point.f(args)</code> for one with no <code>self</code> (keel-functions(7) METHODS).</li>
+<li><strong>Generic structs</strong> (<code>struct Pair&lt;A, B&gt;</code>) take type arguments like <code>Option&lt;T&gt;</code>: <code>Pair&lt;u8, bool&gt;</code> (keel-generics(7)).</li>
+</ul>
+<h2 id="enums">ENUMS</h2>
+<!-- test: check W3 -->
+
+<pre><code class="language-keel">pub enum Shape { Circle(u16), Rect(u32, u32), Empty }
+
+fn area(s: Shape) -&gt; u64 = match s {
+    Circle(r) =&gt; 3 * r as u64 * r as u64
+    Rect(w, h) =&gt; w as u64 * h as u64
+    Empty =&gt; 0
+}
+</code></pre>
+<p>When the expected type is an enum, its variants may be written without the enum name (<code>Circle</code> instead of <code>Shape.Circle</code>). Matches must be exhaustive (<code>T0005</code>). Payload-free enums support <code>==</code> automatically.</p>
+<p><code>Option&lt;T&gt;</code> (<code>Some(v)</code>, <code>None</code>) and <code>Result&lt;T, E&gt;</code> (<code>Ok(v)</code>, <code>Err(e)</code>) are in the prelude, with <code>Ordering</code> (<code>Less</code>, <code>Equal</code>, <code>Greater</code>).</p>
+<p>Their typing rules:</p>
+<ul>
+<li><strong>A variant with a payload</strong> is a constructor: <code>Shape.Rect(2, 3)</code> checks each argument against its payload type, and passing too many or too few is <code>T0002</code>. A variant without one, <code>Shape.Empty</code>, is a value of the enum.</li>
+<li><strong>A bare variant</strong> (<code>Circle(r)</code>, <code>Empty</code>) needs an expected type that is an enum with a variant of that name. With none, or one without the variant, it is <code>N0001</code>.</li>
+<li><strong>Generic enums:</strong> <code>Option</code> and <code>Result</code> are in the prelude, and your own are declared like them, <code>enum Maybe&lt;T&gt; { Just(T), Nothing }</code> (keel-generics(7)). Their type arguments come from what is expected or from the payload: <code>Some(7u8)</code> is an <code>Option&lt;u8&gt;</code>, and <code>let x: Option&lt;u32&gt; = Some(7)</code> makes the <code>7</code> a <code>u32</code>. <code>None</code> and <code>Err(e)</code> with nothing to say the rest are <code>T0001</code>: write the type, <code>let x: Option&lt;u32&gt; = None</code>.</li>
+<li><strong><code>==</code> and <code>!=</code></strong> work on any enum in contracts, spec functions and ghost code. In executable code, on an enum whose payloads can themselves be compared there: integers, <code>bool</code>, <code>()</code>, other such enums (so <code>Option&lt;u32&gt;</code> and <code>Shape</code>), but not structs, arrays or slices.</li>
+<li><strong>Methods</strong> go in an <code>impl</code> block for the enum, as for structs.</li>
+</ul>
+<p><code>match</code> is described in keel-control(7) MATCH.</p>
+<h2 id="refinement-types">REFINEMENT TYPES</h2>
+<!-- test: check W3 -->
+
+<pre><code class="language-keel">type Port = u16 where self &gt;= 1024
+
+type Even = u32 where self % 2 == 0
+
+type Index = usize where self &lt; 64
+</code></pre>
+<p>A refinement is its base type plus a predicate. Values flowing <strong>into</strong> a refinement type must be proven to satisfy it. Values read <strong>from</strong> one can be assumed to satisfy it. Refinements are free at run time.</p>
+<p>Their typing rules:</p>
+<ul>
+<li><strong>For type checking a refinement is its base type.</strong> <code>Port</code> has <code>u16</code>'s operations, and a <code>u16</code> and a <code>Port</code> mix freely: <code>p + 1</code> is a <code>u16</code>, and a <code>u16</code> is accepted where a <code>Port</code> is expected. Whether the predicate holds is the prover's question, not the type checker's.</li>
+<li><strong><code>self</code> in the <code>where</code></strong> is a value of the base type, and integers there are mathematical.</li>
+<li><strong>An alias without <code>where</code></strong> (<code>type Count = u64</code>) is just another name for its type.</li>
+<li><strong>Proving:</strong> what flows in is proven (V0012) and what flows out is assumed, at the places keel-contracts(7) VERIFICATION lists. A refinement nested inside another type (<code>[Port; 4]</code>, <code>Option&lt;Port&gt;</code>, <code>&amp;[Port]</code>) is V0011 until W4.</li>
+</ul>
+<h2 id="references-and-pointers">REFERENCES AND POINTERS</h2>
+<p><code>&amp;T</code> and <code>&amp;mut T</code>: see <a href="keel-ownership.7.html">keel-ownership(7)</a>. <code>*T</code> and <code>*mut T</code>: raw pointers, only in trusted code. See <a href="keel-trusted.7.html">keel-trusted(7)</a>.</p>
+<h2 id="spec-only-types">SPEC-ONLY TYPES</h2>
+<p>Usable only in contracts, spec functions, laws and ghost code:</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>int</code></td>
+<td>mathematical integer (unbounded)</td>
+</tr>
+<tr>
+<td><code>nat</code></td>
+<td><code>int</code> that is ≥ 0</td>
+</tr>
+<tr>
+<td><code>seq&lt;T&gt;</code></td>
+<td>mathematical sequence</td>
+</tr>
+<tr>
+<td><code>set&lt;T&gt;</code></td>
+<td>mathematical set</td>
+</tr>
+<tr>
+<td><code>map&lt;K, V&gt;</code></td>
+<td>mathematical finite map</td>
+</tr>
+</tbody>
+</table>
+<p>Their operations (<code>s.len</code>, <code>s[i]</code>, <code>s[a..b]</code>, <code>s + t</code>, <code>s.push(v)</code>, <code>seq.of(a)</code>, <code>set.empty()</code>, <code>m[k]</code>, ...) and their equality (the same elements) are in <a href="std.spec.3.html">std.spec(3)</a>. In specs a <code>seq&lt;u8&gt;</code> is a <code>seq&lt;int&gt;</code>, as a <code>u8</code> is an <code>int</code>.</p>
+<h2 id="copy-and-move">COPY AND MOVE</h2>
+<p>A type is <strong><code>Copy</code></strong> when every part of it is: integers, <code>bool</code>, <code>()</code>, shared references <code>&amp;T</code> (and <code>&amp;[T]</code>, <code>str</code>), arrays of <code>Copy</code> elements, and structs and enums whose fields and payloads are all <code>Copy</code> (<code>Option&lt;u32&gt;</code> is, <code>Option&lt;&amp;mut u32&gt;</code> is not). A <code>Copy</code> value is copied where it is used; any other value moves. <code>&amp;mut T</code> is never <code>Copy</code>, nor is a type with an <code>impl Drop</code> or that owns memory (<code>Box</code>, <code>Vec</code>, from W4), nor anything containing one: copying it would drop it twice (keel-ownership(7) DROP). So <code>[x; n]</code>, which copies <code>x</code>, needs <code>x</code>'s type to be <code>Copy</code>. No annotation is needed or possible. See <a href="keel-ownership.7.html">keel-ownership(7)</a> MOVES.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p><code>T0001</code> type mismatch, <code>T0002</code> wrong number of arguments, <code>T0004</code> unknown field or method (and fields left out of or repeated in a struct literal), <code>T0005</code> non-exhaustive match, <code>T0006</code> assignment to immutable binding, <code>T0012</code> spec-only type in exec code.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-arith.7.html">keel-arith(7)</a>, <a href="keel-generics.7.html">keel-generics(7)</a>, <a href="keel-layout.7.html">keel-layout(7)</a></p><p class="srcline">Source: <code>manual/keel-types.7.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#primitives">PRIMITIVES</a></li><li class="l2"><a href="#type-checking">TYPE CHECKING</a></li><li class="l2"><a href="#arrays-and-slices">ARRAYS AND SLICES</a></li><li class="l2"><a href="#structs">STRUCTS</a></li><li class="l2"><a href="#enums">ENUMS</a></li><li class="l2"><a href="#refinement-types">REFINEMENT TYPES</a></li><li class="l2"><a href="#references-and-pointers">REFERENCES AND POINTERS</a></li><li class="l2"><a href="#spec-only-types">SPEC-ONLY TYPES</a></li><li class="l2"><a href="#copy-and-move">COPY AND MOVE</a></li><li class="l2"><a href="#diagnostics">DIAGNOSTICS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

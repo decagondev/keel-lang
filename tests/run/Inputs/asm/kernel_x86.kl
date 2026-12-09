@@ -1,0 +1,24 @@
+// KEEL-082's acceptance: kernel-only x86_64 instructions, compiled freestanding
+// (asm-freestanding.ktest). Never run on the host: `cli`, `sti` and `hlt` need ring 0.
+trusted fn outb(port: u16, v: u8) {
+    asm("outb %al, %dx", in("al") v, in("dx") port)
+}
+
+trusted fn enable_interrupts() {
+    asm("sti")
+}
+
+trusted fn halt_forever() {
+    while true {
+        asm("cli")
+        asm("hlt")
+    }
+}
+
+fn main() {
+    trusted {
+        outb(1016, 65)
+        enable_interrupts()
+        halt_forever()
+    }
+}

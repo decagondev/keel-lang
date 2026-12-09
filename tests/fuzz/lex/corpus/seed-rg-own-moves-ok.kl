@@ -1,0 +1,85 @@
+// What does not move, or moves correctly (KEEL-071): Copy values reused, `&mut` lent again when
+// passed directly, a moved variable given a new value, moves on exclusive paths, a moved value
+// read by ghost and spec code, and borrows and comparisons that only look.
+// RUN: %{keel} check %s
+// EXPECT-EXIT: 0
+struct Point {
+    x: i32
+    y: i32
+}
+
+fn take(r: &mut u32) {
+    *r = 1
+}
+
+fn keep(o: Option<&mut u32>) {}
+
+fn point_twice(p: Point) -> i32 = p.x
+
+fn copies_reused(p: Point, o: Option<u32>) -> u32 {
+    let a = point_twice(p)
+    let b = point_twice(p)
+    let q = p
+    let c = o.unwrap_or(1)
+    let d = o.unwrap_or(2)
+    if a == b && q.y == p.y { c } else { d }
+}
+
+fn shared_refs_copy(r: &u32) -> u32 {
+    let a = r
+    let b = r
+    *a + *b
+}
+
+fn lent_again(r: &mut u32) {
+    take(r)
+    take(r)
+    *r = 3
+}
+
+fn moves_then_new_value(r: &mut u32, t: &mut u32) {
+    var s = r
+    let u = s
+    take(u)
+    s = t
+    take(s)
+}
+
+fn one_move_per_path(r: &mut u32, c: bool) {
+    if c {
+        let s = r
+        take(s)
+    } else {
+        take(r)
+    }
+}
+
+fn each_iteration_its_own(n: u32) {
+    var i: u32 = 0
+    while i < n
+        decreases n - i
+    {
+        var v: u32 = 0
+        let r = &mut v
+        let s = r
+        take(s)
+        i += 1
+    }
+}
+
+fn ghost_reads_a_moved_value(r: &mut u32)
+    ensures *r == 1
+{
+    take(r)
+    let s = r
+    assert *r == 1
+    take(s)
+}
+
+fn looks_but_does_not_move(o: Option<&mut u32>) {
+    let some = match o {
+        Some(_) => true,
+        None => false,
+    }
+    keep(o)
+}

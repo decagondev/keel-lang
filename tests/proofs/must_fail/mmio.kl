@@ -1,0 +1,52 @@
+// must_fail: what std.mmio(3) does not tell the prover must not prove (KEEL-085). Each trap is
+// wrong: two reads of one register thought equal; a read thought to return what was just written;
+// a register thought unchanged by a write to another; and `at` given an address that is zero,
+// misaligned for its block, or not known to be either.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 25:5
+// EXPECT-CODE: V0008 @ 30:5
+// EXPECT-CODE: V0008 @ 36:5
+// EXPECT-CODE: V0001 @ 40:5
+// EXPECT-CODE: V0001 @ 44:5
+// EXPECT-CODE: V0001 @ 48:5
+use std.mmio
+use std.mmio.{Reg}
+
+@repr(C)
+struct Dev {
+    a: Reg<u32>,
+    b: Reg<u32>,
+}
+
+fn twice(d: &Dev) {
+    let x = d.a.read()
+    let y = d.a.read()
+    assert(x == y)
+}
+
+fn echo(d: &Dev) {
+    d.a.write(7)
+    assert(d.a.read() == 7)
+}
+
+fn other(d: &Dev) {
+    let before = d.b.read()
+    d.a.write(1)
+    assert(d.b.read() == before)
+}
+
+fn zero() -> &Dev {
+    mmio.at(0)
+}
+
+fn misaligned() -> &Dev {
+    mmio.at(0x1000_0002)
+}
+
+fn unknown(addr: usize) -> &Dev {
+    mmio.at(addr)
+}
+
+fn main() {
+}

@@ -1,0 +1,8 @@
+# RT-001 (KEEL-084, keel-build(1) TARGETS): CBMC proves keel_rt_free.c's memcpy, memmove (every
+# overlap), memset and memcmp memory-safe, free of overflow, and correct for every length up to
+# 6 and every content (mem.c states each one's C11 meaning). Each loop is unwound fully.
+# RUN: for h in memcpy memmove memset memcmp; do %{cbmc} %S/mem.c --function harness_$h --bounds-check --pointer-check --pointer-overflow-check --signed-overflow-check --unsigned-overflow-check --unwind 80 --unwinding-assertions -I %S/../../rt > out.log 2>&1; echo "$h: $(grep -E '^VERIFICATION' out.log)"; done
+# EXPECT-OUT: memcpy: VERIFICATION SUCCESSFUL
+# EXPECT-OUT: memmove: VERIFICATION SUCCESSFUL
+# EXPECT-OUT: memset: VERIFICATION SUCCESSFUL
+# EXPECT-OUT: memcmp: VERIFICATION SUCCESSFUL

@@ -1,0 +1,53 @@
+// must_pass: every machine operation's obligation (keel-arith(7)), each discharged by a
+// requires, a path condition or the operation's own nature.
+// RUN: %{keel} prove --diag=json %s
+const LIMIT: u32 = 100
+
+fn below_limit(x: u32) -> u32
+    requires x < LIMIT
+= x + 1
+
+fn half(x: u32) -> u32
+    ensures result + result <= x && x <= result + result + 1
+= x / 2
+
+fn ratio(n: i32, d: i32) -> i32
+    requires d != 0
+    requires n != i32.MIN || d != -1
+= n / d + n % d
+
+fn guarded(a: u32, b: u32) -> bool = b != 0 && a / b > 1
+
+fn widen(x: u8) -> u64 = x as u64
+
+fn narrow(x: u32) -> u8
+    requires x <= 255
+= x as u8
+
+fn shifted(a: u32, n: u32) -> u32
+    requires n < 32
+= a << n
+
+fn hash(h: u32, c: u8) -> u32 = h *% 31 +% (c as u32)
+
+fn negate(x: i8) -> i8
+    requires x != i8.MIN
+= -x
+
+fn truncation(n: i32) -> i32
+    requires n == -7
+    ensures result == -3
+= n / 2
+
+fn wrap_u8(x: u8) -> u8
+    ensures x == 255 ==> result == 0
+    ensures x < 255 ==> result == x + 1
+= x +% 1
+
+fn wrap_i8(x: i8) -> i8
+    ensures x == 127 ==> result == -128
+= x +% 1
+
+fn wrap_mul(x: u8) -> u8
+    ensures x == 16 ==> result == 0
+= x *% 16

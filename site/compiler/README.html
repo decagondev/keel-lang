@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>compiler/ · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="active" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Start here</h4><a href="../README.html">Keel</a><a href="../CONTRIBUTING.html">Contributing</a><a href="../docs/00-problem-statement.html">Problem Statement</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../index.html">keel</a> / compiler</div><h1 id="compiler">compiler/</h1>
+<p>Stage-0 compiler in C++20. One directory per library. See <a href="../docs/architecture/00-overview.html">docs/architecture/00-overview.md</a> for responsibilities and the allowed dependency graph.</p>
+<h2 id="layout-of-every-library">Layout of every library</h2>
+<pre><code class="language-text">&lt;lib&gt;/include/keel/&lt;lib&gt;.h   the only header other libraries may include
+&lt;lib&gt;/src/&lt;lib&gt;.cpp          includes its own header first (proves it is self-contained)
+&lt;lib&gt;/CMakeLists.txt         one keel_add_library(...) call
+</code></pre>
+<p>The layering is <strong>enforced</strong>, not just documented:
+- <code>cmake/KeelLayers.cmake</code> encodes the architecture diagram. Linking a library the diagram does not allow fails at configure time.
+- Each library sees only the include directories of libraries it links, so an upward <code>#include</code> fails to compile.
+- <code>ctest -L smoke</code> checks both rules (laws LAYER-001 to LAYER-003).</p>
+<p>To <strong>add a library</strong>: add it to <code>KEEL_LAYER_ORDER</code> and its edges in <code>cmake/KeelLayers.cmake</code>, add it to the diagram, and create the three files above. Nothing else is needed.</p>
+<table>
+<thead>
+<tr>
+<th>Library</th>
+<th>Doc</th>
+<th>First ticket</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>support</td>
+<td>architecture/01</td>
+<td>KEEL-003</td>
+</tr>
+<tr>
+<td>diag</td>
+<td>architecture/01</td>
+<td>KEEL-004</td>
+</tr>
+<tr>
+<td>lex</td>
+<td>architecture/02</td>
+<td>KEEL-010</td>
+</tr>
+<tr>
+<td>ast, parse</td>
+<td>architecture/03</td>
+<td>KEEL-012</td>
+</tr>
+<tr>
+<td>resolve</td>
+<td>architecture/04</td>
+<td>KEEL-020</td>
+</tr>
+<tr>
+<td>hir, types</td>
+<td>architecture/05</td>
+<td>KEEL-021</td>
+</tr>
+<tr>
+<td>own</td>
+<td>architecture/06</td>
+<td>KEEL-070</td>
+</tr>
+<tr>
+<td>logic, vc</td>
+<td>architecture/07</td>
+<td>KEEL-030, KEEL-032</td>
+</tr>
+<tr>
+<td>smt, proof</td>
+<td>architecture/08</td>
+<td>KEEL-031, KEEL-035</td>
+</tr>
+<tr>
+<td>erase, cgen</td>
+<td>architecture/09</td>
+<td>KEEL-052, KEEL-053</td>
+</tr>
+<tr>
+<td>driver</td>
+<td>architecture/10</td>
+<td>KEEL-050</td>
+</tr>
+<tr>
+<td>fmt, lsp</td>
+<td>architecture/12</td>
+<td>KEEL-100, KEEL-102</td>
+</tr>
+</tbody>
+</table><p class="srcline">Source: <code>compiler/README.md</code> · edit the markdown, then rebuild the site</p></main>
+  
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

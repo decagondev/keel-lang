@@ -1,0 +1,11 @@
+pub struct Point {
+    pub x: i32
+    pub y: i32
+}
+
+pub struct Range {
+    lo: u32
+    hi: u32
+} invariant lo <= hi
+
+pub fn origin() -> Point = Point { x: 0, y: 0 }

@@ -1,0 +1,7 @@
+// --fail-fast: two obligations fail, but only the first is reported.
+// RUN: %{keel} prove --fail-fast --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0003 @ 5:23
+fn a(x: u32) -> u32 = x + 1
+
+fn b(x: u32) -> u32 = x - 1

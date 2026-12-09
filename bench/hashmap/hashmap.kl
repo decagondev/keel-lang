@@ -1,0 +1,58 @@
+// bench/hashmap (KEEL-061, KEEL-095): std.map's HashMap<u64, u64>, grown from 8 slots by 40 000
+// inserts, then 2^24 lookups of keys that are there half the time. hashmap.c is the same
+// algorithm in C, std.map(3)'s: open addressing, linear probing, Fibonacci hashing modulo the
+// table size, tombstones, a table twice as large past three quarters full, each slot holding its
+// key's home. Both print the same checksum.
+use std.io
+use std.map.{HashMap}
+use std.alloc.{AllocError, SysAlloc}
+
+const KEYS: u32 = 40000
+
+const LOOKUPS: u32 = 16777216
+
+/// xorshift64 (Marsaglia): the generator both sides share.
+fn next(s: u64) -> u64 {
+    var x = s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    x
+}
+
+/// A key from one of 80 000: half of them are inserted.
+fn key_of(s: u64) -> u64 = s % 80000 * 2 + 1
+
+fn main() {
+    var heap = SysAlloc.new()
+    let made: Result<HashMap<u64, u64>, AllocError> = HashMap.new(&mut heap)
+    match made {
+        Ok(fresh) => {
+            var m: HashMap<u64, u64> = fresh
+            var seed: u64 = 88172645463325252
+            var k: u32 = 0
+            while k < KEYS
+                decreases KEYS - k
+            {
+                seed = next(seed)
+                let _ = m.insert(&mut heap, key_of(seed), seed)
+                k += 1
+            }
+            var check: u64 = 0
+            var n: u32 = 0
+            while n < LOOKUPS
+                decreases LOOKUPS - n
+            {
+                seed = next(seed)
+                match m.get(key_of(seed)) {
+                    Some(v) => { check = check +% *v }
+                    None => { check = check *% 3 +% 1 }
+                }
+                n += 1
+            }
+            io.print_u64(check)
+            io.println("")
+        }
+        Err(_) => io.println("no memory")
+    }
+}

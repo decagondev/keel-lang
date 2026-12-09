@@ -1,0 +1,65 @@
+// run: drops of places (KEEL-073): an array element given a new value (its index computed
+// once, first; the old element dropped after the new one is made), an array's elements in order,
+// `*r = v` through a `&mut` dropping what `r` pointed at, a `&mut` argument that does not move
+// what it lends, and std's Option methods at a type that needs dropping (`unwrap_or` drops the
+// default it does not need; `is_some` only looks).
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: idx
+// EXPECT-OUT: d2
+// EXPECT-OUT: set
+// EXPECT-OUT: d1
+// EXPECT-OUT: d3
+// EXPECT-OUT: d4
+// EXPECT-OUT: through
+// EXPECT-OUT: d11
+// EXPECT-OUT: 10
+// EXPECT-OUT: none
+// EXPECT-OUT: d10
+// EXPECT-OUT: d5
+use std.io
+
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+        io.print("d")
+        io.println_u64(self.id as u64)
+    }
+}
+
+fn mk(i: u8) -> N = N { id: i }
+
+fn idx() -> usize
+    ensures result < 2
+{
+    io.println("idx")
+    1
+}
+
+fn elems() {
+    var a = [mk(1), mk(2)]
+    a[idx()] = mk(3)
+    io.println("set")
+}
+
+fn through(r: &mut N) {
+    *r = mk(5)
+    io.println("through")
+}
+
+fn options() {
+    let o = Some(mk(10))
+    let n = o.unwrap_or(mk(11))
+    io.println_u64(n.id as u64)
+    let e: Option<N> = None
+    io.println(if e.is_some() { "some" } else { "none" })
+}
+
+fn main() {
+    elems()
+    var x = mk(4)
+    through(&mut x)
+    options()
+}

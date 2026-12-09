@@ -1,0 +1,36 @@
+== keel check t.kl
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/
+rules: T0001
+T0001 error t.kl@SRCROOT 2:19-2:20 expected `bool`, found an integer literal
+exit 1 (json: 1)
+== keel prove v.kl
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/
+rules: V0003
+V0003 error v.kl@SRCROOT 1:33-1:38 arithmetic overflow possible
+  | counterexample: a = 1, b = 4294967295
+  | help: add a `requires` that bounds the operands, widen the type, or use a wrapping operator (`+%`) if wrapping is meant
+  related v.kl@SRCROOT 1:33-1:38 u32 addition may overflow
+  properties: help, counterexample a=1 b=4294967295
+exit 1 (json: 1)
+== keel check s.kl
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/
+rules: N0003
+N0003 error s.kl@SRCROOT 1:14-1:24 `two_to_pos` is private to module `std.num`
+  | help: mark it `pub` in `std.num`, or use something that is
+  related std/num.kl@KEELSTD 49:7-49:17 defined here, without `pub`
+  properties: help
+exit 1 (json: 1)
+== keel build ok.kl -o ok.bin
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/
+rules: -
+exit 0 (json: 0)
+== keel -C sub check ../t.kl
+KEELSTD (keel's standard library, built into keel)
+SRCROOT <dir>/sub/
+rules: T0001
+T0001 error <dir>/t.kl 2:19-2:20 expected `bool`, found an integer literal
+exit 1 (json: 1)

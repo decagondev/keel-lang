@@ -1,0 +1,62 @@
+// run, unproven (KEEL-056): loops. while, break, continue, nested loops, for over exclusive and
+// inclusive ranges (including one that ends at u8.MAX, which must stop and not wrap), and a loop
+// condition with a call, which runs before every test. Moves to tests/run/ once KEEL-036 proves
+// loops.
+// RUN: sh %S/../run_matrix.sh %{keel} %s %{cgendump}
+// EXPECT-OUT: 55
+// EXPECT-OUT: 25
+// EXPECT-OUT: 256
+// EXPECT-OUT: 7
+// EXPECT-OUT: 12
+// EXPECT-OUT: 3
+// EXPECT-OUT: 4
+use std.io
+
+fn below(i: u32, n: u32) -> bool = i < n
+
+fn main() {
+    // for over 0..=10
+    var total: u64 = 0
+    for i in 0..=10 { total += i as u64 }
+    io.println_u64(total)
+
+    // continue skips the even numbers, and the step still runs
+    var odd: u64 = 0
+    for i in 0..10 {
+        if i % 2 == 0 { continue }
+        odd += i as u64
+    }
+    io.println_u64(odd)
+
+    // 0u8..=255 runs 256 times and ends
+    var count: u64 = 0
+    for b in 0u8..=255 { count += 1 }
+    io.println_u64(count)
+
+    // while with break
+    var n: u32 = 0
+    while true {
+        if n == 7 { break }
+        n += 1
+    }
+    io.println_u64(n as u64)
+
+    // nested loops: break leaves only the inner one
+    var pairs: u64 = 0
+    for i in 0..4u32 {
+        for j in 0..10u32 {
+            if j > i { break }
+            if i == j { continue }
+            pairs += 2
+        }
+    }
+    io.println_u64(pairs)
+
+    // a condition with a call, evaluated before each iteration
+    var k: u32 = 0
+    while below(k, 3) { k += 1 }
+    io.println_u64(k as u64)
+    var m: u32 = 0
+    while below(m, 3) || m == 3 { m += 1 }
+    io.println_u64(m as u64)
+}

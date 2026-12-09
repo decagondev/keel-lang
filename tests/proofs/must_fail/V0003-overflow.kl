@@ -1,0 +1,21 @@
+// must_fail V0003: each machine operation that can leave its type, and none of the guarded ones.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0003 @ 9:33
+// EXPECT-CODE: V0003 @ 11:33
+// EXPECT-CODE: V0003 @ 13:33
+// EXPECT-CODE: V0003 @ 15:23
+// EXPECT-CODE: V0003 @ 18:17
+fn add(a: u32, b: u32) -> u32 = a + b
+
+fn sub(a: u32, b: u32) -> u32 = a - b
+
+fn mul(a: u16, b: u16) -> u16 = a * b
+
+fn neg(x: i8) -> i8 = -x
+
+fn wrong_path(x: u32) -> u32 {
+    if x > 10 { 10 - x } else { x }
+}
+
+fn wrapping_is_fine(a: u32, b: u32) -> u32 = a +% b

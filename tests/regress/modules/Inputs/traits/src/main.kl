@@ -1,0 +1,12 @@
+use std.io
+use shapes.{Shape, Tri}
+use geom.{Sq}
+
+fn count<T: Shape>(x: &T) -> u8 = x.sides()
+
+fn main() {
+    let t = Tri { s: 1 }
+    let q = Sq { s: 2 }
+    io.println_u64(count(&t) as u64)
+    io.println_u64(count(&q) as u64)
+}

@@ -1,0 +1,3 @@
+pub spec fn double(x: int) -> int = x * 3         // same name, another function
+
+pub struct Box { pub v: bool }

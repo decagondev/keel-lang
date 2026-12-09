@@ -1,0 +1,14 @@
+// must_pass: the sum of the first n odd numbers is n squared (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn odd_sum(n: u32) -> u64
+    requires n <= 1000000
+    ensures result == n * n
+{
+    var s: u64 = 0
+    for i in 0..n
+        invariant s == i * i
+    {
+        s += 2 * (i as u64) + 1
+    }
+    s
+}

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL-007: Docs site pipeline and manual example extraction · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E01</h4><a href="../../epics/E01-foundations/KEEL-001-repository-skeleton-and-cmake-presets.html">KEEL-001: Repository skeleton and CMake presets</a><a href="../../epics/E01-foundations/KEEL-002-ci-pipeline.html">KEEL-002: CI pipeline</a><a href="../../epics/E01-foundations/KEEL-003-support-arena-interner-span-sourcemap-result.html">KEEL-003: support/: Arena, Interner, Span, SourceMap, Result</a><a href="../../epics/E01-foundations/KEEL-004-diag-diagnostic-diagsink-human-and-json-renderer.html">KEEL-004: diag/: Diagnostic, DiagSink, Human and JSON renderers</a><a href="../../epics/E01-foundations/KEEL-005-ktest-regression-and-smoke-test-runner.html">KEEL-005: ktest: regression and smoke test runner</a><a href="../../epics/E01-foundations/KEEL-006-unit-and-property-test-setup.html">KEEL-006: Unit and property test setup</a><a class="current" href="../../epics/E01-foundations/KEEL-007-docs-site-pipeline-and-manual-example-extraction.html">KEEL-007: Docs site pipeline and manual example extraction</a><a href="../../epics/E01-foundations/KEEL-008-living-documents-and-definition-of-done.html">KEEL-008: Living documents and Definition of Done</a><a href="../../epics/E01-foundations/KEEL-009-fuzzing-scaffolding.html">KEEL-009: Fuzzing scaffolding</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E01-foundations</div><h1 id="keel-007-docs-site-pipeline-and-manual-example-extraction">KEEL-007: Docs site pipeline and manual example extraction</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Epic</td>
+<td><a href="README.html">E01 Foundations and Process</a></td>
+</tr>
+<tr>
+<td>Wave</td>
+<td>W0 Foundations</td>
+</tr>
+<tr>
+<td>Slice</td>
+<td>S0.4 Docs and process</td>
+</tr>
+<tr>
+<td>Story</td>
+<td>US-01.4: as an adopter, I want a docs site built from the same markdown as the repo, so that the docs are always current</td>
+</tr>
+<tr>
+<td>Depends on</td>
+<td><a href="KEEL-002-ci-pipeline.html">KEEL-002</a></td>
+</tr>
+<tr>
+<td>Status</td>
+<td><strong>Done</strong> (2026-11-17). One manual step: enable Pages (Settings → Pages → Source: GitHub Actions)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<p>CI builds site/ with tools/site/build.py and extracts every <code>``keel block marked</code>run<code>or</code>check` from manual/ into tests/manual/ so manual examples are tested.</p>
+<h2 id="manual-first">Manual first</h2>
+<p>Internal component with no user-facing manual page. Update the matching architecture doc in <code>docs/architecture/</code> instead.</p>
+<h2 id="subtasks">Subtasks</h2>
+<ul>
+<li>[x] CI step: python3 tools/site/build.py</li>
+<li>[x] Link checker over site/</li>
+<li>[x] Extractor: <code>``keel blocks →</code><page>-<n>.kl` (generated in the build tree, not committed)</li>
+<li>[x] Blocks tagged <code>fail:V0003</code> expect that diagnostic (tag is an invisible <code>&lt;!-- test: … --&gt;</code> comment above the fence)</li>
+<li>[x] Publish site on main (Pages)</li>
+<li>[x] Update <code>living/DEVLOG.md</code>, <code>living/ASSURANCE_LEDGER.md</code> (if laws changed) and <code>living/CHANGELOG.md</code> (if user-visible)</li>
+</ul>
+<h2 id="outcome">Outcome</h2>
+<ul>
+<li><strong>Broken internal link fails CI:</strong> the <code>site</code> lane runs <code>tools/site/check_links.py</code> (SITE-001). Planting a missing page and a missing anchor in <code>docs/README.md</code> made the lane exit 1, naming both.</li>
+<li><strong>Manual examples run under <code>ctest -L manual</code> once W1 lands.</strong> Tags are <code>&lt;!-- test: check|run|fail:CODE W&lt;n&gt; --&gt;</code> directly above a fence, invisible on GitHub and on the site. The extractor writes ktest files for waves ≤ <code>KEEL_IMPLEMENTED_WAVE</code> (0 today). If the wave is raised before <code>keel</code> exists, configure stops with a pointer to KEEL-050 (verified). <strong>10 real examples are tagged</strong> (W1: 5, W2: 2, W3: 2, W4: 1). <code>fail:</code> codes are checked against keel-errors(7).</li>
+<li><strong>Publish on main:</strong> <code>.github/workflows/pages.yml</code>. The CI guardrails now cover every workflow: job-level <code>pages: write</code> / <code>id-token: write</code> only, and first-party actions only. Three mutations were caught.</li>
+<li><strong>Tests:</strong> 8 new ktest files (site and manual). 7 mutations of the two tools were all caught. Totals: 107 tests pass.</li>
+</ul>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<ul>
+<li>Broken internal link fails CI</li>
+<li>Manual examples run as part of <code>ctest -L manual</code> once W1 lands</li>
+<li>Definition of Done in <a href="../../docs/05-living-documents.html#definition-of-done">Living Documents</a> is met</li>
+</ul>
+<h2 id="laws-and-tests">Laws and tests</h2>
+<ul>
+<li>Law: every manual example parses (from W1)</li>
+</ul><p class="srcline">Source: <code>epics/E01-foundations/KEEL-007-docs-site-pipeline-and-manual-example-extraction.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#manual-first">Manual first</a></li><li class="l2"><a href="#subtasks">Subtasks</a></li><li class="l2"><a href="#outcome">Outcome</a></li><li class="l2"><a href="#acceptance-criteria">Acceptance criteria</a></li><li class="l2"><a href="#laws-and-tests">Laws and tests</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

@@ -1,0 +1,5 @@
+# Golden: `io.println` without `use std.io` is N0001 whose help names the import (std.io(3)),
+# not a lookalike name such as `i8`. READ it after --update.
+# RUN: %{keel} -C %S check Inputs/missing-use.kl
+# EXPECT-EXIT: 1
+# EXPECT-OUT-FILE: golden/missing-use.txt

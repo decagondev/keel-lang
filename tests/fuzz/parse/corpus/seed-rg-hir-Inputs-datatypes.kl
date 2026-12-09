@@ -1,0 +1,24 @@
+struct Counter { n: u32 }
+struct Two { a: u8, b: bool }
+fn two() -> Two = Two { b: true, a: 1 }
+enum Shape { Circle(u32), Empty }
+
+impl Counter {
+    fn get(&self) -> u32 = self.n
+    fn bump(&mut self) { self.n += 1 }
+    fn make() -> Counter = Counter { n: 0 }
+}
+
+fn use_counter(r: &mut Counter) -> u32 {
+    var c = Counter.make()
+    c.bump()
+    r.bump()
+    c.get() + r.get()
+}
+
+fn shape(x: Option<u32>) -> Shape = match x {
+    Some(0) => Empty
+    Some(v) if v > 9 => Shape.Circle(9)
+    Some(v) => Circle(v)
+    None => Empty
+}

@@ -1,0 +1,53 @@
+// std.vec: growable arrays as mathematical sequences (std.vec(3), KEEL-074). A Vec is, in proofs,
+// a seq<T> (`view`), and in C a buffer freed when the Vec is dropped. Its functions are trusted:
+// their contracts are assumed, and cgen writes their C (at most 300 lines with alloc and box).
+use std.alloc.{Alloc, AllocError}
+
+pub trusted struct Vec<T> {}
+
+impl<T> Vec<T> {
+    /// An empty vector; it does not allocate.
+    pub trusted fn new() -> Vec<T>
+        ensures result.view() == seq.empty()
+
+    /// An empty vector with room for `n` elements.
+    pub trusted fn with_capacity<A: Alloc>(a: &mut A, n: usize) -> Result<Vec<T>, AllocError>
+        ensures match result {
+            Ok(v) => v.view() == seq.empty()
+            Err(_) => true
+        }
+
+    /// Its elements, in order: what the proofs see.
+    pub trusted spec fn view(&self) -> seq<T>
+
+    pub trusted fn len(&self) -> usize
+        ensures result == self.view().len
+
+    /// `x` at the end; when there is no memory for it, `x` is dropped and nothing changes.
+    pub trusted fn push<A: Alloc>(&mut self, a: &mut A, x: T) -> Result<(), AllocError>
+        ensures result.is_ok() ==> self.view() == old(self.view()).push(x)
+        ensures result.is_err() ==> self.view() == old(self.view())
+
+    /// The last element, taken out.
+    pub trusted fn pop(&mut self) -> Option<T>
+        ensures old(self.view()).len == 0 ==> result.is_none() && self.view() == old(self.view())
+        ensures old(self.view()).len > 0 ==>
+            result == Some(old(self.view())[old(self.view()).len - 1]) &&
+                self.view() == old(self.view())[0..old(self.view()).len - 1]
+
+    pub trusted fn get(&self, i: usize) -> &T
+        requires i < self.view().len
+        ensures *result == self.view()[i]
+
+    /// Element `i` replaced by `x`; the old one is dropped.
+    pub trusted fn set(&mut self, i: usize, x: T)
+        requires i < self.view().len
+        ensures self.view() == old(self.view()).update(i, x)
+
+    pub trusted fn replace(&mut self, i: usize, x: T) -> T
+        requires i < self.view().len
+        ensures result == old(self.view())[i] && self.view() == old(self.view()).update(i, x)
+
+    pub trusted fn as_slice(&self) -> &[T]
+        ensures seq.of(*result) == self.view()
+}

@@ -1,0 +1,17 @@
+// The Keel side of export-from-c.ktest: `half` is exported, and main hands control to C's
+// `c_main`, which calls it.
+use std.io
+
+@export("k_half")
+fn half(x: u32) -> u32
+    requires x < 1000
+    ensures result <= x
+= x / 2
+
+extern "C" fn c_main(n: i32) -> i32
+    ensures result >= 0
+
+fn main() {
+    let r = c_main(3)
+    io.println_u64(r as u64)
+}

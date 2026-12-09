@@ -1,0 +1,6 @@
+# keel-diagnostics(5) SARIF (KEEL-104): the fixture set as a SARIF log, pretty-printed for review:
+# rules in order of first use, ruleIndex, levels, the message with its notes, counterexample and
+# help, related locations, properties, an unlocated result, UTF-8 columns and %XX paths. After a
+# deliberate change: ktest --update, then READ the new golden line by line (BUG-0007).
+# RUN: %{diag_fixture} sarif | %{python} -m json.tool --indent 1
+# EXPECT-OUT-FILE: golden/sarif.txt

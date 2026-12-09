@@ -1,0 +1,12 @@
+pub trait Shape {
+    fn sides(&self) -> u8
+    law some(s: Self): s.sides() >= 3
+}
+
+pub struct Tri {
+    pub s: u8
+}
+
+impl Shape for Tri {
+    fn sides(&self) -> u8 = 3
+}

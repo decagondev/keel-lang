@@ -1,0 +1,30 @@
+const COM1: u16 = 0x3F8
+
+const LSR: u16 = 0x3FD // COM1 + 5: line status
+
+const TX_EMPTY: u8 = 0x20 // LSR bit 5: the transmitter can take a byte
+
+trusted fn outb(port: u16, v: u8) {
+    asm("outb %al, %dx", in("al") v, in("dx") port)
+}
+
+trusted fn inb(port: u16) -> u8 {
+    var v: u8 = 0
+    asm("inb %dx, %al", out("al") v, in("dx") port)
+    v
+}
+
+/// Sends `b` once the transmitter is free, asking at most `tries` times. False if it never was.
+fn put(b: u8, tries: u32) -> bool {
+    var left = tries
+    while left > 0
+        decreases left
+    {
+        if inb(LSR) & TX_EMPTY != 0 {
+            outb(COM1, b)
+            return true
+        }
+        left = left - 1
+    }
+    false
+}

@@ -1,0 +1,5 @@
+pub fn get(&self, s: str) -> Option<u32>
+    ensures match result {
+        Some(id) => id < self.count() && self.name(id) == seq.of(s)
+        None => forall i in 0..self.count(): self.name(i) != seq.of(s)
+    }

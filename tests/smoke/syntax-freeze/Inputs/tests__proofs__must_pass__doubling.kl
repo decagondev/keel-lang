@@ -1,0 +1,16 @@
+// must_pass: doubling up to a limit (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn largest_power_below(limit: u64) -> u64
+    requires limit >= 1
+    ensures 1 <= result && result <= limit
+    ensures result > limit / 2
+{
+    var p: u64 = 1
+    while p <= limit / 2
+        invariant 1 <= p && p <= limit
+        decreases limit - p
+    {
+        p = p * 2
+    }
+    p
+}

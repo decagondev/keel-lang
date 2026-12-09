@@ -1,0 +1,15 @@
+add.kl: 5 renamed, each checks as before; 1 not renameable
+basics.kl: 10 renamed, each checks as before; 1 not renameable
+binary_search.kl: 17 renamed, each checks as before; 1 not renameable
+bitmap_alloc.kl: 14 renamed, each checks as before; 2 not renameable
+chek/src/main.kl: 1 renamed, each checks as before; 1 not renameable
+door.kl: 20 renamed, each checks as before; 0 not renameable
+hello.kl: 1 renamed, each checks as before; 1 not renameable
+kernel/hello/src/main.kl: 24 renamed, each checks as before; 0 not renameable
+max_of.kl: 10 renamed, each checks as before; 1 not renameable
+overflow_bug.kl: 3 renamed, each checks as before; 0 not renameable
+parse_u32.kl: 16 renamed, each checks as before; 0 not renameable
+ring.kl: 20 renamed, each checks as before; 5 not renameable
+stats/src/main.kl: 6 renamed, each checks as before; 2 not renameable
+sum.kl: 5 renamed, each checks as before; 1 not renameable
+uart.kl: 19 renamed, each checks as before; 1 not renameable

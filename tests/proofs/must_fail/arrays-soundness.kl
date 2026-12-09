@@ -1,0 +1,73 @@
+// must_fail: what arrays and quantifiers must not let the prover believe (V0008 at each assert).
+// A false quantified claim with an `if` inside; then claims each of which one unsound shortcut
+// would prove: a write that changes no element, or every element; a `&mut` argument taken as
+// unchanged; an `exists` without a witness, or with one outside its range; a quantifier's range
+// ignored, or `..=` taken as `..`; a length taken as anything but its type's.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 18:5
+// EXPECT-CODE: V0008 @ 25:5
+// EXPECT-CODE: V0008 @ 31:5
+// EXPECT-CODE: V0008 @ 40:5
+// EXPECT-CODE: V0008 @ 46:5
+// EXPECT-CODE: V0008 @ 53:5
+// EXPECT-CODE: V0008 @ 58:5
+// EXPECT-CODE: V0008 @ 65:5
+// EXPECT-CODE: V0008 @ 72:5
+fn pure_trap() {
+    assert forall i in 0..2: (if i == 0 { 1 } else { 0 }) > 0
+}
+
+fn write_changes_one() {
+    var a: [u32; 3] = [1, 2, 3]
+    a[1] = 9
+    assert a[0] == 1 && a[2] == 3 && a[1] == 9
+    assert a[1] == 2
+}
+
+fn write_changes_only_one() {
+    var a: [u32; 3] = [1, 2, 3]
+    a[1] = 9
+    assert a[2] == 9
+}
+
+fn change(x: &mut u32) {
+}
+
+fn forgets_mut() {
+    var a: u32 = 1
+    change(&mut a)
+    assert a == 1
+}
+
+fn exists_no_witness(a: &[u32])
+    requires a.len > 0
+{
+    assert exists i in 0..a.len: a[i] == 7
+}
+
+fn range_excludes(a: &[u32])
+    requires a.len > 3
+    requires forall i in 1..a.len: a[i] > 0
+{
+    assert a[0] > 0
+}
+
+fn len_is_n(a: [u8; 5]) {
+    assert a.len == 5
+    assert a.len == 6
+}
+
+fn exists_out_of_range(a: &[u32])
+    requires a.len == 1
+    requires a[3] == 7
+{
+    assert exists i in 0..a.len: a[i] == 7
+}
+
+fn inclusive_needs_last(a: &[u32])
+    requires a.len == 3
+    requires a[0] > 0 && a[1] > 0
+{
+    assert forall i in 0..=2: a[i] > 0
+}

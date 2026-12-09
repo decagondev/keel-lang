@@ -1,0 +1,5 @@
+# Golden: keel-doc(1) --private (KEEL-101): every item and field, the ones that are not public
+# marked private: the struct's `cells`, the impl's `helper` and the module's `private_helper`
+# appear. READ it after --update.
+# RUN: cp %S/Inputs/kinds.kl . && %{keel} doc --private kinds.kl -o out && python3 %S/outline.py out/kinds.html
+# EXPECT-OUT-FILE: golden/private.txt

@@ -1,0 +1,2 @@
+pub struct SysAlloc
+pub fn SysAlloc.new() -> SysAlloc

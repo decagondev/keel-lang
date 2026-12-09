@@ -1,0 +1,103 @@
+// must_fail: what a @bitvector proof must not prove (keel-proving(7) BIT-VECTOR PROOFS, KEEL-088).
+// Exact bits keep every obligation: an exec sum that may overflow, a difference that may go below
+// zero, a negation of MIN, a cast
+// that may not fit, a shift amount that may reach the width, a division by what may be zero or
+// a signed MIN / -1; a false bit fact, a signed one (an arithmetic shift is not a logical one),
+// and a loop whose measure does not shrink (V0007). What bit-vectors cannot hold is V0011, never
+// skipped: an array (its literal and its index), a quantifier, and a recursive spec function.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0003 @ 28:3
+// EXPECT-CODE: V0003 @ 32:3
+// EXPECT-CODE: V0003 @ 36:3
+// EXPECT-CODE: V0010 @ 40:3
+// EXPECT-CODE: V0015 @ 44:3
+// EXPECT-CODE: V0009 @ 48:3
+// EXPECT-CODE: V0009 @ 53:3
+// EXPECT-CODE: V0002 @ 57:13
+// EXPECT-CODE: V0002 @ 62:13
+// EXPECT-CODE: V0007 @ 69:19
+// EXPECT-CODE: V0011 @ 78:23
+// EXPECT-CODE: V0011 @ 79:5
+// EXPECT-CODE: V0011 @ 84:13
+// EXPECT-CODE: V0011 @ 93:13
+// EXPECT-CODE: V0015 @ 100:3
+
+@bitvector
+fn sum(a: u8, b: u8) -> u8
+= a + b
+
+@bitvector
+fn diff(a: u8, b: u8) -> u8
+= a - b
+
+@bitvector
+fn negate(x: i8) -> i8
+= -x
+
+@bitvector
+fn narrow(x: u32) -> u8
+= x as u8
+
+@bitvector
+fn shift(x: u32, k: u32) -> u32
+= x << k
+
+@bitvector
+fn divide(a: u32, b: u32) -> u32
+= a / b
+
+@bitvector
+fn quotient(a: i32, b: i32) -> i32
+    requires b != 0
+= a / b
+
+@bitvector
+fn low_bit(x: u32) -> u32
+    ensures result == x & 2
+= x & 1
+
+@bitvector
+fn halve(x: i32) -> i32
+    ensures result == x / 2
+= x >> 1
+
+@bitvector
+fn stuck(x: u32) -> u32 {
+    var v = x
+    while v > 1
+        decreases v
+    {
+        v = v | 1
+    }
+    v
+}
+
+@bitvector
+fn first(x: u32) -> u32 {
+    let a: [u32; 2] = [x, x]
+    a[0]
+}
+
+@bitvector
+fn every(x: u32) -> bool
+    ensures result == (forall i in 0..32: (x >> i) & 1 == 0)
+= x == 0
+
+spec fn ones(x: u32) -> int
+    decreases x
+= if x == 0 { 0 } else { (x % 2) + ones(x / 2) }
+
+@bitvector
+fn count(x: u32) -> u32
+    ensures result == ones(x)
+= 0
+
+/// A shift by the full width is refused, even when the amount is bounded.
+@bitvector
+fn shift_all(x: u32, k: u32) -> u32
+    requires k <= 32
+= x << k
+
+fn main() {
+}

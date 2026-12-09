@@ -1,0 +1,5 @@
+# keel-diagnostics(5) SARIF Paths (KEEL-104): in a package, SRCROOT is the package's root wherever
+# keel runs in it (its URI %XX-encoded), and a module's path is relative to it; with no keel.toml,
+# D0003 has no location, and SRCROOT is the current directory.
+# RUN: mkdir "my dir" && cd "my dir" && %{keel} new pkg > /dev/null && mkdir -p pkg/src/net && printf 'pub fn parse() -> u32 = true\n' > pkg/src/net/ipv4.kl && printf 'fn main() {}\n' > pkg/src/main.kl && mkdir -p empty && echo "== in pkg/src/net" && (cd pkg/src/net && %{keel} check --diag=sarif) | %{python} %S/sarif_outline.py; echo "== from outside, with -C"; %{keel} -C pkg check --diag=sarif | %{python} %S/sarif_outline.py; echo "== no keel.toml"; (cd empty && %{keel} check --diag=sarif) | %{python} %S/sarif_outline.py
+# EXPECT-OUT-FILE: golden/sarif-package.txt

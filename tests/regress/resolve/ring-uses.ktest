@@ -1,0 +1,4 @@
+# Golden: every name use in examples/ring.kl: fields by bare name in the invariant, `self` in each
+# method, prelude variants, and `expect` inside the test. READ it after --update.
+# RUN: %{resolvedump} --uses %S/../../../examples/ring.kl
+# EXPECT-OUT-FILE: golden/ring-uses.txt

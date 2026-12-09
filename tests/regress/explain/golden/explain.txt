@@ -1,0 +1,30 @@
+N0001: unknown name
+
+Meaning: No item, local, import, prelude or built-in name is called this here (lookup order: keel-modules(7)).
+
+Fix: Check spelling, or add a `use`. The closest visible name is suggested when one stands out:
+
+    error[N0001]: unknown name `lenght`
+    help: did you mean `length`?
+exit 0
+V0003: arithmetic overflow possible
+
+Meaning: A machine operation may exceed its type's range.
+
+Fix: Add a precondition or invariant bounding the values, use a wider type, or use `+%` if wrapping is intended.
+exit 0
+T0001: type mismatch
+
+Meaning: Expected one type, found another. The message names both (`expected u32, found bool`), and a literal too big for its type is reported the same way. The typing rules are in keel-types(7) TYPE CHECKING.
+
+Fix: Convert explicitly with `as` (proven) or fix the value.
+exit 0
+{"code":"V0007","title":"termination not proven","text":"Meaning: `decreases` does not strictly decrease, or may go negative.\u000a\u000aFix: Fix the measure, or add one: a `while` and a recursive function need `decreases` (keel-functions(7) TERMINATION). If the function truly may run forever, it returns `never` (or, from W5, is marked `@may_diverge`).\u000a"}
+keel: no diagnostic code `V00003`; did you mean `V0003`?
+exit 2
+keel: no diagnostic code `V003`
+exit 2
+keel: `keel explain` needs a code, such as `V0003`
+exit 2
+keel: `keel explain` takes one code
+exit 2

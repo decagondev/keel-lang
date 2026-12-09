@@ -1,0 +1,3 @@
+# Golden: the KIR of examples/add.kl (KEEL-070): a call into a temporary, a let's storage.
+# RUN: %{keel} check --dump-kir %S/../../../examples/add.kl
+# EXPECT-OUT-FILE: golden/add.txt

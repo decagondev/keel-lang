@@ -1,0 +1,13 @@
+// examples/stats: a package of three modules (keel-modules(7)). `math.sum` and `math.mean` are
+// modules found by their paths; main uses them through their contracts and `pub` items.
+use std.io
+use math.sum
+use math.mean.{mean}
+
+fn main() {
+    let a: [u8; 4] = [10, 20, 30, 40]
+    let s = sum.sum(&a)
+    assert sum.total(&a, 4) <= 1020 // math.sum's law `bounded`: total is opaque here
+    assert mean(&a) <= 255
+    io.println("stats: proven, built, run")
+}

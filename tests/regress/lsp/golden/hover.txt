@@ -1,0 +1,91 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> open kinds.kl
+> hover kinds.kl "State.Closed"
+  37:13-37:18
+  | ```keel
+  | enum State { Open, Closed(u32) }
+  | ```
+  | 
+  | A door's states.
+> hover kinds.kl "Closed(3"
+  37:19-37:25
+  | ```keel
+  | State.Closed(u32)
+  | ```
+> hover kinds.kl "Open\n"
+  38:20-38:24
+  | ```keel
+  | State.Open
+  | ```
+> hover kinds.kl "left: 1"
+  39:20-39:24
+  | ```keel
+  | left: u32
+  | ```
+> hover kinds.kl "width()"
+  40:15-40:20
+  | ```keel
+  | fn width(self) -> u32
+  | ```
+> hover kinds.kl "Vec.new"
+  44:23-44:26
+  | ```keel
+  | pub trusted struct Vec<T> {}
+  | ```
+> hover kinds.kl "new()"
+  44:27-44:30
+  | ```keel
+  | pub trusted fn new() -> Vec<T>
+  |     ensures result.view() == seq.empty()
+  | ```
+  | 
+  | An empty vector; it does not allocate.
+> hover kinds.kl "LIMIT\n    for"
+  45:13-45:18
+  | ```keel
+  | const LIMIT: u32 = 10
+  | ```
+> hover kinds.kl "T = if"
+  21:40-21:41
+  | ```keel
+  | type parameter T
+  | ```
+> hover kinds.kl "i in"
+  46:9-46:10
+  | ```keel
+  | i: i32
+  | ```
+> hover kinds.kl "twice(3"
+  43:17-43:22
+  | ```keel
+  | fn twice(x: u32) -> u32
+  |     requires x < 100
+  |     ensures result == x + x
+  | ```
+> hover kinds.kl "u32\n}"
+  10:12-10:15
+  | ```keel
+  | builtin type u32
+  | ```
+> hover kinds.kl "    let s"
+  nothing
+> definition kinds.kl "Vec.new"
+  nothing
+> definition kinds.kl "Open\n"
+  <dir>/kinds.kl 4:14-4:18
+> definition kinds.kl "width()"
+  <dir>/kinds.kl 14:8-14:13
+> definition kinds.kl "left: 1"
+  <dir>/kinds.kl 9:5-9:9
+> definition kinds.kl "LIMIT\n    for"
+  <dir>/kinds.kl 6:7-6:12
+> definition kinds.kl "inner = i"+8
+  <dir>/kinds.kl 46:9-46:10
+> definition kinds.kl "u32\n}"
+  nothing
+> definition kinds.kl "fn main"
+  nothing
+> shutdown
+  null
+  exit 0

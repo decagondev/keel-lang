@@ -1,0 +1,13 @@
+// The kernel of tests/boot/riscv64-virt-uart.ktest (KEEL-085): examples/uart.kl, copied in as the
+// module `uart`, prints a line on qemu virt's 16550; then how many bytes it sent, as a digit
+// past '0' (16 is '@'). Nothing in this package is trusted.
+use uart.{virt_uart, write_all}
+
+@export("kmain")
+fn kmain() {
+    let line: [u8; 16] = [104, 101, 108, 108, 111, 32, 102, 114, 111, 109, 32, 107, 101, 101, 108, 10]
+    let u = virt_uart()
+    let sent = write_all(u, &line, 1000)
+    let count: [u8; 2] = [48 + sent as u8, 10]
+    let _ = write_all(u, &count, 1000)
+}

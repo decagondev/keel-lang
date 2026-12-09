@@ -1,0 +1,10 @@
+// paranoid: `a[i]` with i == a.len (V0004).
+use std.io
+
+fn at(a: [u32; 3], i: usize) -> u32 = a[i]
+
+fn main() {
+    let a: [u32; 3] = [10, 20, 30]
+    io.println_u64(at(a, 2) as u64)
+    io.println_u64(at(a, 3) as u64)
+}

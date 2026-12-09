@@ -1,0 +1,114 @@
+// run: layout attributes (KEEL-083, keel-layout(7)) on every compiler and level, and under ASan
+// and UBSan. @repr(C) structs built and read; a @packed struct's fields written and read by
+// value; size_of and align_of in code; libc's `div` returning a @repr(C) struct by value; an
+// export taking a struct by value and one by pointer, called back through their C symbols;
+// and a @section const kept in the binary, its value used by Keel code.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 8
+// EXPECT-OUT: 7
+// EXPECT-OUT: 64
+// EXPECT-OUT: 40
+// EXPECT-OUT: 3
+// EXPECT-OUT: 4660
+// EXPECT-OUT: 4
+// EXPECT-OUT: 6
+// EXPECT-OUT: 2
+// EXPECT-OUT: 1
+// EXPECT-OUT: 15
+// EXPECT-OUT: 14
+// EXPECT-OUT: 30
+use std.io
+
+@repr(C)
+struct GdtEntry {
+    limit: u16
+    base_lo: u16
+    base_mid: u8
+    access: u8
+    flags: u8
+    base_hi: u8
+}
+
+@repr(C)
+@packed
+struct Header {
+    magic: u32
+    kind: u8
+    len: u16
+}
+
+@repr(C)
+@align(64)
+struct Line {
+    data: [u8; 48]
+}
+
+@repr(C)
+struct Mixed {
+    a: u8
+    b: u64
+    c: u16
+    g: GdtEntry
+    p: *u8
+}
+
+@repr(C)
+struct DivT {
+    quot: i32
+    rem: i32
+}
+
+@repr(C)
+struct Point {
+    x: i64
+    y: i64
+}
+
+extern "C" fn div(n: i32, d: i32) -> DivT
+    requires d != 0
+
+@export("k_sum")
+fn sum(p: Point) -> i64
+    requires p.x < 1000 && p.y < 1000 && p.x > -1000 && p.y > -1000
+= p.x + p.y
+
+extern "C" fn k_sum(p: Point) -> i64
+
+@export("k_scale")
+trusted fn scale(p: *mut Point) {
+    let q = *p
+    *p = Point { x: q.x * 2, y: q.y * 2 }
+}
+
+extern "C" fn k_scale(p: *mut Point)
+
+@section(".rodata.keel_table")
+@align(16)
+const TABLE: [u32; 3] = [10, 20, 30]
+
+fn main() {
+    io.println_u64(size_of::<GdtEntry>() as u64)
+    io.println_u64(size_of::<Header>() as u64)
+    io.println_u64(align_of::<Line>() as u64)
+    io.println_u64(size_of::<Mixed>() as u64)
+    let g = GdtEntry { limit: 65535, base_lo: 0, base_mid: 0, access: 154, flags: 3, base_hi: 0 }
+    io.println_u64(g.flags as u64)
+    var h = Header { magic: 0, kind: 1, len: 2 }
+    h.len = 4660
+    let len = h.len
+    io.println_u64(len as u64)
+    trusted {
+        let d = div(60, 7)
+        io.println_u64(d.rem as u64)
+        io.println_u64(div(54, 9).quot as u64)
+        io.println_u64(div(5, 2).quot as u64)
+        io.println_u64(div(5, 2).rem as u64)
+    }
+    var pt = Point { x: 3, y: 4 }
+    trusted { // what C computed is the C code's promise, not a proof
+        io.println_u64(k_sum(Point { x: 7, y: 8 }) as u64)
+        k_scale(&mut pt as *mut Point)
+        io.println_u64((pt.x + pt.y) as u64)
+    }
+    io.println_u64(TABLE[2] as u64)
+}

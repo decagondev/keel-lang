@@ -1,0 +1,5 @@
+# RT-001 (KEEL-084, keel-layout(7) @panic_handler): CBMC proves the freestanding runtime's panic
+# paths. From each entry point the handler is called once with the message and position given,
+# then the runtime halts and does not return; a panic inside the handler halts with no second call.
+# RUN: %{cbmc} %S/panic.c --function harness_panic --bounds-check --pointer-check --pointer-overflow-check --signed-overflow-check --unsigned-overflow-check --unwind 80 --unwinding-assertions -I %S/../../rt > out.log 2>&1; grep -E '^VERIFICATION' out.log
+# EXPECT-OUT: VERIFICATION SUCCESSFUL

@@ -1,0 +1,30 @@
+// must_pass: spec fns are expanded, lemmas are proven once and used at each call, and assert,
+// old and ghost let mean what keel-contracts(7) says.
+// RUN: %{keel} prove --diag=json %s
+spec fn sq(x: int) -> int = x * x
+
+fn square(x: u16) -> u32
+    ensures result == sq(x)
+= (x as u32) * (x as u32)
+
+lemma sq_nonneg(x: int)
+    ensures sq(x) >= 0
+{}
+
+fn f(x: i32) -> bool
+    ensures result
+{
+    sq_nonneg(x)
+    assert sq(x) >= 0
+    ghost let g = sq(x) + 1
+    assert g > 0
+    true
+}
+
+fn same(x: u8) -> u8
+    ensures result == old(x)
+= x
+
+lemma nat_is_not_negative(n: nat)
+    ensures n >= 0
+{}

@@ -1,0 +1,5 @@
+# Golden: KIR (keel-check(1) --dump-kir) of inline assembly (KEEL-082): one Asm rvalue that reads
+# the ins and the inouts' places, then an assignment of an Asm value to each out and inout place
+# (a local, a field, an element, `*p`). READ it after --update.
+# RUN: %{keel} check --dump-kir %S/Inputs/asm.kl
+# EXPECT-OUT-FILE: golden/asm.txt

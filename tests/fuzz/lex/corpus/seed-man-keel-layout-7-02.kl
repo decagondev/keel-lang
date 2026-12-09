@@ -1,0 +1,19 @@
+@repr(C)
+@packed
+struct Header {
+    magic: u32
+    kind: u8
+    len: u16
+}
+
+@repr(C)
+@align(64)
+struct Line {
+    data: [u8; 48]
+}
+
+const _ = assert(size_of::<Header>() == 7)
+
+const _ = assert(align_of::<Line>() == 64)
+
+const _ = assert(size_of::<Line>() == 64)

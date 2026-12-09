@@ -1,0 +1,22 @@
+// seq, set and map (std.spec(3), KEEL-096): each mistake at its place with its code.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 12:18
+// EXPECT-CODE: T0001 @ 13:17
+// EXPECT-CODE: T0001 @ 14:34
+// EXPECT-CODE: T0004 @ 15:31
+// EXPECT-CODE: T0004 @ 16:43
+// EXPECT-CODE: T0002 @ 17:42
+// EXPECT-CODE: T0001 @ 18:40
+// EXPECT-CODE: T0010 @ 20:13
+spec fn arity(s: seq<u8, u8>) -> bool = true                // T0001: seq takes one
+spec fn bare(s: seq) -> bool = true                          // T0001: seq<T>
+spec fn unknown_elem() -> bool = seq.empty().len == 0         // T0001: no expected type
+spec fn no_fn() -> bool = seq.make().len == 0                 // T0004: seq has no `make`
+spec fn no_method(s: seq<u8>) -> bool = s.pop().len == 0      // T0004: no `pop`
+spec fn push_arity(s: seq<u8>) -> bool = s.push().len == 0    // T0002: push takes one
+spec fn of_int(x: u8) -> bool = seq.of(x).len == 0            // T0001: an array or a slice
+fn compiled(a: &[u8]) -> u32 {
+    let s = seq.of(a)                                         // T0010: spec-only
+    0
+}

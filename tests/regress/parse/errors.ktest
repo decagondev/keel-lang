@@ -1,0 +1,4 @@
+# Golden: how parse errors read, with the expected-token sets. READ it after --update.
+# RUN: %{keel} -C %S check --stop-after=parse Inputs/errors.kl
+# EXPECT-EXIT: 1
+# EXPECT-OUT-FILE: golden/errors.txt

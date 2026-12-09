@@ -1,0 +1,3 @@
+pub lemma sorted_sub(a: seq<int>, i: int, j: int)
+    requires sorted(a) && 0 <= i <= j <= a.len
+    ensures sorted(a[i..j])

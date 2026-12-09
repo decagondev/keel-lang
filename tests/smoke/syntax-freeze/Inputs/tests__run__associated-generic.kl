@@ -1,0 +1,27 @@
+// run: a function of a generic type, called through the type (BUG-0041, KEEL-074): `W.mk(1)`
+// takes its type argument from what is expected and from its arguments, as a generic function
+// does, and runs its instance; before the fix it was T0001 ("expected `W<u8>`, found `W<T>`").
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 3 7
+// EXPECT-OUT: none
+use std.io
+
+struct W<T> {
+    x: T
+}
+
+impl<T> W<T> {
+    fn mk(x: T) -> W<T> = W { x: x }
+
+    fn nothing() -> Option<T> = None
+}
+
+fn main() {
+    let a: W<u8> = W.mk(3)
+    let b = W.mk(7u32)
+    io.print_u64(a.x as u64)
+    io.print(" ")
+    io.println_u64(b.x as u64)
+    let n: Option<u16> = W.nothing()
+    io.println(if n.is_some() { "some" } else { "none" })
+}

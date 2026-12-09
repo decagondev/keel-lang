@@ -1,0 +1,10 @@
+# keel-fmt(1) rule 16 (KEEL-100): a comment inside a parameter list, an argument list, an
+# expression or a struct literal has no place to keep: F0001 at each, exit 1, and the file is left
+# exactly as it was (cmp).
+# RUN: cp %S/Inputs/misplaced.kl m.kl && %{keel} fmt --diag=json m.kl > out.json; s=$?; cmp m.kl %S/Inputs/misplaced.kl && echo unchanged; python3 -c "import json; [print(d['code'], str(d['line']) + ':' + str(d['col'])) for d in map(json.loads, open('out.json')) if 'code' in d]"; exit $s
+# EXPECT-EXIT: 1
+# EXPECT-OUT: unchanged
+# EXPECT-OUT: F0001 1:16
+# EXPECT-OUT: F0001 5:20
+# EXPECT-OUT: F0001 8:9
+# EXPECT-OUT: F0001 10:27

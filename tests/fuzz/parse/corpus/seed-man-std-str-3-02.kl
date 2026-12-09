@@ -1,0 +1,1 @@
+pub spec fn is_cont(b: u8) -> bool = b >= 0x80 && b < 0xC0

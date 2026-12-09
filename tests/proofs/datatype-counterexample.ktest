@@ -1,0 +1,7 @@
+# Golden: counterexamples with structs and enums (KEEL-040), shown as Keel values (`P { x: 0,
+# y: 1 }`, `C(3, true)`) built from the model's fields, variant number and payloads, never as the
+# handle the encoding gives them. Values come from Z3's model, so this pins the pinned Z3's choice.
+# READ it after --update: every listed state must really break the obligation.
+# RUN: %{keel} -C %S prove --no-cache Inputs/datatype-counterexample.kl
+# EXPECT-EXIT: 1
+# EXPECT-OUT-FILE: golden/datatype-counterexample.txt

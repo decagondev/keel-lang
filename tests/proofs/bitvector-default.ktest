@@ -1,0 +1,7 @@
+# keel-proving(7) BIT-VECTOR PROOFS (KEEL-088): the default model is unchanged. Without
+# @bitvector a bitwise result is only a value of its type: proofs/must_pass/bitvector.kl with its
+# @bitvector lines taken out has 14 postconditions that do not prove (and overflow, cast, loop and
+# precondition obligations besides); as written, everything proves.
+# RUN: sed 's/^@bitvector$//' %S/must_pass/bitvector.kl > plain.kl && %{keel} prove --no-cache plain.kl 2>&1 | grep -c '^error\[V0002\]' ; %{keel} prove --no-cache %S/must_pass/bitvector.kl | tail -1
+# EXPECT-OUT: 14
+# EXPECT-OUT: proved 43 obligations

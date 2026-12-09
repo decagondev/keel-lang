@@ -1,0 +1,73 @@
+// must_pass: std.map with values that own memory, used from outside it (KEEL-132, std.map(3)). A
+// Vec moved in is the one get lends and remove gives back, element for element; a second insert
+// gives back the first Vec and keeps the second; the other keys' values are untouched; and an
+// insert that fails changes nothing.
+// RUN: %{keel} prove --diag=json %s
+use std.map.{HashMap}
+use std.vec.{Vec}
+use std.alloc.{Alloc, AllocError, SysAlloc}
+
+/// In, lent, out: the same elements each time.
+fn round<A: Alloc>(a: &mut A, m: &mut HashMap<u32, Vec<u8>>, v: Vec<u8>)
+    requires !m.view().contains(1)
+{
+    ghost let w = v.view()
+    match m.insert(a, 1, v) {
+        Ok(None) => {
+            match m.get(1) {
+                Some(l) => { assert l.view() == w }
+                None => { assert false }
+            }
+            match m.remove(1) {
+                Some(l) => { assert l.view() == w && !m.view().contains(1) }
+                None => { assert false }
+            }
+        }
+        Ok(Some(_)) => { assert false }
+        Err(_) => { assert !m.view().contains(1) }
+    }
+}
+
+/// A second value for a key: the first comes back, the second stays, key 2's value is untouched.
+fn twice<A: Alloc>(a: &mut A, m: &mut HashMap<u32, Vec<u8>>, v: Vec<u8>, w: Vec<u8>)
+    requires m.view().contains(1) && m.view().contains(2)
+{
+    ghost let first = m.view()[1].view()
+    ghost let other = m.view()[2].view()
+    ghost let second = w.view()
+    let _ = v
+    match m.insert(a, 1, w) {
+        Ok(Some(back)) => {
+            assert back.view() == first
+            assert m.view()[1].view() == second
+            assert m.view()[2].view() == other
+        }
+        Ok(None) => { assert false }
+        Err(_) => { assert m.view()[1].view() == first }
+    }
+}
+
+/// The count and the keys after a remove.
+fn count(m: &mut HashMap<u32, Vec<u8>>)
+    requires m.view().contains(5) && m.view().len == 3
+{
+    let _ = m.remove(5)
+    assert m.len() == 2 && !m.view().contains(5)
+}
+
+fn main() {
+    var a = SysAlloc.new()
+    let made: Result<HashMap<u32, Vec<u8>>, AllocError> = HashMap.new(&mut a)
+    match made {
+        Ok(m) => {
+            var map = m
+            round(&mut a, &mut map, Vec.new())
+            let _ = map.insert(&mut a, 1, Vec.new())
+            let _ = map.insert(&mut a, 2, Vec.new())
+            let _ = map.insert(&mut a, 5, Vec.new())
+            if map.contains(1) && map.contains(2) { twice(&mut a, &mut map, Vec.new(), Vec.new()) }
+            if map.contains(5) && map.len() == 3 { count(&mut map) }
+        }
+        Err(_) => {}
+    }
+}

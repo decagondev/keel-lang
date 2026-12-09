@@ -1,0 +1,2 @@
+use b
+pub fn fa() -> u32 = 1

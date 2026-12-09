@@ -1,0 +1,8 @@
+# keel-audit(1) --json (KEEL-087): one JSON object, the same report as the text: the program's
+# name, items with their kind, place and line count, its totals and percent; std's modules and
+# totals; and the size of the compiler-written C.
+# RUN: cd %S/Inputs && %{keel} audit --json kinds.kl > out.json && python3 -c "import json; a = json.load(open('out.json')); p = a['program']; print(p['name'], len(p['items']), p['trusted_lines'], p['code_lines'], p['percent']); print([i['kind'] for i in p['items']]); print(p['items'][1]); print(a['std']['modules'], a['std']['items'], a['compiler_c_lines'] > 0)"; rm -f out.json
+# EXPECT-OUT: kinds 5 8 14 57.1
+# EXPECT-OUT: ['extern fn', 'trusted fn', 'assume', 'trusted block', 'assume']
+# EXPECT-OUT: {'kind': 'trusted fn', 'name': 'peek', 'file': 'kinds.kl', 'line': 7, 'lines': 4, 'compiler_written': False}
+# EXPECT-OUT: ['std.core', 'std.option', 'std.result'] [] True

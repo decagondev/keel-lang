@@ -1,0 +1,49 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> open kinds.kl
+> open cap.kl
+> prepare kinds.kl "State {"
+  4:6-4:11 State
+> prepare kinds.kl "u32\n}"
+  error -32803: `u32` is built in, so it cannot be renamed
+> prepare kinds.kl "fn main"
+  error -32803: there is no name here to rename
+> rename kinds.kl "Closed(3" Shut
+  <dir>/kinds.kl: 4:20-4:26 Shut, 37:19-37:25 Shut
+> rename kinds.kl "Pair {" Couple
+  <dir>/kinds.kl: 8:8-8:12 Couple, 13:6-13:10 Couple, 39:13-39:17 Couple
+> rename kinds.kl "left: 1" lo
+  <dir>/kinds.kl: 9:5-9:9 lo, 11:13-11:17 lo, 14:47-14:51 lo, 39:20-39:24 lo
+> rename kinds.kl "width()" span
+  <dir>/kinds.kl: 14:8-14:13 span, 40:15-40:20 span
+> rename kinds.kl "LIMIT\n    for" MAX
+  <dir>/kinds.kl: 6:7-6:12 MAX, 25:17-25:22 MAX, 45:13-45:18 MAX
+> rename kinds.kl "inner" i
+  <dir>/kinds.kl: 47:13-47:18 i
+> rename kinds.kl "T = if" U
+  <dir>/kinds.kl: 21:9-21:10 U, 21:15-21:16 U, 21:21-21:22 U, 21:40-21:41 U
+> rename kinds.kl "twice(3" twice
+  no edits
+> rename kinds.kl "Vec.new" V
+  error -32803: `Vec` is std's, so it cannot be renamed here
+> rename kinds.kl "new()" make
+  error -32803: `new` is std's, so it cannot be renamed here
+> rename kinds.kl "u32\n}" int
+  error -32803: `u32` is built in, so it cannot be renamed
+> rename kinds.kl "T = if" fn
+  error -32803: `fn` is a keyword
+> rename kinds.kl "T = if" 9x
+  error -32803: `9x` is not a name (keel-lexical(7))
+> rename kinds.kl "T = if" "a b"
+  error -32803: `a b` is not a name (keel-lexical(7))
+> rename cap.kl "y: u32" x
+  error -32803: renaming `y` to `x` would change what a name refers to, at line 5 of `<dir>/cap.kl`
+> rename cap.kl "x: u32" y
+  error -32803: renaming `x` to `y` would change what a name refers to, at line 5 of `<dir>/cap.kl`
+> rename cap.kl "g(p: Pair" f
+  error -32803: renaming `g` to `f` would cause N0002: `f` is defined twice
+> rename cap.kl "left: u32" l
+  error -32803: renaming `left` to `l` would cause T0005: this `match` does not cover `Pair { l: _, right: _ }`
+> shutdown
+  null
+  exit 0

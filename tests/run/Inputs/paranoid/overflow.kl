@@ -1,0 +1,10 @@
+// paranoid: `a + b` overflows u8 (V0003, not proven here). The plain build prints 44.
+use std.io
+
+fn add(a: u8, b: u8) -> u8 = a + b
+
+fn main() {
+    io.println("before")
+    io.println_u64(add(200, 100) as u64)
+    io.println("after")
+}

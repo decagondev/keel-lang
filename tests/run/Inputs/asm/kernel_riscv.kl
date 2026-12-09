@@ -1,0 +1,24 @@
+// KEEL-082: riscv64 instructions, compiled freestanding for riscv64 (asm-freestanding.ktest).
+trusted fn wfi() {
+    asm("wfi")
+}
+
+trusted fn cycles() -> u64 {
+    var c: u64 = 0
+    asm("rdcycle {0}", out(reg) c)
+    c
+}
+
+trusted fn sbi_call(which: u64, arg: u64) -> u64 {
+    var r: u64 = arg
+    asm("ecall", inout("a0") r, in("a7") which, clobber("memory"))
+    r
+}
+
+fn main() {
+    trusted {
+        let t = cycles()
+        let r = sbi_call(1, t)
+        if r == 0 { wfi() }
+    }
+}

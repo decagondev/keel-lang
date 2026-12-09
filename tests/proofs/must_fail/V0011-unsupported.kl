@@ -1,0 +1,20 @@
+// must_fail V0011: a construct the prover cannot handle yet is reported, never skipped: an
+// assignment through a place with no local at its root (`*pick(&mut p) = 9`). (Indexing a str was
+// one until W6: strings prove from KEEL-093, tests/proofs/must_pass/str.kl.)
+// keel-proving(7) names the wave that proves each. (Loops prove from KEEL-036, indexing and
+// quantifiers from KEEL-037, structs and writes through `&mut` parameters from KEEL-040, writes
+// through local references from KEEL-042: tests/proofs/must_pass/loops.kl, arrays.kl,
+// structs.kl and references.kl.)
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0011 @ 19:5
+struct P {
+    a: u32
+}
+
+fn pick(x: &mut P) -> &mut u32 = &mut x.a
+
+fn through_a_call() {
+    var p = P { a: 1 }
+    *pick(&mut p) = 9
+}

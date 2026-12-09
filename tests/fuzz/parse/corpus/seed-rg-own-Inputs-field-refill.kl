@@ -1,0 +1,44 @@
+// BUG-0068: a field moved out through a reference and put back (keel-ownership(7) MOVES, the
+// refill rule) is not dropped when it is put back: the value moved out still owns it.
+use std.io
+
+struct N {
+    id: u8
+}
+
+impl Drop for N {
+    fn drop(&mut self) {
+        io.print("drop ")
+        io.println(
+            if self.id == 1 { "1" } else if self.id == 2 { "2" } else if self.id == 3 { "3" } else if self.id == 4 { "4" } else { "5" }
+        )
+    }
+}
+
+struct Pair {
+    a: N
+    b: N
+}
+
+fn field(p: &mut Pair, v: N) -> N {
+    let t = p.a
+    p.a = v
+    t
+}
+
+fn element_field(ps: &mut [Pair; 2], k: usize, v: N) -> N
+    requires k < 2
+{
+    let t = ps[k].a
+    ps[k].a = v
+    t
+}
+
+fn main() {
+    var p = Pair { a: N { id: 1 }, b: N { id: 2 } }
+    let t = field(&mut p, N { id: 3 })
+    io.println("field put back")
+    var ps = [Pair { a: N { id: 4 }, b: N { id: 2 } }, Pair { a: N { id: 1 }, b: N { id: 2 } }]
+    let u = element_field(&mut ps, 0, N { id: 5 })
+    io.println("element field put back")
+}

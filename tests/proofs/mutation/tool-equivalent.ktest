@@ -1,0 +1,8 @@
+# KEEL-044 (VC-002): the mutation tool. A survivor triaged as equivalent leaves the score; every
+# other mutant counts. Contract lines (requires, ensures) are not mutated.
+# RUN: %{python} %S/../../../tools/mutate/keel_mutate.py --keel %{keel} --triage %S/Inputs/equivalent.txt %S/Inputs/tiny.kl
+# EXPECT-OUT: mutants: 3 (0 invalid, 1 equivalent: not scored)
+# EXPECT-OUT: in specified functions (an ensures): killed 2 of 2: 100.0% (at least 95% needed)
+# EXPECT-OUT: in functions with no ensures (only safety can catch them, not scored): killed 0 of 0
+# EXPECT-OUT: survivors in specified functions: 1, triaged 1
+# EXPECT-OUT: mutation testing: OK

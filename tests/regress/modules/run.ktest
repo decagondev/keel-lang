@@ -1,0 +1,5 @@
+# A package of three modules builds and runs: three private `helper`s become three C functions
+# (`keel_run_helper`, `keel_run_util__num__helper`, `keel_run_other__helper`), and only the
+# root's `main` is the program's (KEEL-025).
+# RUN: mkdir -p %t && cp -r %S/Inputs/run %t/ && cd %t/run && %{keel} run 2>&1
+# EXPECT-OUT: three helpers, one program

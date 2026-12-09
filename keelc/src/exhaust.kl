@@ -1,0 +1,540 @@
+// keelc's exhaustiveness of `match` (KEEL-136): compiler/types/src/exhaust.cpp in Keel. Usefulness
+// over a pattern matrix: a row is a list of patterns, one per column, and each column has a space.
+// Spaces and patterns are trees kept in pools, each node an index; a space's children are built
+// before it. Integers are 128-bit here as in C++ (`int` spans ±2^120): a value is kept biased,
+// v + 2^127, as two u64 halves, so ordering is the halves' order.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use out.{Out}
+
+const NONE: usize = 18446744073709551615
+
+/// A 128-bit integer, biased by 2^127: hi then lo, compared as an unsigned pair.
+pub struct Int {
+    pub hi: u64
+    pub lo: u64
+}
+
+/// A run: lo, then n.
+pub struct Run {
+    pub lo: usize
+    pub n: usize
+}
+
+const BIAS_HI: u64 = 9223372036854775808 // 2^63: the high half of 2^127
+
+pub fn int_of(v: u64, negative: bool) -> Int {
+    if !negative || v == 0 { return Int { hi: BIAS_HI, lo: v } }
+    // 2^127 - v
+    if v == 0 { return Int { hi: BIAS_HI, lo: 0 } }
+    Int { hi: BIAS_HI - 1, lo: 0 -% v }
+}
+
+/// -2^e or 2^e for e < 127: as a biased value.
+pub fn power(e: u32, negative: bool) -> Int {
+    if e >= 64 {
+        let h: u64 = if e < 127 { 1u64 << ((e - 64) as u64) } else { 0 }
+        return if negative { Int { hi: BIAS_HI -% h, lo: 0 } } else { Int { hi: BIAS_HI +% h, lo: 0 } }
+    }
+    let l: u64 = if e < 64 { 1u64 << (e as u64) } else { 0 }
+    if negative { Int { hi: BIAS_HI - 1, lo: 0 -% l } } else { Int { hi: BIAS_HI, lo: l } }
+}
+
+pub fn lt(x: Int, y: Int) -> bool = x.hi < y.hi || (x.hi == y.hi && x.lo < y.lo)
+
+pub fn le(x: Int, y: Int) -> bool = !lt(y, x)
+
+pub fn int_eq(x: Int, y: Int) -> bool = x.hi == y.hi && x.lo == y.lo
+
+pub fn plus1(x: Int) -> Int =
+    if x.lo == u64.MAX { Int { hi: x.hi +% 1, lo: 0 } } else { Int { hi: x.hi, lo: x.lo + 1 } }
+
+pub fn minus1(x: Int) -> Int =
+    if x.lo == 0 { Int { hi: x.hi -% 1, lo: u64.MAX } } else { Int { hi: x.hi, lo: x.lo - 1 } }
+
+/// x's decimal text (int_text).
+pub fn put_int(a: &mut SysAlloc, o: &mut Out, x: Int) {
+    // magnitude as hi:lo unsigned, and the sign
+    var negative = false
+    var hi: u64 = 0
+    var lo: u64 = 0
+    if x.hi >= BIAS_HI {
+        hi = x.hi - BIAS_HI
+        lo = x.lo
+    } else {
+        negative = true
+        // 2^127 - x = (BIAS_HI - x.hi) * 2^64 - x.lo
+        hi = BIAS_HI - x.hi
+        lo = 0 -% x.lo
+        if x.lo != 0 { hi = hi - 1 }
+    }
+    if hi == 0 && lo == 0 {
+        o.text(a, "0")
+        return
+    }
+    var digits: Vec<u8> = Vec.new()
+    var budget: usize = 64
+    while (hi != 0 || lo != 0) && budget > 0
+        decreases budget
+    {
+        budget = budget - 1
+        // divide hi:lo by 10, 32 bits at a time
+        let qh = hi / 10
+        var r = hi % 10
+        let l1 = (r << 32) | (lo >> 32)
+        let q1 = l1 / 10
+        r = l1 % 10
+        let l0 = (r << 32) | (lo & 4294967295)
+        let q0 = l0 / 10
+        r = l0 % 10
+        hi = qh
+        lo = (q1 << 32) | q0
+        let _ = digits.push(a, 48 + (r as u8))
+    }
+    if negative { o.text(a, "-") }
+    var i = digits.len()
+    while i > 0
+        decreases i
+    {
+        i = i - 1
+        if i < digits.len() { o.byte(a, *digits.get(i)) }
+    }
+}
+
+pub const S_CTORS: u8 = 0
+
+pub const S_INTS: u8 = 1
+
+pub const S_INFINITE: u8 = 2
+
+/// A space: its constructors (each a run of field spaces), names, a struct's field names.
+pub struct Space {
+    pub kind: u8
+    pub ctor_lo: usize // ctors: runs in ctor_runs, each (lo, n) into fields
+    pub ctor_n: usize
+    pub names_lo: usize // names: symbols, one per constructor
+    pub fnames_lo: usize // a struct's field names, one per field of its constructor
+    pub fnames_n: usize
+    pub is_struct: bool
+    pub lo: Int
+    pub hi: Int
+}
+
+pub const P_ANY: u8 = 0
+
+pub const P_CTOR: u8 = 1
+
+pub const P_RANGE: u8 = 2
+
+/// A pattern: Any, a constructor with its fields' patterns, or a range.
+pub struct Pat {
+    pub kind: u8
+    pub ctor: usize
+    pub kids_lo: usize
+    pub kids_n: usize
+    pub lo: Int
+    pub hi: Int
+}
+
+fn zero() -> Int = Int { hi: BIAS_HI, lo: 0 }
+
+pub fn any_pat() -> Pat =
+    Pat { kind: P_ANY, ctor: 0, kids_lo: 0, kids_n: 0, lo: zero(), hi: zero() }
+
+pub fn blank_space() -> Space = Space {
+    kind: S_INFINITE,
+    ctor_lo: 0,
+    ctor_n: 0,
+    names_lo: 0,
+    fnames_lo: 0,
+    fnames_n: 0,
+    is_struct: false,
+    lo: zero(),
+    hi: zero()
+}
+
+/// The pools.
+pub struct Ex {
+    pub spaces: Vec<Space>
+    pub ctor_runs: Vec<usize> // pairs: lo, n into fields
+    pub fields: Vec<usize> // space indices
+    pub names: Vec<u32>
+    pub pats: Vec<Pat>
+    pub kids: Vec<usize> // pat indices
+}
+
+fn getu(v: &Vec<usize>, i: usize) -> usize = if i < v.len() { *v.get(i) } else { NONE }
+
+fn sub1(x: usize) -> usize = if x > 0 { x - 1 } else { 0 }
+
+fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usize.MAX }
+
+const DEEP: usize = 100000
+
+impl Ex {
+    pub fn new() -> Ex = Ex {
+        spaces: Vec.new(),
+        ctor_runs: Vec.new(),
+        fields: Vec.new(),
+        names: Vec.new(),
+        pats: Vec.new(),
+        kids: Vec.new()
+    }
+
+    pub fn space(&self, i: usize) -> Space =
+        if i < self.spaces.len() { *self.spaces.get(i) } else { blank_space() }
+
+    pub fn pat(&self, i: usize) -> Pat =
+        if i < self.pats.len() { *self.pats.get(i) } else { any_pat() }
+
+    pub fn add_pat(&mut self, a: &mut SysAlloc, p: Pat) -> usize {
+        let i = self.pats.len()
+        let _ = self.pats.push(a, p)
+        i
+    }
+
+    /// A constructor pattern of ctor c with kid patterns ks.
+    pub fn ctor_pat(&mut self, a: &mut SysAlloc, c: usize, ks: &Vec<usize>) -> usize {
+        let lo = self.kids.len()
+        for i in 0..ks.len() { let _ = self.kids.push(a, *ks.get(i)) }
+        var p = any_pat()
+        p.kind = P_CTOR
+        p.ctor = c
+        p.kids_lo = lo
+        p.kids_n = ks.len()
+        self.add_pat(a, p)
+    }
+
+    pub fn kid(&self, p: usize, i: usize) -> usize {
+        let x = self.pat(p)
+        if i < x.kids_n { getu(&self.kids, add(x.kids_lo, i)) } else { NONE }
+    }
+
+    /// Constructor c of space s: its fields, a run of `fields`.
+    pub fn ctor_run(&self, s: Space, c: usize) -> Run {
+        if c >= s.ctor_n { return Run { lo: 0, n: 0 } }
+        let at = add(s.ctor_lo, add(c, c))
+        let n = getu(&self.ctor_runs, add(at, 1))
+        Run { lo: getu(&self.ctor_runs, at), n: if n == NONE { 0 } else { n } }
+    }
+
+    fn arity(&self, s: Space, c: usize) -> usize =
+        if s.kind == S_CTORS { self.ctor_run(s, c).n } else { 0 }
+
+    pub fn field_space(&self, s: Space, c: usize, i: usize) -> usize {
+        let r = self.ctor_run(s, c)
+        if i < r.n { getu(&self.fields, add(r.lo, i)) } else { NONE }
+    }
+
+    /// fields_then(): the fields of constructor c, then cols without its first.
+    fn fields_then(&self, a: &mut SysAlloc, s: Space, c: usize, cols: &Vec<usize>) -> Vec<usize> {
+        var out: Vec<usize> = Vec.new()
+        if s.kind == S_CTORS {
+            let r = self.ctor_run(s, c)
+            for i in 0..r.n { let _ = out.push(a, getu(&self.fields, add(r.lo, i))) }
+        }
+        for i in 1..cols.len() { let _ = out.push(a, *cols.get(i)) }
+        out
+    }
+
+    fn rest(a: &mut SysAlloc, v: &Vec<usize>) -> Vec<usize> {
+        var out: Vec<usize> = Vec.new()
+        for i in 1..v.len() { let _ = out.push(a, *v.get(i)) }
+        out
+    }
+
+    /// by_ctor(): the row specialized by constructor c; false if it cannot match it.
+    fn by_ctor(
+        &self,
+        a: &mut SysAlloc,
+        s: Space,
+        c: usize,
+        row: &Vec<usize>,
+        out: &mut Vec<usize>
+    ) -> bool {
+        if row.len() == 0 { return false }
+        let head = self.pat(*row.get(0))
+        if head.kind == P_ANY { for _i in 0..self.arity(s, c) { let _ = out.push(a, NONE) } } else if head.kind == P_CTOR &&
+            head.ctor == c { for i in 0..head.kids_n { let _ = out.push(a, getu(&self.kids, add(head.kids_lo, i))) } } else { return false }
+        for i in 1..row.len() { let _ = out.push(a, *row.get(i)) }
+        true
+    }
+
+    /// is pattern index p Any (NONE is Any too)?
+    fn is_any(&self, p: usize) -> bool = p >= self.pats.len() || self.pat(p).kind == P_ANY
+
+    fn head(&self, row: &Vec<usize>) -> Pat =
+        if row.len() > 0 { self.pat(*row.get(0)) } else { any_pat() }
+
+    /// pieces(): lo..=hi cut at every boundary of the head ranges of rows.
+    fn pieces(&self, a: &mut SysAlloc, lo: Int, hi: Int, rows: &Vec<Vec<usize>>) -> Vec<Int> {
+        var starts: Vec<Int> = Vec.new()
+        let _ = starts.push(a, lo)
+        for i in 0..rows.len() {
+            let p = self.head(rows.get(i))
+            if p.kind == P_RANGE {
+                if lt(lo, p.lo) && le(p.lo, hi) { insert_sorted(a, &mut starts, p.lo) }
+                if le(lo, p.hi) && lt(p.hi, hi) { insert_sorted(a, &mut starts, plus1(p.hi)) }
+            }
+        }
+        starts
+    }
+
+    fn inhabited(&self, s: usize, dp: usize) -> bool
+        decreases dp
+    {
+        if dp == 0 { return true }
+        let x = self.space(s)
+        if x.kind == S_INTS { return le(x.lo, x.hi) }
+        if x.kind == S_INFINITE { return true }
+        for c in 0..x.ctor_n { if self.inhabited_ctor(x, c, dp - 1) { return true } }
+        false
+    }
+
+    fn inhabited_ctor(&self, x: Space, c: usize, dp: usize) -> bool
+        decreases dp
+    {
+        if dp == 0 { return true }
+        let r = self.ctor_run(x, c)
+        for i in 0..r.n { if !self.inhabited(getu(&self.fields, add(r.lo, i)), dp - 1) { return false } }
+        true
+    }
+
+    fn defaults(&self, a: &mut SysAlloc, rows: &Vec<Vec<usize>>) -> Vec<Vec<usize>> {
+        var out: Vec<Vec<usize>> = Vec.new()
+        for i in 0..rows.len() {
+            let r = rows.get(i)
+            if r.len() > 0 && self.is_any(*r.get(0)) { let _ = out.push(a, Ex.rest(a, r)) }
+        }
+        out
+    }
+
+    fn special_ctor(
+        &self,
+        a: &mut SysAlloc,
+        s: Space,
+        c: usize,
+        rows: &Vec<Vec<usize>>
+    ) -> Vec<Vec<usize>> {
+        var out: Vec<Vec<usize>> = Vec.new()
+        for i in 0..rows.len() {
+            var sr: Vec<usize> = Vec.new()
+            if self.by_ctor(a, s, c, rows.get(i), &mut sr) { let _ = out.push(a, sr) }
+        }
+        out
+    }
+
+    fn special_piece(
+        &self,
+        a: &mut SysAlloc,
+        lo: Int,
+        hi: Int,
+        rows: &Vec<Vec<usize>>
+    ) -> Vec<Vec<usize>> {
+        var out: Vec<Vec<usize>> = Vec.new()
+        for i in 0..rows.len() {
+            let r = rows.get(i)
+            let h = self.head(r)
+            if !(
+                h.kind == P_RANGE && (lt(lo, h.lo) || lt(h.hi, hi))
+            ) { let _ = out.push(a, Ex.rest(a, r)) }
+        }
+        out
+    }
+
+    /// missing_rows(): a vector of patterns (one per column) no row matches, into `w`; false if
+    /// the rows cover every value.
+    fn missing_rows(
+        &mut self,
+        a: &mut SysAlloc,
+        cols: &Vec<usize>,
+        rows: &Vec<Vec<usize>>,
+        w: &mut Vec<usize>,
+        dp: usize
+    ) -> bool
+        decreases dp
+    {
+        if dp == 0 { return false }
+        if cols.len() == 0 { return rows.len() == 0 }
+        let s = self.space(*cols.get(0))
+        let rest = Ex.rest(a, cols)
+        if s.kind == S_CTORS {
+            var unused = NONE
+            for c in 0..s.ctor_n {
+                if unused == NONE && self.inhabited_ctor(s, c, DEEP) {
+                    var used = false
+                    for i in 0..rows.len() {
+                        let h = self.head(rows.get(i))
+                        if h.kind == P_CTOR && h.ctor == c { used = true }
+                    }
+                    if !used { unused = c }
+                }
+            }
+            if unused != NONE {
+                let d = self.defaults(a, rows)
+                var tail: Vec<usize> = Vec.new()
+                if !self.missing_rows(a, &rest, &d, &mut tail, dp - 1) { return false }
+                var ks: Vec<usize> = Vec.new()
+                for _i in 0..self.arity(s, unused) { let _ = ks.push(a, NONE) }
+                let h = self.ctor_pat(a, unused, &ks)
+                let _ = w.push(a, h)
+                for i in 0..tail.len() { let _ = w.push(a, *tail.get(i)) }
+                return true
+            }
+            for c in 0..s.ctor_n {
+                let fc = self.fields_then(a, s, c, cols)
+                let sc = self.special_ctor(a, s, c, rows)
+                var got: Vec<usize> = Vec.new()
+                if self.missing_rows(a, &fc, &sc, &mut got, dp - 1) {
+                    let n = self.arity(s, c)
+                    var ks: Vec<usize> = Vec.new()
+                    for i in 0..n { let _ = ks.push(a, getu(&got, i)) }
+                    let h = self.ctor_pat(a, c, &ks)
+                    let _ = w.push(a, h)
+                    for i in n..got.len() { let _ = w.push(a, getu(&got, i)) }
+                    return true
+                }
+            }
+            return false
+        }
+        if s.kind == S_INTS {
+            let starts = self.pieces(a, s.lo, s.hi, rows)
+            for i in 0..starts.len() {
+                let lo = *starts.get(i)
+                let hi = if i + 1 < starts.len() { minus1(*starts.get(i + 1)) } else { s.hi }
+                let sp = self.special_piece(a, lo, hi, rows)
+                var tail: Vec<usize> = Vec.new()
+                if self.missing_rows(a, &rest, &sp, &mut tail, dp - 1) {
+                    var h = any_pat()
+                    h.kind = P_RANGE
+                    h.lo = lo
+                    h.hi = hi
+                    let hp = self.add_pat(a, h)
+                    let _ = w.push(a, hp)
+                    for j in 0..tail.len() { let _ = w.push(a, *tail.get(j)) }
+                    return true
+                }
+            }
+            return false
+        }
+        let d = self.defaults(a, rows)
+        var tail: Vec<usize> = Vec.new()
+        if !self.missing_rows(a, &rest, &d, &mut tail, dp - 1) { return false }
+        let _ = w.push(a, NONE)
+        for i in 0..tail.len() { let _ = w.push(a, *tail.get(i)) }
+        true
+    }
+
+    fn useful_row(
+        &mut self,
+        a: &mut SysAlloc,
+        cols: &Vec<usize>,
+        rows: &Vec<Vec<usize>>,
+        q: &Vec<usize>,
+        dp: usize
+    ) -> bool
+        decreases dp
+    {
+        if dp == 0 { return true }
+        if cols.len() == 0 { return rows.len() == 0 }
+        let s = self.space(*cols.get(0))
+        let rest = Ex.rest(a, cols)
+        let head = self.head(q)
+        if s.kind == S_CTORS {
+            for c in 0..s.ctor_n {
+                if head.kind != P_CTOR || head.ctor == c {
+                    var sq: Vec<usize> = Vec.new()
+                    if self.by_ctor(a, s, c, q, &mut sq) {
+                        let fc = self.fields_then(a, s, c, cols)
+                        let sc = self.special_ctor(a, s, c, rows)
+                        if self.useful_row(a, &fc, &sc, &sq, dp - 1) { return true }
+                    }
+                }
+            }
+            return false
+        }
+        let qrest = Ex.rest(a, q)
+        if s.kind == S_INTS {
+            let lo = if head.kind == P_RANGE { head.lo } else { s.lo }
+            let hi = if head.kind == P_RANGE { head.hi } else { s.hi }
+            let starts = self.pieces(a, lo, hi, rows)
+            for i in 0..starts.len() {
+                let plo = *starts.get(i)
+                let phi = if i + 1 < starts.len() { minus1(*starts.get(i + 1)) } else { hi }
+                let sp = self.special_piece(a, plo, phi, rows)
+                if self.useful_row(a, &rest, &sp, &qrest, dp - 1) { return true }
+            }
+            return false
+        }
+        var special: Vec<Vec<usize>> = Vec.new()
+        for i in 0..rows.len() {
+            let r = rows.get(i)
+            let h = self.head(r)
+            if h.kind == P_ANY ||
+                (
+                    head.kind == P_CTOR && h.kind == P_CTOR && h.ctor == head.ctor
+                ) { let _ = special.push(a, Ex.rest(a, r)) }
+        }
+        self.useful_row(a, &rest, &special, &qrest, dp - 1)
+    }
+
+    /// missing(): a value of space no row matches, as a pattern; NONE if they cover all.
+    pub fn missing(&mut self, a: &mut SysAlloc, space: usize, rows: &Vec<usize>) -> usize {
+        var matrix: Vec<Vec<usize>> = Vec.new()
+        for i in 0..rows.len() {
+            var r: Vec<usize> = Vec.new()
+            let _ = r.push(a, *rows.get(i))
+            let _ = matrix.push(a, r)
+        }
+        var cols: Vec<usize> = Vec.new()
+        let _ = cols.push(a, space)
+        var w: Vec<usize> = Vec.new()
+        if !self.missing_rows(a, &cols, &matrix, &mut w, DEEP) { return NONE }
+        if w.len() == 0 { return NONE }
+        let x = *w.get(0)
+        if x == NONE { self.add_pat(a, any_pat()) } else { x }
+    }
+
+    /// useful(): does row match some value no row of before matches?
+    pub fn useful(
+        &mut self,
+        a: &mut SysAlloc,
+        space: usize,
+        before: &Vec<usize>,
+        row: usize
+    ) -> bool {
+        var matrix: Vec<Vec<usize>> = Vec.new()
+        for i in 0..before.len() {
+            var r: Vec<usize> = Vec.new()
+            let _ = r.push(a, *before.get(i))
+            let _ = matrix.push(a, r)
+        }
+        var cols: Vec<usize> = Vec.new()
+        let _ = cols.push(a, space)
+        var q: Vec<usize> = Vec.new()
+        let _ = q.push(a, row)
+        self.useful_row(a, &cols, &matrix, &q, DEEP)
+    }
+}
+
+/// starts, sorted and without duplicates, with x.
+fn insert_sorted(a: &mut SysAlloc, v: &mut Vec<Int>, x: Int) {
+    var at = v.len()
+    for i in 0..v.len() {
+        let y = if i < v.len() { *v.get(i) } else { x }
+        if int_eq(y, x) { return }
+        if at == v.len() && lt(x, y) { at = i }
+    }
+    let _ = v.push(a, x)
+    var i = sub1(v.len())
+    while i > at
+        decreases i
+    {
+        if i < v.len() {
+            let prev = *v.get(i - 1)
+            v.set(i, prev)
+        }
+        i = i - 1
+    }
+    if at < v.len() { v.set(at, x) }
+}

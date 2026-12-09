@@ -1,0 +1,57 @@
+# Publish the docs site (site/) to GitHub Pages on every push to main (KEEL-007).
+# One-time setup: repository Settings -> Pages -> Source: GitHub Actions.
+name: pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false   # never interrupt a deployment half way
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10               # build ~4 min: the site lane needs a release keel (KEEL-101)
+    env:
+      CXX: g++
+      KEEL_STRICT_Z3: "ON"
+      KEEL_CI: "1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-gcc-release-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'compiler/**', 'tests/**') }}
+          restore-keys: ccache-linux-gcc-release-
+      - run: tools/ci/lane.sh deps release
+      - run: tools/ci/lane.sh build release
+      - run: python3 -m pip install --quiet markdown
+      - run: tools/ci/lane.sh site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:            # the only write access in any workflow, scoped to this one job
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

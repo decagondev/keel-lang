@@ -1,0 +1,173 @@
+// run: std.map with values that own memory (KEEL-132, std.map(3)) on every compiler and level, and
+// under ASan and UBSan, which fail on a leak or a double free: values that print when dropped, each
+// dropped once (a replaced one when the caller lets it go, a removed one likewise, the rest with the
+// map, the last value moved into a removed one's place); 3000 keys with a Vec each, grown by taking
+// it out and putting it back, the index growing under them; every other key removed, the rest
+// still found with their own values; StrBuf values.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: replace 1: was 10
+// EXPECT-OUT: drop 10
+// EXPECT-OUT: remove 1: was 11
+// EXPECT-OUT: drop 11
+// EXPECT-OUT: 3 is 30, len 2
+// EXPECT-OUT: drop 30
+// EXPECT-OUT: drop 20
+// EXPECT-OUT: lists 3000, items 9000, right 3000
+// EXPECT-OUT: after removing half: 1500, right 1500, gone 1500
+// EXPECT-OUT: names 2: one, three
+use std.map.{HashMap}
+use std.vec.{Vec}
+use std.str.{StrBuf}
+use std.alloc.{AllocError, SysAlloc}
+use std.io
+
+struct Noisy {
+    id: u64
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        io.print("drop ")
+        io.println_u64(self.id)
+    }
+}
+
+fn noisy(a: &mut SysAlloc) {
+    let made: Result<HashMap<u64, Noisy>, AllocError> = HashMap.new(a)
+    match made {
+        Ok(m) => {
+            var map = m
+            let _ = map.insert(a, 1, Noisy { id: 10 })
+            let _ = map.insert(a, 2, Noisy { id: 20 })
+            let _ = map.insert(a, 3, Noisy { id: 30 })
+            match map.insert(a, 1, Noisy { id: 11 }) {
+                Ok(Some(was)) => {
+                    io.print("replace 1: was ")
+                    io.println_u64(was.id)
+                }
+                _ => {}
+            }
+            match map.remove(1) {
+                Some(n) => {
+                    io.print("remove 1: was ")
+                    io.println_u64(n.id)
+                }
+                None => {}
+            }
+            match map.get(3) {
+                Some(n) => {
+                    io.print("3 is ")
+                    io.print_u64(n.id)
+                }
+                None => {}
+            }
+            io.print(", len ")
+            io.println_u64(map.len() as u64)
+        }
+        Err(_) => {}
+    }
+}
+
+/// Key k's list holds k, k + 1 and k + 2, each appended by taking the list out and putting it back.
+fn lists(a: &mut SysAlloc) {
+    let made: Result<HashMap<u64, Vec<u64>>, AllocError> = HashMap.new(a)
+    match made {
+        Ok(m) => {
+            var map = m
+            for round in 0u64..3 {
+                for k in 0u64..3000 {
+                    var list: Vec<u64> = match map.remove(k) {
+                        Some(l) => l
+                        None => Vec.new()
+                    }
+                    if k < 1000000 { let _ = list.push(a, k + round) }
+                    let _ = map.insert(a, k, list)
+                }
+            }
+            io.print("lists ")
+            io.print_u64(map.len() as u64)
+            var items: u64 = 0
+            var right: u64 = 0
+            for k in 0u64..3000
+                invariant items <= k * 3 && right <= k
+            {
+                match map.get(k) {
+                    Some(l) => {
+                        if l.len() <= 3 { items = items + (l.len() as u64) }
+                        if l.len() == 3 &&
+                            *l.get(0) == k &&
+                            *l.get(2) == k + 2 { right = right + 1 }
+                    }
+                    None => {}
+                }
+            }
+            io.print(", items ")
+            io.print_u64(items)
+            io.print(", right ")
+            io.println_u64(right)
+            for h in 0u64..1500 { let _ = map.remove(h * 2) }
+            var still: u64 = 0
+            var gone: u64 = 0
+            for k in 0u64..3000
+                invariant still <= k && gone <= k
+            {
+                match map.get(k) {
+                    Some(l) => if l.len() == 3 && *l.get(1) == k + 1 { still = still + 1 }
+                    None => { gone = gone + 1 }
+                }
+            }
+            io.print("after removing half: ")
+            io.print_u64(map.len() as u64)
+            io.print(", right ")
+            io.print_u64(still)
+            io.print(", gone ")
+            io.println_u64(gone)
+        }
+        Err(_) => {}
+    }
+}
+
+fn named(a: &mut SysAlloc, words: &mut HashMap<u32, StrBuf>, k: u32, w: str) {
+    var b = StrBuf.new()
+    let _ = b.push_str(a, w)
+    let _ = words.insert(a, k, b)
+}
+
+fn names(a: &mut SysAlloc) {
+    let made: Result<HashMap<u32, StrBuf>, AllocError> = HashMap.new(a)
+    match made {
+        Ok(m) => {
+            var words = m
+            named(a, &mut words, 1, "one")
+            named(a, &mut words, 2, "two")
+            named(a, &mut words, 3, "three")
+            let _ = words.remove(2)
+            io.print("names ")
+            io.print_u64(words.len() as u64)
+            io.print(":")
+            match words.get(1) {
+                Some(b) => {
+                    io.print(" ")
+                    io.print(b.as_str())
+                }
+                None => {}
+            }
+            match words.get(3) {
+                Some(b) => {
+                    io.print(", ")
+                    io.print(b.as_str())
+                }
+                None => {}
+            }
+            io.println("")
+        }
+        Err(_) => {}
+    }
+}
+
+fn main() {
+    var a = SysAlloc.new()
+    noisy(&mut a)
+    lists(&mut a)
+    names(&mut a)
+}

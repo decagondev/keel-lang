@@ -1,0 +1,9 @@
+# Golden: keel-doc(1) What is documented and An entry (KEEL-101), for every kind of item: a const
+# (a static assertion is not), an alias with its `where`, an enum, a struct with its public fields,
+# its invariant and "and private fields", a spec fn with its body, a lemma without its proof, a
+# trait with its laws, a law without its `by`, an impl's method as `Grid.new` with its contracts
+# and no body, a trait impl, a trusted fn and an extern fn with their marks, and a trusted fn
+# without a body outside std, which is not compiler-written (only std's are). `use`, `test` and
+# private items are left out. READ it after --update.
+# RUN: cp %S/Inputs/kinds.kl . && %{keel} doc kinds.kl -o out && python3 %S/outline.py out/kinds.html
+# EXPECT-OUT-FILE: golden/kinds.txt

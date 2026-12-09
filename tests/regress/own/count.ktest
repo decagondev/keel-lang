@@ -1,0 +1,4 @@
+# The W4 exit gate (PRD §W4): the ownership regress suite has at least 100 cases. A case is a
+# trap (an EXPECT-CODE line, one function each) or a function of a must-pass file.
+# RUN: traps=$(cat %S/*.kl | grep -c "EXPECT-CODE"); oks=$(cat %S/*-ok.kl | grep -c "^fn "); n=$((traps + oks)); [ "$n" -ge 100 ] && echo "at least 100 cases" || echo "only $n cases"
+# EXPECT-OUT: at least 100 cases

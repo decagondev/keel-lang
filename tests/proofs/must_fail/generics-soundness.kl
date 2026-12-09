@@ -1,0 +1,93 @@
+// must_fail: what generic code and `?` let the prover know, and no more (KEEL-027). A generic's
+// contract is all a caller knows of it; a false contract fails for the instance; `?`'s early
+// return must establish the `ensures` (V0002); and after it the value is only known to be the
+// payload. One trap per function (V0008 where it is an `assert`).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0002 @ 20:13
+// EXPECT-CODE: V0002 @ 26:13
+// EXPECT-CODE: V0002 @ 38:13
+// EXPECT-CODE: V0002 @ 52:13
+// EXPECT-CODE: V0002 @ 60:13
+// EXPECT-CODE: V0008 @ 68:5
+// EXPECT-CODE: V0002 @ 77:13
+// EXPECT-CODE: V0002 @ 89:13
+fn max<T: Ord>(a: T, b: T) -> T
+    ensures result >= a && result >= b
+= if a >= b { a } else { b }
+
+fn max_is_first<T: Ord>(a: T, b: T) -> T
+    ensures result == a // false when b > a: fails for each instance used
+= if a >= b { a } else { b }
+
+fn uses_max_is_first(x: u8, y: u8) -> u8 = max_is_first(x, y)
+
+fn caller_knows_only_the_contract(x: u32, y: u32) -> u32
+    ensures result == x || result == y // max's contract does not say so
+= max(x, y)
+
+fn swap<T: Copy>(a: &mut T, b: &mut T)
+    ensures *a == old(*b) && *b == old(*a)
+{
+    let t = *a
+    *a = *b
+    *b = t
+}
+
+fn swap_keeps(x: u8, y: u8) -> u8
+    ensures result == x
+{
+    var a: u8 = x
+    var b: u8 = y
+    swap(&mut a, &mut b)
+    a
+}
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+fn wrong_field(p: Pair<u8, u8>) -> u8
+    ensures result == p.second
+= p.first
+
+fn half(n: u32) -> Option<u32>
+    ensures match result { Some(h) => h * 2 == n, None => n % 2 == 1 }
+= if n % 2 == 0 { Some(n / 2) } else { None }
+
+fn early_return_breaks_ensures(n: u32) -> Option<u32>
+    ensures result != None // `?` returns None for odd n
+{
+    let h = half(n)?
+    Some(h)
+}
+
+fn after_try_only_the_payload(n: u32) -> Option<u32> {
+    let h = half(n)?
+    assert h == n // only h * 2 == n is known
+    Some(h)
+}
+
+fn digit(c: u8) -> Result<u32, u8>
+    ensures match result { Ok(v) => v <= 9, Err(e) => e == c }
+= if c >= 48 && c <= 57 { Ok((c - 48) as u32) } else { Err(c) }
+
+fn error_passed_on_as_is(c: u8) -> Result<u32, u8>
+    ensures match result { Ok(_) => true, Err(e) => e == 0 } // it is c
+{
+    let v = digit(c)?
+    Ok(v)
+}
+
+enum Maybe<T> {
+    Just(T)
+    Nothing
+}
+
+fn or_always_default(m: Maybe<u32>, d: u32) -> u32
+    ensures result == d // not for Just
+= match m {
+    Just(v) => v
+    Nothing => d
+}

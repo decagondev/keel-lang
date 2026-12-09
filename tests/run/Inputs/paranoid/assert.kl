@@ -1,0 +1,14 @@
+// paranoid: an `assert` that is false (V0008), kept because C computes it exactly; the one
+// with arithmetic before it is proven only, so it does not stop the program.
+use std.io
+
+fn check(x: u32, ok: bool) {
+    assert x + 1 > 100
+    assert ok && x < 10
+    io.println("passed")
+}
+
+fn main() {
+    check(3, true)
+    check(12, true)
+}

@@ -1,0 +1,2 @@
+# RUN: sh -c "echo boom >&2"
+# EXPECT-EXIT: 4

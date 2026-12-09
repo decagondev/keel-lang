@@ -1,0 +1,10 @@
+# BUG-0071: the nesting limit (P0006) bounded expressions, blocks and `if` chains, but not types,
+# patterns or items inside impls and traits, so 100 000 levels of any of these overflowed the parser's stack
+# (a segfault: PARSE-003 is "every input gives a tree and diagnostics"). Each must now give exactly
+# one P0006 and exit 1.
+# RUN: %{python} -c "import sys; open(sys.argv[1] + '/ref.kl', 'w').write('fn f(x: ' + '& ' * 100000 + 'u8) {}\n'); open(sys.argv[1] + '/args.kl', 'w').write('fn f(x: ' + 'Option<' * 100000 + 'u8' + '>' * 100000 + ') {}\n'); open(sys.argv[1] + '/pat.kl', 'w').write('fn f() {\n    match x {\n        ' + 'A(' * 100000 + 'b' + ')' * 100000 + ' => 1\n    }\n}\n'); open(sys.argv[1] + '/impl.kl', 'w').write(' impl A {\n' * 100000); open(sys.argv[1] + '/trait.kl', 'w').write(' trait A {\n' * 100000)" %t && for f in ref args pat impl trait; do %{keel} check --stop-after=parse --diag=json %t/$f.kl > %t/$f.out; s=$?; echo "$f exit $s P0006 $(grep -c '"code":"P0006"' %t/$f.out)"; done
+# EXPECT-OUT: ref exit 1 P0006 1
+# EXPECT-OUT: args exit 1 P0006 1
+# EXPECT-OUT: pat exit 1 P0006 1
+# EXPECT-OUT: impl exit 1 P0006 1
+# EXPECT-OUT: trait exit 1 P0006 1

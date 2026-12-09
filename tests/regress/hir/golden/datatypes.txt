@@ -1,0 +1,64 @@
+exec fn two() -> Two
+  body
+    struct Two : Two
+      int 1 : u8
+      bool true : bool
+exec fn get(self#0: &Counter) -> u32
+  body
+    field n : u32
+      local self#0 : &Counter
+exec fn bump(self#1: &mut Counter) -> ()
+  body
+    block : ()
+      assign
+        field n : u32
+          local self#1 : &mut Counter
+        binary + : u32
+          field n : u32
+            local self#1 : &mut Counter
+          int 1 : u32
+exec fn make() -> Counter
+  body
+    struct Counter : Counter
+      int 0 : u32
+exec fn use_counter(r#2: &mut Counter) -> u32
+  body
+    block : u32
+      var c#3: Counter
+        call : Counter
+          item make : fn() -> Counter
+      expr
+        call : ()
+          item bump : fn(&mut Counter) -> ()
+          unary &mut : &mut Counter
+            local c#3 : Counter
+      expr
+        call : ()
+          item bump : fn(&mut Counter) -> ()
+          local r#2 : &mut Counter
+      binary + : u32
+        call : u32
+          item get : fn(&Counter) -> u32
+          unary & : &Counter
+            local c#3 : Counter
+        call : u32
+          item get : fn(&Counter) -> u32
+          local r#2 : &mut Counter
+exec fn shape(x#4: Option<u32>) -> Shape
+  body
+    match : Shape
+      local x#4 : Option<u32>
+      arm variant#0(0)
+        variant Empty : Shape
+      arm variant#0(v#5)
+        if
+          binary > : bool
+            local v#5 : u32
+            int 9 : u32
+        variant Circle : Shape
+          int 9 : u32
+      arm variant#0(v#6)
+        variant Circle : Shape
+          local v#6 : u32
+      arm variant#1()
+        variant Empty : Shape

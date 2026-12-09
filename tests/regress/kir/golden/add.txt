@@ -1,0 +1,25 @@
+fn add(_1, _2) -> u64 {
+    let _0: u64 // return
+    let _1: u64 // param a
+    let _2: u64 // param b
+    let _3: u64
+    bb0: {
+        _3 = _1 + _2
+        _0 = _3
+        return
+    }
+}
+
+fn main() -> () {
+    let _0: () // return
+    let _1: u64
+    let _2: u64 // sum
+    bb0: {
+        _1 = call add(40_u64, 2_u64)
+        live _2
+        _2 = _1
+        call println_u64(_2)
+        dead _2
+        return
+    }
+}

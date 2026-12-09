@@ -1,0 +1,7 @@
+# KEEL-084 (keel-layout(7) @panic_handler): built with --paranoid, the same kernel reaches a bounds
+# check that a false trusted contract let through; the runtime calls the program's @panic_handler,
+# which prints and ends qemu with status 3. Without --paranoid nothing checks it (riscv64-virt).
+# RUN: cp -R %S/Inputs/virt/. . && sed -i 's/li a0, 0 /li a0, 1 /' boot.S && %{keel} build -q --paranoid && timeout 20 %{qemu_riscv64} -machine virt -bios none -nographic -monitor none -kernel .keel/build/virt.elf; echo "qemu: exit $?"
+# EXPECT-OUT: hi
+# EXPECT-OUT: P!
+# EXPECT-OUT: qemu: exit 3

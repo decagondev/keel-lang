@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E04: Verification Engine · Keel</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../../index.html">Home</a><a class="" href="../../manual/keel-tour.7.html">Tour</a><a class="" href="../../manual/README.html">Manual</a><a class="" href="../../api/std/index.html">API</a><a class="" href="../../docs/README.html">Design</a><a class="active" href="../../epics/README.html">Plan</a><a class="" href="../../devlog.html">Devlog</a><a class="" href="../../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Plan</h4><a href="../../epics/README.html">Epics and Tickets</a><a href="../../docs/03-prd.html">Product Requirements Document</a></div><div class="group"><h4>Epics</h4><a href="../../epics/E01-foundations/README.html">E01: Foundations and Process</a><a href="../../epics/E02-front-end/README.html">E02: Front End: Lexer and Parser</a><a href="../../epics/E03-semantics/README.html">E03: Semantic Analysis</a><a class="current" href="../../epics/E04-verification/README.html">E04: Verification Engine</a><a href="../../epics/E05-backend/README.html">E05: Code Generation, Driver and Runtime</a><a href="../../epics/E06-ownership/README.html">E06: Ownership and Memory</a><a href="../../epics/E07-systems/README.html">E07: Systems Layer</a><a href="../../epics/E08-stdlib/README.html">E08: Standard Library</a><a href="../../epics/E09-tooling/README.html">E09: Developer Tooling</a><a href="../../epics/E10-self-hosting/README.html">E10: Self-Hosting</a><a href="../../epics/E11-concurrency-kernel/README.html">E11: Concurrency, Effects and Kernel</a></div><div class="group"><h4>Tickets in E04</h4><a href="../../epics/E04-verification/KEEL-030-logic-solver-agnostic-formula-ir.html">KEEL-030: logic/: solver-agnostic formula IR</a><a href="../../epics/E04-verification/KEEL-031-isolver-z3solver-and-conformance-suite.html">KEEL-031: ISolver, Z3Solver and conformance suite</a><a href="../../epics/E04-verification/KEEL-032-vc-generation-straight-line-code-requires-ensure.html">KEEL-032: VC generation: straight-line code, requires/ensures, calls</a><a href="../../epics/E04-verification/KEEL-033-safety-obligations-overflow-division-casts-shift.html">KEEL-033: Safety obligations: overflow, division, casts, shifts</a><a href="../../epics/E04-verification/KEEL-034-counterexample-mapping.html">KEEL-034: Counterexample mapping</a><a href="../../epics/E04-verification/KEEL-035-proof-engine-parallel-scheduling-timeouts-determ.html">KEEL-035: Proof engine: parallel scheduling, timeouts, determinism</a><a href="../../epics/E04-verification/KEEL-036-loops-invariants-havoc-termination.html">KEEL-036: Loops: invariants, havoc, termination</a><a href="../../epics/E04-verification/KEEL-037-arrays-slices-bounds-and-quantifiers.html">KEEL-037: Arrays, slices, bounds and quantifiers</a><a href="../../epics/E04-verification/KEEL-038-proof-cache.html">KEEL-038: Proof cache</a><a href="../../epics/E04-verification/KEEL-039-explain-timings-smt-out.html">KEEL-039: --explain, --timings, --smt-out</a><a href="../../epics/E04-verification/KEEL-040-datatype-encoding-and-invariants.html">KEEL-040: Datatype encoding and invariants</a><a href="../../epics/E04-verification/KEEL-041-spec-fn-laws-lemmas-ghost-code-opacity.html">KEEL-041: spec fn, laws, lemmas, ghost code, opacity</a><a href="../../epics/E04-verification/KEEL-042-mut-in-proofs.html">KEEL-042: &amp;mut in proofs</a><a href="../../epics/E04-verification/KEEL-043-proof-stability-and-cvc5-cross-check.html">KEEL-043: Proof stability and cvc5 cross-check</a><a href="../../epics/E04-verification/KEEL-044-soundness-corpora-and-mutation-testing.html">KEEL-044: Soundness corpora and mutation testing</a><a href="../../epics/E04-verification/KEEL-139-fast-proofs-of-large-structs.html">KEEL-139: Fast proofs of functions on large structs</a></div></aside>
+  <main class="content"><div class="crumbs"><a href="../../index.html">keel</a> / epics/E04-verification</div><h1 id="e04-verification-engine">E04: Verification Engine</h1>
+<p><strong>Goal:</strong> Generate sound verification conditions, discharge them quickly and predictably, and explain failures with counterexamples.</p>
+<h2 id="user-stories">User stories</h2>
+<ul>
+<li><strong>US-04.1</strong>: As a Keel programmer, I want my <code>requires</code>/<code>ensures</code> proven at compile time, so that if it compiles, the laws hold.</li>
+<li><strong>US-04.2</strong>: As a Keel programmer, I want overflow, bounds and division checked by proof, so that my code has no undefined behaviour and no run-time checks.</li>
+<li><strong>US-04.3</strong>: As a Keel programmer, I want a counterexample when a proof fails, so that I see the input that breaks my code.</li>
+<li><strong>US-04.4</strong>: As an AI agent, I want fast, cached, deterministic proof results in JSON, so that I can iterate in a tight loop.</li>
+<li><strong>US-04.5</strong>: As a maintainer, I want evidence that the prover is sound, so that users can trust a green build.</li>
+</ul>
+<h2 id="tickets">Tickets</h2>
+<table>
+<thead>
+<tr>
+<th>Ticket</th>
+<th>Title</th>
+<th>Wave</th>
+<th>Slice</th>
+<th>Depends on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="KEEL-030-logic-solver-agnostic-formula-ir.html">KEEL-030</a></td>
+<td>logic/: solver-agnostic formula IR</td>
+<td>W1</td>
+<td>S1.3</td>
+<td>KEEL-003</td>
+</tr>
+<tr>
+<td><a href="KEEL-031-isolver-z3solver-and-conformance-suite.html">KEEL-031</a></td>
+<td>ISolver, Z3Solver and conformance suite</td>
+<td>W1</td>
+<td>S1.3</td>
+<td>KEEL-030</td>
+</tr>
+<tr>
+<td><a href="KEEL-032-vc-generation-straight-line-code-requires-ensure.html">KEEL-032</a></td>
+<td>VC generation: straight-line code, requires/ensures, calls</td>
+<td>W1</td>
+<td>S1.3</td>
+<td>KEEL-022, KEEL-023, KEEL-031</td>
+</tr>
+<tr>
+<td><a href="KEEL-033-safety-obligations-overflow-division-casts-shift.html">KEEL-033</a></td>
+<td>Safety obligations: overflow, division, casts, shifts</td>
+<td>W1</td>
+<td>S1.4</td>
+<td>KEEL-032</td>
+</tr>
+<tr>
+<td><a href="KEEL-034-counterexample-mapping.html">KEEL-034</a></td>
+<td>Counterexample mapping</td>
+<td>W1</td>
+<td>S1.4</td>
+<td>KEEL-033</td>
+</tr>
+<tr>
+<td><a href="KEEL-036-loops-invariants-havoc-termination.html">KEEL-036</a></td>
+<td>Loops: invariants, havoc, termination</td>
+<td>W2</td>
+<td>S2.2</td>
+<td>KEEL-024, KEEL-033</td>
+</tr>
+<tr>
+<td><a href="KEEL-037-arrays-slices-bounds-and-quantifiers.html">KEEL-037</a></td>
+<td>Arrays, slices, bounds and quantifiers</td>
+<td>W2</td>
+<td>S2.2</td>
+<td>KEEL-036</td>
+</tr>
+<tr>
+<td><a href="KEEL-035-proof-engine-parallel-scheduling-timeouts-determ.html">KEEL-035</a></td>
+<td>Proof engine: parallel scheduling, timeouts, determinism</td>
+<td>W2</td>
+<td>S2.3</td>
+<td>KEEL-032</td>
+</tr>
+<tr>
+<td><a href="KEEL-038-proof-cache.html">KEEL-038</a></td>
+<td>Proof cache</td>
+<td>W2</td>
+<td>S2.3</td>
+<td>KEEL-035</td>
+</tr>
+<tr>
+<td><a href="KEEL-039-explain-timings-smt-out.html">KEEL-039</a></td>
+<td>--explain, --timings, --smt-out</td>
+<td>W2</td>
+<td>S2.3</td>
+<td>KEEL-035</td>
+</tr>
+<tr>
+<td><a href="KEEL-044-soundness-corpora-and-mutation-testing.html">KEEL-044</a></td>
+<td>Soundness corpora and mutation testing</td>
+<td>W2</td>
+<td>S2.4</td>
+<td>KEEL-037</td>
+</tr>
+<tr>
+<td><a href="KEEL-040-datatype-encoding-and-invariants.html">KEEL-040</a></td>
+<td>Datatype encoding and invariants</td>
+<td>W3</td>
+<td>S3.2</td>
+<td>KEEL-026, KEEL-037</td>
+</tr>
+<tr>
+<td><a href="KEEL-041-spec-fn-laws-lemmas-ghost-code-opacity.html">KEEL-041</a></td>
+<td>spec fn, laws, lemmas, ghost code, opacity</td>
+<td>W3</td>
+<td>S3.2</td>
+<td>KEEL-040, KEEL-018</td>
+</tr>
+<tr>
+<td><a href="KEEL-042-mut-in-proofs.html">KEEL-042</a></td>
+<td>&amp;mut in proofs</td>
+<td>W4</td>
+<td>S4.1</td>
+<td>KEEL-072, KEEL-041</td>
+</tr>
+<tr>
+<td><a href="KEEL-043-proof-stability-and-cvc5-cross-check.html">KEEL-043</a></td>
+<td>Proof stability and cvc5 cross-check</td>
+<td>W6</td>
+<td>S6.3</td>
+<td>KEEL-038</td>
+</tr>
+<tr>
+<td><a href="KEEL-139-fast-proofs-of-large-structs.html">KEEL-139</a></td>
+<td>Fast proofs of functions on large structs</td>
+<td>W7</td>
+<td>S7.3</td>
+<td>KEEL-136</td>
+</tr>
+</tbody>
+</table>
+<h2 id="dependency-graph">Dependency graph</h2>
+<div class="mermaid-wrap"><pre class="mermaid">flowchart LR
+    KEEL_030[&quot;KEEL-030: logic/: solver-agnostic formula IR&quot;]
+    KEEL_031[&quot;KEEL-031: ISolver, Z3Solver and conformance &quot;]
+    KEEL_032[&quot;KEEL-032: VC generation: straight-line code,&quot;]
+    KEEL_033[&quot;KEEL-033: Safety obligations: overflow, divi&quot;]
+    KEEL_034[&quot;KEEL-034: Counterexample mapping&quot;]
+    KEEL_036[&quot;KEEL-036: Loops: invariants, havoc, terminat&quot;]
+    KEEL_037[&quot;KEEL-037: Arrays, slices, bounds and quantif&quot;]
+    KEEL_035[&quot;KEEL-035: Proof engine: parallel scheduling,&quot;]
+    KEEL_038[&quot;KEEL-038: Proof cache&quot;]
+    KEEL_039[&quot;KEEL-039: --explain, --timings, --smt-out&quot;]
+    KEEL_044[&quot;KEEL-044: Soundness corpora and mutation tes&quot;]
+    KEEL_040[&quot;KEEL-040: Datatype encoding and invariants&quot;]
+    KEEL_041[&quot;KEEL-041: spec fn, laws, lemmas, ghost code,&quot;]
+    KEEL_042[&quot;KEEL-042: &amp;mut in proofs&quot;]
+    KEEL_043[&quot;KEEL-043: Proof stability and cvc5 cross-che&quot;]
+    KEEL_139[&quot;KEEL-139: Fast proofs of functions on large &quot;]
+    KEEL_003([&quot;KEEL-003&quot;]) -.-&gt; KEEL_030
+    KEEL_030 --&gt; KEEL_031
+    KEEL_022([&quot;KEEL-022&quot;]) -.-&gt; KEEL_032
+    KEEL_023([&quot;KEEL-023&quot;]) -.-&gt; KEEL_032
+    KEEL_031 --&gt; KEEL_032
+    KEEL_032 --&gt; KEEL_033
+    KEEL_033 --&gt; KEEL_034
+    KEEL_024([&quot;KEEL-024&quot;]) -.-&gt; KEEL_036
+    KEEL_033 --&gt; KEEL_036
+    KEEL_036 --&gt; KEEL_037
+    KEEL_032 --&gt; KEEL_035
+    KEEL_035 --&gt; KEEL_038
+    KEEL_035 --&gt; KEEL_039
+    KEEL_037 --&gt; KEEL_044
+    KEEL_026([&quot;KEEL-026&quot;]) -.-&gt; KEEL_040
+    KEEL_037 --&gt; KEEL_040
+    KEEL_040 --&gt; KEEL_041
+    KEEL_018([&quot;KEEL-018&quot;]) -.-&gt; KEEL_041
+    KEEL_072([&quot;KEEL-072&quot;]) -.-&gt; KEEL_042
+    KEEL_041 --&gt; KEEL_042
+    KEEL_038 --&gt; KEEL_043
+    KEEL_136([&quot;KEEL-136&quot;]) -.-&gt; KEEL_139
+</pre></div><p class="srcline">Source: <code>epics/E04-verification/README.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#user-stories">User stories</a></li><li class="l2"><a href="#tickets">Tickets</a></li><li class="l2"><a href="#dependency-graph">Dependency graph</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../../";</script>
+<script src="../../assets/search-index.js"></script>
+<script src="../../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

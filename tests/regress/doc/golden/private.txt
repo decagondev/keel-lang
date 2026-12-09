@@ -1,0 +1,86 @@
+# kinds
+[entry #MAX_CELLS]
+### MAX_CELLS
+    pub const MAX_CELLS: u32 = 64
+@kinds.kl:4
+The most cells a grid holds.
+[entry #Port]
+### Port
+    pub type Port = u16 where self >= 1024
+@kinds.kl:9
+A port a user may bind.
+[entry #Dir]
+### Dir
+    pub enum Dir { Up, Down }
+@kinds.kl:12
+The directions.
+[entry #Grid]
+### Grid
+    pub struct Grid {
+        pub rows: u32
+        pub cols: u32
+        cells: u32
+    } invariant cells == rows * cols && cells <= MAX_CELLS
+@kinds.kl:15
+A grid of cells, row by row.
+[entry #twice]
+### twice
+    pub spec fn twice(x: int) -> int = 2 * x
+@kinds.kl:22
+Twice `x`, in contracts.
+[entry #twice_two]
+### twice_two
+    pub lemma twice_two()
+        ensures twice(2) == 4
+@kinds.kl:25
+Two doubled is four.
+[entry #Reset]
+### Reset
+    pub trait Reset {
+        fn reset(&mut self)
+    
+        law idempotent(a: Self): a == a
+    }
+@kinds.kl:31
+Things that can be reset.
+[entry #add_zero]
+### add_zero
+    pub law add_zero(x: u32): x + 0 == x
+@kinds.kl:38
+Adding zero changes nothing.
+[entry #Grid.new]
+### Grid.new
+    pub fn new(r: u32, c: u32) -> Grid
+        requires r * c <= MAX_CELLS
+        ensures result.rows == r && result.cols == c
+@kinds.kl:43
+A grid of `r` by `c`.
+[entry #Grid.helper]
+### Grid.helper
+    fn helper(&self) -> u32
+{private} @kinds.kl:48
+[entry #impl-Reset-for-Grid]
+### impl Reset for Grid
+    impl Reset for Grid {
+        fn reset(&mut self)
+    }
+@kinds.kl:51
+[entry #poke]
+### poke
+    pub trusted fn poke(addr: usize, v: u8)
+{trusted} @kinds.kl:60
+Writes a byte where the hardware wants it.
+[entry #later]
+### later
+    pub trusted fn later(x: u8) -> u8
+{trusted} @kinds.kl:64
+Declared here, written elsewhere: not compiler-written, since only std's are.
+[entry #abs]
+### abs
+    pub extern "C" fn abs(x: i32) -> i32
+{extern "C"} @kinds.kl:67
+The C library's `abs`.
+[entry #private_helper]
+### private_helper
+    fn private_helper() -> u32
+{private} @kinds.kl:69

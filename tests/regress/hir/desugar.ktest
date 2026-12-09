@@ -1,0 +1,5 @@
+# Golden: HIR desugarings (KEEL-023): `x += a` becomes `x = x + a`, a comparison chain becomes &&
+# with the shared operand bound once in a temporary, `i64.MIN` becomes its value, and contracts and
+# `assert` are spec while `ghost let` and a lemma called as a statement are ghost. The validator accepts it. READ it after --update.
+# RUN: %{keel} -C %S check --dump-hir Inputs/desugar.kl
+# EXPECT-OUT-FILE: golden/desugar.txt

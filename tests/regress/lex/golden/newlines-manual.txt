@@ -1,0 +1,46 @@
+1:1 let
+1:5 ident total
+1:11 =
+1:13 ident price
+1:19 +
+2:5 nl ident tax
+3:1 end let
+3:5 ident m
+3:7 =
+3:9 ident max
+3:12 (
+3:13 ident first
+3:18 ,
+4:13 nl ident second
+4:19 )
+5:1 end fn
+5:4 ident f
+5:5 (
+5:6 ident x
+5:7 :
+5:9 ident u32
+5:12 )
+5:14 ->
+5:17 ident u32
+6:5 nl requires
+6:14 ident x
+6:16 >
+6:18 int 0
+7:1 nl =
+7:3 ident x
+7:5 -
+7:7 int 1
+8:1 end if
+8:4 ident ok
+8:7 {
+8:9 ident a
+8:10 (
+8:11 )
+8:13 }
+9:1 nl else
+9:6 {
+9:8 ident b
+9:9 (
+9:10 )
+9:12 }
+10:1 end eof

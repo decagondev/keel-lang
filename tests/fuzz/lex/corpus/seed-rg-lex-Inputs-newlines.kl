@@ -1,0 +1,21 @@
+let a = 1
+let sum = a +
+    b
+let call = f(a,
+    b)
+let xs = [1,
+    2]
+let chain = xs
+    .len
+let pitfall = a
+    - b
+fn g() -> u32
+    ensures result > 0
+{
+    f({
+        x
+        y
+    })
+}
+if ok { a() }
+else { b() }

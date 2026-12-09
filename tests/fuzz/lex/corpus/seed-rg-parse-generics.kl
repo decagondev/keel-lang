@@ -1,0 +1,26 @@
+// Generic syntax's parse errors (KEEL-027, KEEL-125): a const parameter without its type or its
+// name; a bound that is not a name; type arguments with no call after them; and `::` without
+// `<`. `Buf<const N: usize>` and `Buf<64>` parse (keel-generics(7) Const parameters).
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0002 @ 15:22
+// EXPECT-CODE: P0002 @ 18:21
+// EXPECT-CODE: P0002 @ 21:9
+// EXPECT-CODE: P0002 @ 24:5
+// EXPECT-CODE: P0002 @ 26:26
+struct Buf<const N: usize> {
+    data: [u8; N]
+}
+fn full(b: Buf<64>) -> Buf<64> = b
+struct NoType<const N> {
+    len: usize
+}
+struct NoName<const 5: usize> {
+    len: usize
+}
+fn f<T: 3>(x: T) -> T = x
+fn g(n: u32) -> u32 {
+    let a = h::<u32>
+    n
+}
+fn k(n: u32) -> u32 = h::u32(n)

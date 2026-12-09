@@ -1,0 +1,3 @@
+pub fn get(&self, i: usize) -> &T
+    requires i < self.view().len
+    ensures *result == self.view()[i]

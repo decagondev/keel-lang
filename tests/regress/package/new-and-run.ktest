@@ -1,0 +1,7 @@
+# KEEL-055's acceptance (NEW-001): `keel new demo && cd demo && keel run` prints hello, and the
+# package proves and builds from below its root too.
+# RUN: %{keel} new demo
+# RUN: cd demo && %{keel} prove
+# RUN: cd demo/src && %{keel} -q build && test -x ../.keel/build/demo
+# RUN: cd demo && %{keel} run
+# EXPECT-OUT: hello, demo

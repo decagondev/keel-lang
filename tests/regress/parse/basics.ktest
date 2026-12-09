@@ -1,0 +1,5 @@
+# Golden: examples/basics.kl parses with no diagnostics (acceptance, KEEL-013); each contract and
+# `= expr` body with its grouping made explicit. READ it after --update.
+# RUN: %{parsedump} --parens %S/../../../examples/basics.kl
+# EXPECT-EXIT: 0
+# EXPECT-OUT-FILE: golden/basics.txt

@@ -1,0 +1,3 @@
+# Golden: the --dump-tokens format (keel-check(1)). READ it after --update.
+# RUN: %{keel} -C %S check --dump-tokens Inputs/tokens.kl
+# EXPECT-OUT-FILE: golden/tokens.txt

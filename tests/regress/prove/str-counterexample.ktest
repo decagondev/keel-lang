@@ -1,0 +1,7 @@
+# V0016 as a person reads it (KEEL-093): the slice, its label, the help, and the counterexample's
+# str as a Keel literal, printable ASCII as itself and any other byte as \xHH. Without std.str
+# the prover still knows a str never begins inside a character, so slicing from 0 needs only the
+# far end; with no std.str, nothing more of UTF-8 is known, so the counterexample's bytes after
+# the first need not be valid.
+# RUN: cd %S; %{keel} prove --color=never Inputs/str-cut.kl; echo "exit $?"
+# EXPECT-OUT-FILE: golden/str-counterexample.txt

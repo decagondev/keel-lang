@@ -1,0 +1,5 @@
+# KEEL-039's acceptance for must_pass/map-owned.kl (KEEL-132), std.map with values that own
+# memory: every .smt2 replays with the z3 binary to keel's verdict. Apart from must_pass.ktest, as
+# map.ktest is, for ktest's per-command limit.
+# RUN: sh %S/smt-replay.sh --proven %{keel} %{z3} %S/../proofs/must_pass/map-owned.kl
+# EXPECT-OUT: 437 queries replayed to keel's verdict

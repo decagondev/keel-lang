@@ -1,0 +1,9 @@
+// paranoid: a narrowing `as` that loses the value (V0010): -1 as u32.
+use std.io
+
+fn wide(x: i64) -> u32 = x as u32
+
+fn main() {
+    io.println_u64(wide(4000000000) as u64)
+    io.println_u64(wide(-1) as u64)
+}

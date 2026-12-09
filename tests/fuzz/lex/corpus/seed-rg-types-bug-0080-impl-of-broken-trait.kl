@@ -1,0 +1,21 @@
+// BUG-0080: an impl of a trait whose declaration has an error of its own. Such a trait is never
+// declared, and checking the impl against it read the trait table at no entry: a crash. Now the
+// impl is skipped, and the trait's own error is all that is reported.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0002 @ 9:18
+trait Shape {
+    fn area(&self) -> u32
+    fn sides(Self&self) -> u8
+}
+
+struct Square {
+    side: u32
+}
+
+impl Shape for Square {
+    fn area(&self) -> u32 = self.side * self.side
+    fn sides(&self) -> u8 = 4
+}
+
+fn main() -> i32 = 0

@@ -1,0 +1,3 @@
+pub fn unwrap(self) -> T
+    requires match self { Ok(_) => true, Err(_) => false }
+    ensures Ok(result) == self

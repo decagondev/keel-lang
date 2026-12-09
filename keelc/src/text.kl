@@ -1,0 +1,368 @@
+// keelc's character rules (KEEL-111): strict UTF-8, the characters a token can start with, escape
+// sequences, and what to say about a character that cannot start a token. Each is the C++
+// lexer's (compiler/lex/src/lex.cpp), function for function; keel-lexical(7) is the spec.
+use std.alloc.{SysAlloc}
+use diag.{Diags}
+use out.{hex_digit}
+
+pub fn is_alpha(c: u8) -> bool
+    ensures result == ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95)
+= (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95
+
+pub fn is_digit(c: u8) -> bool
+    ensures result == (c >= 48 && c <= 57)
+= c >= 48 && c <= 57
+
+pub fn is_alnum(c: u8) -> bool
+    ensures result == (
+        (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || (c >= 48 && c <= 57)
+    )
+= is_alpha(c) || is_digit(c)
+
+/// c's value as a hex digit, or -1.
+pub fn hex_value(c: u8) -> i32
+    ensures result >= -1 && result < 16
+    ensures (result >= 0) == ((c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70))
+= if is_digit(c) { (c - 48) as i32 } else if c >= 97 &&
+    c <= 102 { (c - 87) as i32 } else if c >= 65 &&
+    c <= 70 { (c - 55) as i32 } else { -1 }
+
+/// Can an operator or delimiter start with c? `+-*/%=!<>&|^.:,;@?()[]{}`
+pub fn is_punct_start(c: u8) -> bool = match c {
+    43 => true // +
+    45 => true // -
+    42 => true // *
+    47 => true // /
+    37 => true // %
+    61 => true // =
+    33 => true // !
+    60 => true // <
+    62 => true // >
+    38 => true // &
+    124 => true // |
+    94 => true // ^
+    46 => true // .
+    58 => true // :
+    44 => true // ,
+    59 => true // ;
+    64 => true // @
+    63 => true // ?
+    40 => true // (
+    41 => true // )
+    91 => true // [
+    93 => true // ]
+    123 => true // {
+    125 => true // }
+    _ => false
+}
+
+/// The byte at i, or 0 past the end.
+pub fn at(s: &[u8], i: usize) -> u8
+    ensures result == (if i < s.len { s[i] } else { 0 })
+= if i < s.len { s[i] } else { 0 }
+
+/// One character decoded: its code point and length, if it is UTF-8 (RFC 3629: no overlongs, no
+/// surrogates, nothing above U+10FFFF). A byte that is not is one character of length 1.
+pub struct Utf8 {
+    pub cp: u32
+    pub len: usize
+    pub ok: bool
+} invariant len >= 1 && len <= 4
+
+pub fn decode_utf8(s: &[u8], i: usize) -> Utf8
+    requires i < s.len
+    ensures i + result.len <= s.len
+{
+    let b0 = s[i]
+    if b0 < 128 { return Utf8 { cp: b0 as u32, len: 1, ok: true } }
+    var len: usize = 0
+    var cp: u32 = 0
+    var least: u32 = 0
+    // The lead byte's ranges, which are its bit patterns: 110xxxxx, 1110xxxx, 11110xxx.
+    if b0 >= 192 && b0 < 224 {
+        len = 2
+        cp = (b0 - 192) as u32
+        least = 128
+    } else if b0 >= 224 && b0 < 240 {
+        len = 3
+        cp = (b0 - 224) as u32
+        least = 2048
+    } else if b0 >= 240 && b0 < 248 {
+        len = 4
+        cp = (b0 - 240) as u32
+        least = 65536
+    } else { return Utf8 { cp: 0, len: 1, ok: false } }
+    if len > s.len - i { return Utf8 { cp: 0, len: 1, ok: false } }
+    for k in 1..len
+        invariant cp <= 2097152
+    {
+        let b = s[i + k]
+        if b < 128 || b >= 192 { // not 10xxxxxx
+            return Utf8 { cp: 0, len: 1, ok: false }
+        }
+        // Before its last byte a sequence is below 2^15, so this never saturates: the cap only
+        // keeps the arithmetic in range (a value at it is above U+10FFFF, and refused below).
+        cp = if cp >= 32768 { 2097152 } else { cp * 64 + (b - 128) as u32 }
+    }
+    if cp < least ||
+        cp > 1114111 ||
+        (cp >= 55296 && cp <= 57343) { return Utf8 { cp: 0, len: 1, ok: false } }
+    Utf8 { cp: cp, len: len, ok: true }
+}
+
+/// A character the source may never hold raw: C0 controls but tab and LF, and DEL.
+pub fn is_forbidden_control(cp: u32) -> bool
+    ensures result == ((cp < 32 && cp != 9 && cp != 10) || cp == 127)
+= (cp < 32 && cp != 9 && cp != 10) || cp == 127
+
+/// Does a line end at i? The end of the text, LF, or CR (ends_line in the C++).
+pub fn ends_line(s: &[u8], i: usize) -> bool
+    ensures result == (i >= s.len || s[i] == 10 || s[i] == 13)
+= i >= s.len || s[i] == 10 || s[i] == 13
+
+/// What is wrong with an escape.
+pub enum EscapeError {
+    Fine
+    AtLineEnd // `\` at the end of the line
+    HexDigits
+    HexHigh
+    UnicodeShape
+    UnicodeInByte
+    NotScalar
+    Unknown
+}
+
+/// One escape sequence, from its backslash: its length (never past the line), its value, and
+/// whether it is a code point (`\u{...}`) rather than a byte.
+pub struct Escape {
+    pub len: usize
+    pub value: u32
+    pub unicode: bool
+    pub error: EscapeError
+} invariant len >= 1
+
+/// The message for an escape's error, after `invalid escape: `.
+pub fn escape_message(e: EscapeError) -> str = match e {
+    EscapeError.Fine => ""
+    EscapeError.AtLineEnd => "`\\` at the end of the line"
+    EscapeError.HexDigits => "`\\x` needs exactly two hex digits, like `\\x7F`"
+    EscapeError.HexHigh => "`\\x` above `\\x7F` in a string would not be UTF-8; use `\\u{...}`"
+    EscapeError.UnicodeShape => "`\\u` needs `{`, 1 to 6 hex digits and `}`, like `\\u{E9}`"
+    EscapeError.UnicodeInByte => "`\\u{...}` is not allowed in a byte literal; use `\\xHH`"
+    EscapeError.NotScalar => "not a Unicode scalar value (surrogate or above U+10FFFF)"
+    EscapeError.Unknown => "unknown escape"
+}
+
+pub fn is_fine(e: EscapeError) -> bool
+    ensures result == (match e {
+        EscapeError.Fine => true
+        _ => false
+    })
+= match e {
+    EscapeError.Fine => true
+    _ => false
+}
+
+fn hex_escape(s: &[u8], i: usize, byte_literal: bool) -> Escape
+    requires i + 2 <= s.len
+    ensures i + result.len <= s.len
+{
+    var len: usize = 2
+    var value: u32 = 0
+    while len < 4 && !ends_line(s, i + len) && hex_value(s[i + len]) >= 0
+        invariant len >= 2 &&
+            len <= 4 &&
+            i + len <= s.len &&
+            value < 256 &&
+            (len == 2 ==> value == 0)
+        invariant len == 3 ==> value < 16
+        decreases 4 - len
+    {
+        value = value * 16 + hex_value(s[i + len]) as u32
+        len = len + 1
+    }
+    if len < 4 { return Escape { len: len, value: 0, unicode: false, error: EscapeError.HexDigits } }
+    if !byte_literal &&
+        value > 127 { return Escape { len: len, value: value, unicode: false, error: EscapeError.HexHigh } }
+    Escape { len: len, value: value, unicode: false, error: EscapeError.Fine }
+}
+
+fn unicode_escape(s: &[u8], i: usize, byte_literal: bool) -> Escape
+    requires i + 2 <= s.len
+    ensures i + result.len <= s.len
+{
+    var len: usize = 2
+    if ends_line(s, i + len) ||
+        s[
+            i + len
+        ] != 123 { return Escape { len: len, value: 0, unicode: true, error: EscapeError.UnicodeShape } }
+    len = len + 1
+    var value: u32 = 0 // saturates at 2^24: no more than 6 digits are ever used
+    var digits: usize = 0
+    while !ends_line(s, i + len) && hex_value(s[i + len]) >= 0
+        invariant len >= 3 && i + len <= s.len && value <= 16777216 && digits + 3 <= len
+        decreases s.len - (i + len)
+    {
+        if value > 1048575 { value = 16777216 } else { value = value * 16 + hex_value(s[i + len]) as u32 }
+        len = len + 1
+        digits = digits + 1
+    }
+    let closed = !ends_line(s, i + len) && s[i + len] == 125
+    if closed { len = len + 1 }
+    if digits == 0 ||
+        digits > 6 ||
+        !closed { return Escape { len: len, value: 0, unicode: true, error: EscapeError.UnicodeShape } }
+    if byte_literal { return Escape { len: len, value: 0, unicode: true, error: EscapeError.UnicodeInByte } }
+    if value > 1114111 ||
+        (
+            value >= 55296 && value <= 57343
+        ) { return Escape { len: len, value: value, unicode: true, error: EscapeError.NotScalar } }
+    Escape { len: len, value: value, unicode: true, error: EscapeError.Fine }
+}
+
+/// The escape whose backslash is s[i].
+pub fn escape(s: &[u8], i: usize, byte_literal: bool) -> Escape
+    requires i < s.len
+    ensures i + result.len <= s.len
+{
+    if ends_line(
+        s,
+        i + 1
+    ) { return Escape { len: 1, value: 0, unicode: false, error: EscapeError.AtLineEnd } }
+    let c = s[i + 1]
+    if c == 110 { return Escape { len: 2, value: 10, unicode: false, error: EscapeError.Fine } }
+    if c == 114 { return Escape { len: 2, value: 13, unicode: false, error: EscapeError.Fine } }
+    if c == 116 { return Escape { len: 2, value: 9, unicode: false, error: EscapeError.Fine } }
+    if c == 48 { return Escape { len: 2, value: 0, unicode: false, error: EscapeError.Fine } }
+    if c == 92 ||
+        c == 34 ||
+        c == 39 { return Escape { len: 2, value: c as u32, unicode: false, error: EscapeError.Fine } }
+    if c == 120 { return hex_escape(s, i, byte_literal) }
+    if c == 117 { return unicode_escape(s, i, byte_literal) }
+    let u = decode_utf8(s, i + 1)
+    Escape {
+        len: 1 + (if u.ok { u.len } else { 1 }),
+        value: 0,
+        unicode: false,
+        error: EscapeError.Unknown
+    }
+}
+
+/// What to say about a character that cannot start a token.
+pub enum Complaint {
+    BadUtf8(u8),
+    LoneCr,
+    Control(u32),
+    Quote,
+    Hash,
+    Nbsp,
+    Invisible(u32),
+    CurlySingle,
+    CurlyDouble,
+    Minus,
+    NonAscii(u32),
+    Plain
+}
+
+/// The complaint about the character at i, and its length (shown is s[i..i + len]).
+pub fn complain(s: &[u8], i: usize) -> Complaint
+    requires i < s.len
+{
+    let c = decode_utf8(s, i)
+    if !c.ok { return Complaint.BadUtf8(s[i]) }
+    let cp = c.cp
+    if cp == 13 { return Complaint.LoneCr }
+    if is_forbidden_control(cp) || (cp >= 128 && cp < 160) { return Complaint.Control(cp) }
+    if cp == 39 { return Complaint.Quote }
+    if cp == 35 { return Complaint.Hash }
+    if cp == 160 { return Complaint.Nbsp }
+    if cp == 8203 || cp == 65279 { return Complaint.Invisible(cp) }
+    if cp == 8216 || cp == 8217 { return Complaint.CurlySingle }
+    if cp == 8220 || cp == 8221 { return Complaint.CurlyDouble }
+    if cp == 8722 { return Complaint.Minus }
+    if cp >= 128 { return Complaint.NonAscii(cp) }
+    Complaint.Plain
+}
+
+/// `U+` and at least four hex digits.
+pub fn code_point_name(d: &mut Diags, a: &mut SysAlloc, cp: u32) {
+    d.out.text(a, "U+")
+    var digits = [0u8; 8]
+    var n: usize = 0
+    var v = cp
+    while v != 0 && n < 8
+        invariant n <= 8
+        decreases 8 - n
+    {
+        digits[n] = hex_digit((v % 16) as u8)
+        v = v / 16
+        n = n + 1
+    }
+    var pad = n
+    while pad < 4
+        decreases 4 - pad
+    {
+        d.out.byte(a, 48)
+        pad = pad + 1
+    }
+    var k = n
+    while k > 0
+        invariant k <= n && n <= 8
+        decreases k
+    {
+        k = k - 1
+        d.out.byte(a, digits[k])
+    }
+}
+
+/// The complaint's message; `shown` is the character's bytes.
+pub fn complaint_message(d: &mut Diags, a: &mut SysAlloc, c: Complaint, shown: &[u8]) = match c {
+    Complaint.BadUtf8(b) => {
+        d.out.text(a, "invalid UTF-8 byte 0x")
+        d.out.hex_byte(a, b)
+    }
+    Complaint.LoneCr => d.out.text(a, "lone carriage return")
+    Complaint.Control(cp) => {
+        d.out.text(a, "unexpected control character ")
+        code_point_name(d, a, cp)
+    }
+    Complaint.Quote => d.out.text(a, "unexpected character `'`")
+    Complaint.Hash => d.out.text(a, "unexpected character `#`")
+    Complaint.Nbsp => d.out.text(a, "non-breaking space (U+00A0)")
+    Complaint.Invisible(cp) => {
+        d.out.text(a, "invisible character ")
+        code_point_name(d, a, cp)
+    }
+    Complaint.CurlySingle => quoted(d, a, "curly quote `", shown)
+    Complaint.CurlyDouble => quoted(d, a, "curly quote `", shown)
+    Complaint.Minus => quoted(d, a, "unicode minus sign `", shown)
+    Complaint.NonAscii(cp) => {
+        quoted(d, a, "unexpected character `", shown)
+        d.out.text(a, " (")
+        code_point_name(d, a, cp)
+        d.out.text(a, ")")
+    }
+    Complaint.Plain => quoted(d, a, "unexpected character `", shown)
+}
+
+fn quoted(d: &mut Diags, a: &mut SysAlloc, before: str, shown: &[u8]) {
+    d.out.text(a, before)
+    d.out.slice(a, shown)
+    d.out.text(a, "`")
+}
+
+/// The complaint's help, or "" when it has none.
+pub fn complaint_help(c: Complaint) -> str = match c {
+    Complaint.BadUtf8(_) => "Keel source files are UTF-8"
+    Complaint.LoneCr => "line endings are LF or CR LF"
+    Complaint.Control(_) => "remove it"
+    Complaint.Quote => "byte literals are written `b'a'`; strings use `\"`"
+    Complaint.Hash => "comments start with `//`"
+    Complaint.Nbsp => "use an ordinary space"
+    Complaint.Invisible(_) => "remove it"
+    Complaint.CurlySingle => "byte literals use straight quotes: `b'a'`"
+    Complaint.CurlyDouble => "strings use straight quotes: `\"`"
+    Complaint.Minus => "use `-`"
+    Complaint.NonAscii(_) => "identifiers are ASCII; non-ASCII text belongs in strings and comments"
+    Complaint.Plain => ""
+}

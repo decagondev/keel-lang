@@ -1,0 +1,4 @@
+# A file under src/ whose path is not a module name is reported, not skipped (keel-modules(7)).
+# RUN: cd %S/Inputs/badname && %{keel} check 2>&1; echo "rc=$?"
+# EXPECT-OUT: keel: `src/my-mod.kl` is not a module: `my-mod` is not a name (keel-modules(7))
+# EXPECT-OUT: rc=2

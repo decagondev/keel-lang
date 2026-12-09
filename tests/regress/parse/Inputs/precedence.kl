@@ -1,0 +1,217 @@
+// Every pair of precedence levels from keel-syntax(7) PRECEDENCE, one expression per line, tokens
+// separated by spaces. Levels 1-12 use one operator each; 13 is `as`, 14 prefix, 15 postfix.
+// Pairs that must report P0005 are in ../P0005.kl. Every line is also checked against the
+// independent model in tests/harness/prec_oracle.h by `parse/every precedence level pair ...`.
+fn e1() = a <==> b || c
+fn e2() = a <==> b && c
+fn e3() = a <==> b < c
+fn e4() = a <==> b | c
+fn e5() = a <==> b ^ c
+fn e6() = a <==> b & c
+fn e7() = a <==> b << c
+fn e8() = a <==> b .. c
+fn e9() = a <==> b + c
+fn e10() = a <==> b * c
+fn e11() = a ==> b ==> c
+fn e12() = a ==> b || c
+fn e13() = a ==> b && c
+fn e14() = a ==> b < c
+fn e15() = a ==> b | c
+fn e16() = a ==> b ^ c
+fn e17() = a ==> b & c
+fn e18() = a ==> b << c
+fn e19() = a ==> b .. c
+fn e20() = a ==> b + c
+fn e21() = a ==> b * c
+fn e22() = a || b <==> c
+fn e23() = a || b ==> c
+fn e24() = a || b || c
+fn e25() = a || b && c
+fn e26() = a || b < c
+fn e27() = a || b | c
+fn e28() = a || b ^ c
+fn e29() = a || b & c
+fn e30() = a || b << c
+fn e31() = a || b .. c
+fn e32() = a || b + c
+fn e33() = a || b * c
+fn e34() = a && b <==> c
+fn e35() = a && b ==> c
+fn e36() = a && b || c
+fn e37() = a && b && c
+fn e38() = a && b < c
+fn e39() = a && b | c
+fn e40() = a && b ^ c
+fn e41() = a && b & c
+fn e42() = a && b << c
+fn e43() = a && b .. c
+fn e44() = a && b + c
+fn e45() = a && b * c
+fn e46() = a < b <==> c
+fn e47() = a < b ==> c
+fn e48() = a < b || c
+fn e49() = a < b && c
+fn e50() = a < b < c
+fn e51() = a < b | c
+fn e52() = a < b ^ c
+fn e53() = a < b & c
+fn e54() = a < b << c
+fn e55() = a < b .. c
+fn e56() = a < b + c
+fn e57() = a < b * c
+fn e58() = a | b <==> c
+fn e59() = a | b ==> c
+fn e60() = a | b || c
+fn e61() = a | b && c
+fn e62() = a | b < c
+fn e63() = a | b | c
+fn e64() = a | b ^ c
+fn e65() = a | b & c
+fn e66() = a | b << c
+fn e67() = a | b .. c
+fn e68() = a | b + c
+fn e69() = a | b * c
+fn e70() = a ^ b <==> c
+fn e71() = a ^ b ==> c
+fn e72() = a ^ b || c
+fn e73() = a ^ b && c
+fn e74() = a ^ b < c
+fn e75() = a ^ b | c
+fn e76() = a ^ b ^ c
+fn e77() = a ^ b & c
+fn e78() = a ^ b << c
+fn e79() = a ^ b .. c
+fn e80() = a ^ b + c
+fn e81() = a ^ b * c
+fn e82() = a & b <==> c
+fn e83() = a & b ==> c
+fn e84() = a & b || c
+fn e85() = a & b && c
+fn e86() = a & b < c
+fn e87() = a & b | c
+fn e88() = a & b ^ c
+fn e89() = a & b & c
+fn e90() = a & b << c
+fn e91() = a & b .. c
+fn e92() = a & b + c
+fn e93() = a & b * c
+fn e94() = a << b <==> c
+fn e95() = a << b ==> c
+fn e96() = a << b || c
+fn e97() = a << b && c
+fn e98() = a << b < c
+fn e99() = a << b | c
+fn e100() = a << b ^ c
+fn e101() = a << b & c
+fn e102() = a << b << c
+fn e103() = a << b .. c
+fn e104() = a << b + c
+fn e105() = a << b * c
+fn e106() = a .. b <==> c
+fn e107() = a .. b ==> c
+fn e108() = a .. b || c
+fn e109() = a .. b && c
+fn e110() = a .. b < c
+fn e111() = a .. b | c
+fn e112() = a .. b ^ c
+fn e113() = a .. b & c
+fn e114() = a .. b << c
+fn e115() = a .. b + c
+fn e116() = a .. b * c
+fn e117() = a + b <==> c
+fn e118() = a + b ==> c
+fn e119() = a + b || c
+fn e120() = a + b && c
+fn e121() = a + b < c
+fn e122() = a + b | c
+fn e123() = a + b ^ c
+fn e124() = a + b & c
+fn e125() = a + b << c
+fn e126() = a + b .. c
+fn e127() = a + b + c
+fn e128() = a + b * c
+fn e129() = a * b <==> c
+fn e130() = a * b ==> c
+fn e131() = a * b || c
+fn e132() = a * b && c
+fn e133() = a * b < c
+fn e134() = a * b | c
+fn e135() = a * b ^ c
+fn e136() = a * b & c
+fn e137() = a * b << c
+fn e138() = a * b .. c
+fn e139() = a * b + c
+fn e140() = a * b * c
+fn e141() = - a <==> b
+fn e142() = a <==> - b
+fn e143() = a as u8 <==> b
+fn e144() = a <==> b as u8
+fn e145() = a ? <==> b [ i ]
+fn e146() = - a ==> b
+fn e147() = a ==> - b
+fn e148() = a as u8 ==> b
+fn e149() = a ==> b as u8
+fn e150() = a ? ==> b [ i ]
+fn e151() = - a || b
+fn e152() = a || - b
+fn e153() = a as u8 || b
+fn e154() = a || b as u8
+fn e155() = a ? || b [ i ]
+fn e156() = - a && b
+fn e157() = a && - b
+fn e158() = a as u8 && b
+fn e159() = a && b as u8
+fn e160() = a ? && b [ i ]
+fn e161() = - a < b
+fn e162() = a < - b
+fn e163() = a as u8 < b
+fn e164() = a < b as u8
+fn e165() = a ? < b [ i ]
+fn e166() = - a | b
+fn e167() = a | - b
+fn e168() = a as u8 | b
+fn e169() = a | b as u8
+fn e170() = a ? | b [ i ]
+fn e171() = - a ^ b
+fn e172() = a ^ - b
+fn e173() = a as u8 ^ b
+fn e174() = a ^ b as u8
+fn e175() = a ? ^ b [ i ]
+fn e176() = - a & b
+fn e177() = a & - b
+fn e178() = a as u8 & b
+fn e179() = a & b as u8
+fn e180() = a ? & b [ i ]
+fn e181() = - a << b
+fn e182() = a << - b
+fn e183() = a as u8 << b
+fn e184() = a << b as u8
+fn e185() = a ? << b [ i ]
+fn e186() = - a .. b
+fn e187() = a .. - b
+fn e188() = a as u8 .. b
+fn e189() = a .. b as u8
+fn e190() = a ? .. b [ i ]
+fn e191() = - a + b
+fn e192() = a + - b
+fn e193() = a as u8 + b
+fn e194() = a + b as u8
+fn e195() = a ? + b [ i ]
+fn e196() = - a * b
+fn e197() = a * - b
+fn e198() = a as u8 * b
+fn e199() = a * b as u8
+fn e200() = a ? * b [ i ]
+fn e201() = - a as u8
+fn e202() = - a ?
+fn e203() = * p . len
+fn e204() = &mut a [ i ]
+fn e205() = ! f ( )
+fn e206() = a as u8 as u16
+fn e207() = - - a
+fn e208() = ! ! a
+fn e209() = & a ? as u64
+fn e210() = a . f ( ) ?
+fn e211() = a < b < c
+fn e212() = a == b != c <= d
+fn e213() = a ==> b ==> c

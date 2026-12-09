@@ -1,0 +1,7 @@
+# keel prove names the generic functions no code uses (keel-generics(7), KEEL-027): a generic is
+# proved for each type it is used at, so one used nowhere is not proved at all. `max` is used by
+# a test block, so its instance at u8 is proved, with the six laws of std's Eq and Ord for u8
+# that its bound relies on (KEEL-028); `unused` is not.
+# RUN: %{keel} prove %S/Inputs/unused-generics.kl
+# EXPECT-OUT: proved 9 obligations
+# EXPECT-OUT: not proved: `unused`, which is generic and used nowhere (a generic is proved for each type it is used at)

@@ -1,0 +1,95 @@
+6:14 a + b <= u32.MAX : bool [spec]
+6:14 a + b : int [spec]
+6:14 a : u32 [spec]
+6:18 b : u32 [spec]
+6:23 u32.MAX : u32 [spec]
+6:23 u32 : u32 [spec]
+7:13 result == a + b : bool [spec]
+7:13 result : u32 [spec]
+7:23 a + b : int [spec]
+7:23 a : u32 [spec]
+7:27 b : u32 [spec]
+8:3 a + b : u32
+8:3 a : u32
+8:7 b : u32
+12:14 lo <= hi : bool [spec]
+12:14 lo : i32 [spec]
+12:20 hi : i32 [spec]
+13:13 lo <= result <= hi : bool [spec]
+13:13 lo : i32 [spec]
+13:19 result : i32 [spec]
+13:29 hi : i32 [spec]
+14:13 lo <= x <= hi ==> result == x : bool [spec]
+14:13 lo <= x <= hi : bool [spec]
+14:13 lo : i32 [spec]
+14:19 x : i32 [spec]
+14:24 hi : i32 [spec]
+14:31 result == x : bool [spec]
+14:31 result : i32 [spec]
+14:41 x : i32 [spec]
+15:3 if x < lo { lo } else if x > hi { hi ... : i32
+15:6 x < lo : bool
+15:6 x : i32
+15:10 lo : i32
+15:13 { lo } : i32
+15:15 lo : i32
+15:25 if x > hi { hi } else { x } : i32
+15:28 x > hi : bool
+15:28 x : i32
+15:32 hi : i32
+15:35 { hi } : i32
+15:37 hi : i32
+15:47 { x } : i32
+15:49 x : i32
+19:14 x != i32.MIN : bool [spec]
+19:14 x : i32 [spec]
+19:19 i32.MIN : i32 [spec]
+19:19 i32 : i32 [spec]
+20:13 result >= 0 && (result == x || result... : bool [spec]
+20:13 result >= 0 : bool [spec]
+20:13 result : i32 [spec]
+20:23 0 : i32 [spec]
+20:28 (result == x || result == -x) : bool [spec]
+20:29 result == x || result == -x : bool [spec]
+20:29 result == x : bool [spec]
+20:29 result : i32 [spec]
+20:39 x : i32 [spec]
+20:44 result == -x : bool [spec]
+20:44 result : i32 [spec]
+20:54 -x : i32 [spec]
+20:55 x : i32 [spec]
+21:3 if x < 0 { -x } else { x } : i32
+21:6 x < 0 : bool
+21:6 x : i32
+21:10 0 : i32
+21:12 { -x } : i32
+21:14 -x : i32
+21:15 x : i32
+21:24 { x } : i32
+21:26 x : i32
+23:11 {     io.println_u64(add(40, 2) as u6... : ()
+24:5 io.println_u64(add(40, 2) as u64) : ()
+24:5 io.println_u64 : fn(u64) -> ()
+24:5 io : {not yet typed}
+24:20 add(40, 2) as u64 : u64
+24:20 add(40, 2) : u32
+24:20 add : fn(u32, u32) -> u32
+24:24 40 : u32
+24:28 2 : u32
+25:5 io.println_i64(clamp(150, 0, 100) as ... : ()
+25:5 io.println_i64 : fn(i64) -> ()
+25:5 io : {not yet typed}
+25:20 clamp(150, 0, 100) as i64 : i64
+25:20 clamp(150, 0, 100) : i32
+25:20 clamp : fn(i32, i32, i32) -> i32
+25:26 150 : i32
+25:31 0 : i32
+25:34 100 : i32
+26:5 io.println_i64(abs(-7) as i64) : ()
+26:5 io.println_i64 : fn(i64) -> ()
+26:5 io : {not yet typed}
+26:20 abs(-7) as i64 : i64
+26:20 abs(-7) : i32
+26:20 abs : fn(i32) -> i32
+26:24 -7 : i32
+26:25 7 : i32

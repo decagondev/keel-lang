@@ -1,0 +1,4 @@
+# LEDGER-004: check_ledger.py must reject this broken ledger (fixtures/property_without_law.md).
+# RUN: %{python} %S/check_ledger.py --ledger %S/fixtures/property_without_law.md --laws-dir %S/fixtures/laws --ctest-names %S/fixtures/ctest_names.txt
+# EXPECT-EXIT: 1
+# EXPECT-OUT: LEDGER-004: FIX-006 (line 8): level Property, but no LAW("FIX-006", ...) in the laws dir

@@ -1,0 +1,4 @@
+# LEDGER-003: check_ledger.py must reject this broken ledger (fixtures/law_without_row.md).
+# RUN: %{python} %S/check_ledger.py --ledger %S/fixtures/law_without_row.md --laws-dir %S/fixtures/laws --ctest-names %S/fixtures/ctest_names.txt
+# EXPECT-EXIT: 1
+# EXPECT-OUT: LEDGER-003: LAW("FIX-002") in sample_laws.cpp has no ledger row

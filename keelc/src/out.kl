@@ -1,0 +1,60 @@
+// keelc's output (KEEL-111): bytes built up, then written at the end. An allocation that fails
+// is remembered rather than returned, so the lexer is not threaded with Results; main reports it.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use std.str
+
+/// Bytes, and whether a push failed.
+pub struct Out {
+    pub bytes: Vec<u8>
+    pub failed: bool
+}
+
+impl Out {
+    pub fn new() -> Out = Out { bytes: Vec.new(), failed: false }
+
+    /// One byte.
+    pub fn byte(&mut self, a: &mut SysAlloc, b: u8) {
+        if self.failed { return }
+        let r = self.bytes.push(a, b)
+        if !r.is_ok() { self.failed = true }
+    }
+
+    /// Some bytes.
+    pub fn slice(&mut self, a: &mut SysAlloc, s: &[u8]) {
+        for i in 0..s.len { self.byte(a, s[i]) }
+    }
+
+    /// A string's bytes.
+    pub fn text(&mut self, a: &mut SysAlloc, s: str) {
+        self.slice(a, str.bytes(s))
+    }
+
+    /// n in decimal.
+    pub fn number(&mut self, a: &mut SysAlloc, n: u64) {
+        var buf = [0u8; 20]
+        var m = n
+        var i: usize = 20
+        while i > 0
+            invariant i <= 20
+            decreases i
+        {
+            i = i - 1
+            buf[i] = 48 + (m % 10) as u8
+            m = m / 10
+            if m == 0 { break }
+        }
+        self.slice(a, &buf[i..20])
+    }
+
+    /// The byte's two hex digits, upper case.
+    pub fn hex_byte(&mut self, a: &mut SysAlloc, b: u8) {
+        self.byte(a, hex_digit(b / 16))
+        self.byte(a, hex_digit(b % 16))
+    }
+}
+
+/// The hex digit for d < 16, upper case.
+pub fn hex_digit(d: u8) -> u8
+    requires d < 16
+= if d < 10 { 48 + d } else { 55 + d }

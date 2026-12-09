@@ -1,0 +1,10 @@
+// must_pass: spec functions used in contracts (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+spec fn between(x: int, lo: int, hi: int) -> bool = lo <= x && x <= hi
+
+spec fn square(x: int) -> int = x * x
+
+fn sq(x: u16) -> u32
+    ensures result == square(x)
+    ensures between(result, 0, 4294836225)
+= x as u32 * x as u32

@@ -1,0 +1,5 @@
+# Golden: keel explain (keel-explain(1), KEEL-103): an entry with an example (indented, no
+# fences), one with emphasis (removed), any case, JSON, and the mistakes (exit 2, with a
+# suggestion when exactly one code is closest). READ it after --update.
+# RUN: for c in N0001 V0003 t0001; do %{keel} explain $c; echo "exit $?"; done; %{keel} --diag=json explain V0007; for c in V00003 V003 ""; do %{keel} explain $c 2>&1; echo "exit $?"; done; %{keel} explain V0003 V0004 2>&1; echo "exit $?"
+# EXPECT-OUT-FILE: golden/explain.txt

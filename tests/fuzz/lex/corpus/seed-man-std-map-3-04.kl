@@ -1,0 +1,3 @@
+pub struct HashMap<K: Hash + Copy, V>
+impl<K: Hash + Copy, V> HashMap<K, V>
+pub spec fn view(&self) -> map<K, V>

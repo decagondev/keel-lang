@@ -1,0 +1,3 @@
+# Golden: the canonical form of examples/sum.kl (W2). READ it after --update.
+# RUN: %{parsedump} --print %S/../../../examples/sum.kl
+# EXPECT-OUT-FILE: golden/sum.txt

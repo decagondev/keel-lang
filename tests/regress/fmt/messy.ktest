@@ -1,0 +1,3 @@
+# Golden: keel-fmt(1) LAYOUT applied to a deliberately messy file. READ it after --update.
+# RUN: %{parsedump} --print %S/Inputs/messy.kl
+# EXPECT-OUT-FILE: golden/messy.txt

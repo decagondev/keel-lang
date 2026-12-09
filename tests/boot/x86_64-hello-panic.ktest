@@ -1,0 +1,6 @@
+# KEEL-086 (keel-layout(7) @panic_handler): the hello kernel with a false trusted contract added
+# before it prints. Built with --paranoid, the bounds check it lets through fails, and the
+# kernel's @panic_handler ends QEMU with status 35, before anything is printed.
+# RUN: cp -R %S/../../examples/kernel/hello/. . && printf '\ntrusted fn lie() -> usize\n    ensures result < 1\n= 5\n' >> src/main.kl && sed -i 's/^    serial_init()$/    serial_init()\n    let one: [u8; 1] = [0]\n    let _ = one[lie()]/' src/main.kl && grep -c 'one\[lie()\]' src/main.kl && %{keel} build -q --paranoid && timeout 20 %{qemu_x86_64} -kernel .keel/build/hello-kernel.elf -serial stdio -display none -monitor none -device isa-debug-exit,iobase=0xf4,iosize=0x04; echo "exit $?"
+# EXPECT-OUT: 1
+# EXPECT-OUT: exit 35

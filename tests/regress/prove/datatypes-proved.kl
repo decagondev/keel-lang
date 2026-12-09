@@ -1,0 +1,11 @@
+// KEEL-026 reported structs, enums, `match` and refinement types as not proved (V0011, P1: nothing
+// is skipped); KEEL-040 proves them. Each function here was V0011 and now proves.
+// RUN: %{keel} prove %s; echo "rc=$?"
+// EXPECT-OUT: proved 2 obligations
+// EXPECT-OUT: rc=0
+type Port = u16 where self >= 1024
+struct P { x: u8 }
+enum E { A, B }
+fn f(p: Port) -> u16 ensures result >= 1024 = p
+fn g(p: P) -> u8 ensures result == p.x = p.x
+fn h(e: E) -> u8 ensures result < 2 = match e { A => 0, B => 1 }

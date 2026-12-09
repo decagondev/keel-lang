@@ -1,0 +1,3 @@
+# Golden: the canonical form of examples/max_of.kl (W2). READ it after --update.
+# RUN: %{parsedump} --print %S/../../../examples/max_of.kl
+# EXPECT-OUT-FILE: golden/max_of.txt

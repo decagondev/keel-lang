@@ -1,0 +1,2 @@
+pub trusted fn at<R>(addr: usize) -> &R
+    requires addr != 0 && addr % align_of::<R>() == 0

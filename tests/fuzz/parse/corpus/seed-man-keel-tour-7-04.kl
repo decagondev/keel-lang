@@ -1,0 +1,4 @@
+fn add(a: u32, b: u32) -> u32
+    requires a + b <= u32.MAX // math: this sum never overflows
+    ensures result == a + b
+= a + b

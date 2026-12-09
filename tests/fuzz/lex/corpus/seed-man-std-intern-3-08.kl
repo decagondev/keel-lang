@@ -1,0 +1,5 @@
+pub struct StrMap<V>
+impl<V: Copy> StrMap<V>
+pub spec fn count(&self) -> int
+pub spec fn key(&self, i: int) -> seq<u8>
+pub spec fn value(&self, i: int) -> V

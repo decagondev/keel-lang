@@ -1,0 +1,18 @@
+// A generic's `&[T]` or `&mut [T]` parameter takes its `T` from an array argument (`&mut a` with
+// `a: [u32; 3]`), as a slice of its elements (KEEL-092). Before, the type argument could not be
+// inferred (T0001) and the argument was reported as not `&mut [{error}]`.
+// RUN: %{keel} check %s; echo "rc=$?"
+// EXPECT-OUT: rc=0
+fn first<T: Copy>(a: &[T]) -> T
+    requires a.len > 0
+= a[0]
+
+fn set_all<T: Copy>(a: &mut [T], v: T) {}
+
+fn main() {
+    var a = [3u32, 1, 2]
+    let x = first(&a)
+    set_all(&mut a, 7)
+    let b = [true, false]
+    let y = first(&b)
+}

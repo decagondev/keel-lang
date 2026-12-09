@@ -1,0 +1,39 @@
+// std.mmio(3) (KEEL-085): a Reg is a u8, u16, u32 or u64 register, written out: any other type,
+// a type parameter of the program's included, is T0001 at the type argument. A program cannot make
+// one: a `Reg` literal is T0001. Good registers are accepted: `Good` checks.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 24:12
+// EXPECT-CODE: T0001 @ 25:12
+// EXPECT-CODE: T0001 @ 26:12
+// EXPECT-CODE: T0001 @ 27:12
+// EXPECT-CODE: T0001 @ 31:12
+// EXPECT-CODE: T0001 @ 35:23
+use std.mmio.{Reg}
+
+@repr(C)
+struct Good {
+    a: Reg<u8>,
+    b: Reg<u16>,
+    c: Reg<u32>,
+    d: Reg<u64>,
+}
+
+@repr(C)
+struct Bad {
+    e: Reg<bool>,
+    f: Reg<i32>,
+    g: Reg<usize>,
+    h: Reg<[u8; 4]>,
+}
+
+struct Generic<T> {
+    r: Reg<T>,
+}
+
+fn make() {
+    let r: Reg<u32> = Reg {}
+}
+
+fn main() {
+}

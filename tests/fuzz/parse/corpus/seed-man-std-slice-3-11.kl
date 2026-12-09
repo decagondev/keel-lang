@@ -1,0 +1,9 @@
+use std.slice
+
+fn median(a: &mut [u32]) -> u32
+    requires a.len > 0
+    ensures slice.sorted(a) && slice.is_permutation(a, old(*a))
+{
+    slice.sort(a)
+    a[a.len / 2]
+}

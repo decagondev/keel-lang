@@ -1,0 +1,6 @@
+struct Point { x: u32, y: u32 }
+
+impl Hash for Point {
+    fn hash(&self) -> u64 = (self.x as u64) * 1000003 + self.y as u64
+    fn same(&self, other: &Self) -> bool = self.x == other.x && self.y == other.y
+}

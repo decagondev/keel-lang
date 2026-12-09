@@ -1,0 +1,6 @@
+# PROOF-001 (KEEL-038) for std.map's corpus file must_pass/map.kl (KEEL-095). The proof cache is
+# transparent, cold, warm and uncached, human and JSON. Apart from cache-must_pass.ktest so that
+# each fits ktest's per-command limit under ASan and under the whole suite's load: every program
+# that uses std.map proves its instances (KEEL-132 split the map's files three ways).
+# RUN: sh %S/cache.sh %{keel} %S/must_pass/map.kl
+# EXPECT-OUT: same output in 2 cold, warm and uncached runs

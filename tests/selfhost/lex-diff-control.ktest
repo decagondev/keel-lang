@@ -1,0 +1,26 @@
+# KEEL-111, KEEL-112, KEEL-113, KEEL-136, KEEL-138: the differential is not vacuous. A "front end" that prints nothing
+# differs on every file, at every stage, and lexdiff.py says so and fails; the C++ tools themselves
+# (behind a wrapper that drops the stage argument; for hir, `keel check --dump-hir` with its
+# diagnostics cut) differ on none. The bench gate fails a run over its
+# limit, and the history check refuses a run recorded over its gate. Over the corpus's first 300
+# files and every edge: the whole corpus at four stages took over 900 s in a sanitized build.
+# RUN: L=%S/../../tools/selfhost/lexdiff.py; printf '#!/bin/sh\nshift\nexec "$0.real" "$@"\n' > %t/lexdump; cp %t/lexdump %t/frontdump; cp %t/lexdump %t/namedump; cp %t/lexdump %t/typedump; ln -s %{lexdump} %t/lexdump.real; ln -s %{frontdump} %t/frontdump.real; ln -s %{namedump} %t/namedump.real; ln -s %{typedump} %t/typedump.real; chmod +x %t/lexdump %t/frontdump %t/namedump %t/typedump; for st in lex parse resolve check; do ref=%{lexdump}; w=lexdump; [ $st = parse ] && ref=%{frontdump} && w=frontdump; [ $st = resolve ] && ref=%{namedump} && w=namedump; [ $st = check ] && ref=%{typedump} && w=typedump; %{python} $L --ref $ref --new /bin/true --stage $st diff --files 300 --mutations 3 > %t/out; s=$?; head -1 %t/out | sed 's/^[0-9]* files/N files/; s/: [0-9]* differ/: M differ/'; echo "$st exit $s"; %{python} $L --ref $ref --new %t/$w --stage $st diff --files 300 --mutations 3 | sed 's/^[0-9]* files/N files/'; done; printf '#!/bin/sh\nshift 3\n"$0.real" check --dump-hir "$@" | sed "/^\\(error\\|warning\\)\\[/,\\$d"\n' > %t/keel; ln -s %{keel} %t/keel.real; chmod +x %t/keel; %{python} $L --ref %{keel} --new /bin/true --stage hir diff --files 300 --mutations 3 > %t/out; s=$?; head -1 %t/out | sed 's/^[0-9]* files/N files/; s/: [0-9]* differ/: M differ/'; echo "hir exit $s"; %{python} $L --ref %{keel} --new %t/keel --stage hir diff --files 300 --mutations 3 | sed 's/^[0-9]* files/N files/'; %{python} $L --ref %{lexdump} --new %t/lexdump bench --rounds 1 --repeat 1 --max-ratio 0.01 > /dev/null 2> %t/err; echo "bench exit $?"; sed 's/is [0-9.]*x/is Rx/' %t/err; printf '[{"date": "2026-11-28", "keel": "k", "cc": "c", "files": 1, "tokens": 1, "cpp_s": 1, "keel_s": 3, "ratio": 3, "max_ratio": 2}]' > %t/h.json; %{python} $L validate %t/h.json 2>&1; echo "validate exit $?"
+# EXPECT-OUT: N files, 20 edges and 3 mutations (seed 1): M differ
+# EXPECT-OUT: lex exit 1
+# EXPECT-OUT: N files, 20 edges and 3 mutations (seed 1): 0 differ
+# EXPECT-OUT: N files, 20 edges and 3 mutations (seed 1): M differ
+# EXPECT-OUT: parse exit 1
+# EXPECT-OUT: N files, 20 edges and 3 mutations (seed 1): 0 differ
+# EXPECT-OUT: N files, 44 edges and 3 mutations (seed 1): M differ
+# EXPECT-OUT: resolve exit 1
+# EXPECT-OUT: N files, 44 edges and 3 mutations (seed 1): 0 differ
+# EXPECT-OUT: N files, 66 edges and 3 mutations (seed 1): M differ
+# EXPECT-OUT: check exit 1
+# EXPECT-OUT: N files, 66 edges and 3 mutations (seed 1): 0 differ
+# EXPECT-OUT: N files, 71 edges and 3 mutations (seed 1): M differ
+# EXPECT-OUT: hir exit 1
+# EXPECT-OUT: N files, 71 edges and 3 mutations (seed 1): 0 differ
+# EXPECT-OUT: bench exit 1
+# EXPECT-OUT: keelc lex is Rx the C++ lexer, over the 0.01x gate
+# EXPECT-OUT: run 0: over its gate, so it should not have been recorded
+# EXPECT-OUT: validate exit 1

@@ -1,0 +1,6 @@
+# PROOF-002 (KEEL-035) for std.intern's corpus file, must_pass/intern.kl (KEEL-128): `keel prove`
+# prints the same with -j1 and -j16, with and without --fail-fast, human and JSON. Apart from
+# determinism-must_pass.ktest for ktest's per-command limit: the file proves std.intern, std.map
+# and std.str.
+# RUN: sh %S/determinism.sh %{keel} %S/must_pass/intern.kl
+# EXPECT-OUT: same output in 4 runs

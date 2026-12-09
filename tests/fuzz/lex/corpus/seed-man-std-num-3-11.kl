@@ -1,0 +1,6 @@
+use std.num
+
+fn average(a: u32, b: u32) -> u32 = match num.checked_add(a, b) {
+    Some(s) => s / 2
+    None => a / 2 + b / 2
+}

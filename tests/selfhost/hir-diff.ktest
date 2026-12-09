@@ -1,0 +1,12 @@
+# KEEL-138 (docs/architecture/13-bootstrap.md section 11): keelc/'s lowering, written in Keel and
+# proven, lowers every clean program as the C++ lowering does (`keel check --dump-hir`): each .kl in
+# the repository and each lex and parse fuzz seed as the root of a program, its std modules read
+# from std/; the lexer's, resolver's and checker's fixed inputs, fixed inputs for lowering
+# (lexdiff.py HIR_EDGES: chains and for loops, `?`, patterns, invariants, generics and impls,
+# quantifiers and seq, layouts, asm, tests and laws, and generic instances nested 31 and 32 deep),
+# and 2000 seeded random edits: every function, const and predicate, every generic and impl
+# instance, every expression, pattern, local and layout, in order. A program with errors, before or
+# during lowering, has no HIR on either side.
+# RUN: %{python} %S/../../tools/selfhost/lexdiff.py --ref %{keel} --new %{keelc} --stage hir diff --mutations 2000 --seed 138 > %t/out; s=$?; sed 's/^[0-9]* files/N files/' %t/out; echo "exit $s"
+# EXPECT-OUT: N files, 71 edges and 2000 mutations (seed 138): 0 differ
+# EXPECT-OUT: exit 0

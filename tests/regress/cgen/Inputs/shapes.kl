@@ -1,0 +1,31 @@
+// The input of tests/regress/cgen/shapes.ktest (KEEL-057).
+use std.io
+
+struct Point {
+    x: i32
+    y: i32
+}
+
+enum Shape {
+    Circle(u32)
+    Rect(u32, u32)
+    Dot
+}
+
+fn area(s: Shape) -> u32
+    requires match s { Rect(w, h) => w <= 1000 && h <= 1000, _ => true }
+= match s {
+    Circle(r) => r,
+    Rect(w, h) if w == h => w * w,
+    Rect(w, h) => w * h,
+    Dot => 0,
+}
+
+fn main() {
+    var p = Point { x: 1, y: 2 }
+    p.y = 3
+    let s = Shape.Rect(2, 3)
+    if s != Shape.Dot && p.y == 3 {
+        io.println_u64(area(s) as u64)
+    }
+}

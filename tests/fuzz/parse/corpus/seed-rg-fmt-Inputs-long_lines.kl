@@ -1,0 +1,19 @@
+fn clamp_window(position_in_ring: u64, number_of_slots: u64, lowest_allowed: u64, highest_allowed: u64) -> u64 = position_in_ring
+fn checked(first_operand: u64, second_operand: u64) -> bool
+    requires first_operand < 1000000 && second_operand < 1000000 && first_operand != second_operand + 1
+= first_operand + second_operand < 2000000 && first_operand * 2 < 3000000 || second_operand == 0 || first_operand == 7
+fn table() -> [u64; 12] = [100000000, 200000000, 300000000, 400000000, 500000000, 600000000, 700000000, 800000000, 900000000, 1000000000, 1100000000, 1200000000]
+fn main() {
+    let w = clamp_window(checked_value_for_the_ring_position(1, 2), 8, minimum_value_allowed(), 70000) // stays at the end
+    let named_but_long_string = "a string that is long enough on its own to go past the hundredth column, so it stays"
+}
+fn checked_value_for_the_ring_position(a: u64, b: u64) -> u64 = a
+fn minimum_value_allowed() -> u64 = 0
+struct Pair<A, B> {
+    a: A
+    b: B
+}
+fn keyed(entries_by_position_in_ring: Pair<u64, u64>, fallback_entries_for_ring: Pair<u64, u64>, extra: u64) -> u64 = extra
+fn pick(a: u64, b: u64) -> u64 = if a < b { a } else if a == b { b } else { checked_value_for_the_ring_position(a, b) }
+fn short() -> u64 = checked_value_for_the_ring_position(1, 2) + minimum_value_allowed() + 3 // this comment is past 100
+fn total() -> u64 = minimum_value_allowed() + minimum_value_allowed() + minimum_value_allowed() + minimum_value_allowed() + minimum_value_allowed()

@@ -1,0 +1,6 @@
+# keel-functions(7) BUILT-INS: a panic that is reached prints `panic: <msg>` on stderr and exits
+# 101 (keel_rt.c). What was printed before it is kept. (KEEL-044)
+# RUN: %{keel} run %S/Inputs/panic.kl 2>&1
+# EXPECT-EXIT: 101
+# EXPECT-OUT: panic: too big
+# EXPECT-OUT: before

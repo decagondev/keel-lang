@@ -1,0 +1,10 @@
+a + b <= u32.MAX  =>  ((a + b) <= (u32.MAX))
+result == a + b  =>  (result == (a + b))
+a + b  =>  (a + b)
+lo <= hi  =>  (lo <= hi)
+lo <= result <= hi  =>  (lo <= result <= hi)
+lo <= x <= hi ==> result == x  =>  ((lo <= x <= hi) ==> (result == x))
+if x < lo { lo } else if x > hi { hi } else { x }  =>  if…
+x != i32.MIN  =>  (x != (i32.MIN))
+result >= 0 && (result == x || result == -x)  =>  ((result >= 0) && ((result == x) || (result == (-x))))
+if x < 0 { -x } else { x }  =>  if…

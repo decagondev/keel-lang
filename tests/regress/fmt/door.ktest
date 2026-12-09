@@ -1,0 +1,3 @@
+# Golden: the canonical form of examples/door.kl (W3). READ it after --update.
+# RUN: %{parsedump} --print %S/../../../examples/door.kl
+# EXPECT-OUT-FILE: golden/door.txt

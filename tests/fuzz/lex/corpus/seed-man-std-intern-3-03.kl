@@ -1,0 +1,5 @@
+pub fn Interner.new<A: Alloc>(a: &mut A) -> Result<Interner, AllocError>
+    ensures match result { Ok(t) => t.count() == 0, Err(_) => true }
+
+pub fn len(&self) -> usize
+    ensures result == self.count()

@@ -1,0 +1,643 @@
+// keelc's lexer (KEEL-111): UTF-8 source to tokens, comments and diagnostics, the C++ lexer
+// (compiler/lex/src/lex.cpp) ported function for function, and diffed against it on every .kl
+// file in the repo and the fuzz corpus (tests/selfhost). keel-lexical(7) is the spec; where this
+// and it disagree, the manual wins and both lexers have a bug.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use token.{Kind, Token, keyword, same}
+use text.{
+    at,
+    is_alpha,
+    is_digit,
+    is_alnum,
+    hex_value,
+    is_punct_start,
+    decode_utf8,
+    is_forbidden_control,
+    Complaint,
+    complain,
+    complaint_message,
+    complaint_help,
+    escape,
+    escape_message,
+    is_fine
+}
+use literal.{IntLit, parse_int, prefix_base, suffix_of, suffix_name, suffix_bits}
+use diag.{Diags}
+
+/// A `//` comment (not `///`, which is a Doc token), from `//` to the end of its line. `own_line`:
+/// only blanks before it on its line. keel fmt keeps them (keel-fmt(1)).
+pub struct Comment {
+    pub lo: usize
+    pub hi: usize
+    pub own_line: bool
+} invariant lo <= hi
+
+/// A lexer's state over one file. The file itself is passed to every method.
+pub struct Lexer {
+    pub pos: usize
+    nl: bool
+    text_start: usize // after any byte order mark
+    pub tokens: Vec<Token>
+    pub comments: Vec<Comment>
+    pub failed: bool // a push failed: out of memory
+} invariant text_start <= pos
+
+impl Lexer {
+    pub fn new() -> Lexer
+        ensures result.pos == 0
+    = Lexer {
+        pos: 0,
+        nl: false,
+        text_start: 0,
+        tokens: Vec.new(),
+        comments: Vec.new(),
+        failed: false
+    }
+
+    /// Lexes the whole of src: its tokens, ending with Eof, and its comments; diagnostics go to d.
+    pub fn run(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8])
+        requires self.pos == 0 && src.len < 4294967295 // the C++ asserts the same: a Span's u32
+    {
+        if src.len >= 3 && src[0] == 239 && src[1] == 187 && src[2] == 191 {
+            self.pos = 3 // byte order mark: trivia
+            self.text_start = 3
+        }
+        while self.pos < src.len
+            invariant self.text_start <= self.pos
+            decreases src.len - self.pos
+        {
+            self.step(a, d, src)
+        }
+        let end = self.pos
+        self.emit(a, src, Kind.Eof, end)
+    }
+
+    fn line_ends_at(src: &[u8], i: usize) -> bool
+        ensures result == (
+            i >= src.len || src[i] == 10 || (src[i] == 13 && i + 1 < src.len && src[i + 1] == 10)
+        )
+    = i >= src.len || src[i] == 10 || (src[i] == 13 && at(src, i + 1) == 10)
+
+    /// A token from pos to end; pos moves past it.
+    fn emit(&mut self, a: &mut SysAlloc, src: &[u8], kind: Kind, end: usize)
+        requires self.pos <= end
+        ensures self.pos == end
+    {
+        let first_column = self.pos == self.text_start ||
+            (self.pos > 0 && self.pos - 1 < src.len && src[self.pos - 1] == 10)
+        let t = Token {
+            kind: kind,
+            lo: self.pos,
+            hi: end,
+            nl_before: self.nl,
+            first_column: first_column
+        }
+        let r = self.tokens.push(a, t)
+        if !r.is_ok() { self.failed = true }
+        self.nl = false
+        self.pos = end
+    }
+
+    fn step(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8])
+        requires self.pos < src.len && src.len < 4294967295
+        ensures self.pos > old(self.pos) && self.pos <= src.len
+    {
+        let c = src[self.pos]
+        let next = at(src, self.pos + 1)
+        if c == 32 || c == 9 { self.pos = self.pos + 1 } else if c == 10 {
+            self.nl = true
+            self.pos = self.pos + 1
+        } else if c == 13 && next == 10 {
+            self.nl = true
+            self.pos = self.pos + 2
+        } else if c == 47 &&
+            next == 47 { self.comment(a, d, src) } else if c == 98 &&
+            next == 39 { self.byte_literal(a, d, src) } else if is_alpha(
+                c
+            ) { self.word(a, src) } else if is_digit(
+                c
+            ) { self.number(a, d, src) } else if c == 34 { self.string_literal(a, d, src) } else if is_punct_start(
+                c
+            ) { self.punct(a, src) } else { self.error_run(a, d, src) }
+    }
+
+    /// Can a token or trivia start at i? Error runs stop there.
+    fn can_start(src: &[u8], i: usize) -> bool
+        requires i < src.len
+    {
+        let c = src[i]
+        c == 32 ||
+            c == 9 ||
+            c == 10 ||
+            (c == 13 && at(src, i + 1) == 10) ||
+            is_alnum(c) ||
+            c == 34 ||
+            is_punct_start(c)
+    }
+
+    /// An L0001 about the character at [lo, hi): the complaint's message and help.
+    fn report_char(a: &mut SysAlloc, d: &mut Diags, src: &[u8], lo: usize, hi: usize)
+        requires lo < hi && hi <= src.len
+    {
+        let c = complain(src, lo)
+        d.begin(a, "L0001", lo, hi)
+        complaint_message(d, a, c, &src[lo..hi])
+        d.end(a)
+        let help = complaint_help(c)
+        if help.len > 0 {
+            d.help(a)
+            d.out.text(a, help)
+            d.end(a)
+        }
+    }
+
+    /// A character inside a comment or literal: a forbidden one is reported. Its length.
+    fn check_char(a: &mut SysAlloc, d: &mut Diags, src: &[u8], i: usize) -> usize
+        requires i < src.len
+        ensures result >= 1 && i + result <= src.len
+    {
+        let c = decode_utf8(src, i)
+        if !c.ok ||
+            is_forbidden_control(c.cp) ||
+            c.cp == 13 { Lexer.report_char(a, d, src, i, i + c.len) }
+        c.len
+    }
+
+    fn comment(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8])
+        requires self.pos + 1 < src.len
+        ensures self.pos > old(self.pos) && self.pos <= src.len
+    {
+        var end = self.pos + 2
+        while !Lexer.line_ends_at(src, end)
+            invariant self.pos + 2 <= end && end <= src.len
+            decreases src.len - end
+        {
+            end = end + Lexer.check_char(a, d, src, end)
+        }
+        let doc = at(src, self.pos + 2) == 47 && at(src, self.pos + 3) != 47
+        if doc {
+            self.emit(a, src, Kind.Doc, end)
+            return
+        }
+        var before = self.pos // nothing but blanks before it on its line?
+        while before > 0 && (src[before - 1] == 32 || src[before - 1] == 9)
+            invariant before <= self.pos
+            decreases before
+        {
+            before = before - 1
+        }
+        let own = before == 0 || src[before - 1] == 10
+        let r = self.comments.push(a, Comment { lo: self.pos, hi: end, own_line: own })
+        if !r.is_ok() { self.failed = true }
+        self.pos = end // trivia
+    }
+
+    fn word(&mut self, a: &mut SysAlloc, src: &[u8])
+        requires self.pos < src.len
+        ensures self.pos > old(self.pos) && self.pos <= src.len
+    {
+        var end = self.pos + 1
+        while end < src.len && is_alnum(src[end])
+            invariant self.pos < end && end <= src.len
+            decreases src.len - end
+        {
+            end = end + 1
+        }
+        let w = &src[self.pos..end]
+        if w.len == 1 && w[0] == 95 { self.emit(a, src, Kind.Underscore, end) } else {
+            match keyword(w) {
+                Some(k) => self.emit(a, src, k, end)
+                None => self.emit(a, src, Kind.Ident, end)
+            }
+        }
+    }
+
+    /// The longest operator or delimiter at pos (keel-lexical(7)).
+    fn punct(&mut self, a: &mut SysAlloc, src: &[u8])
+        requires self.pos < src.len && src.len < 4294967295 && is_punct_start(src[self.pos])
+        ensures self.pos > old(self.pos) && self.pos <= src.len
+    {
+        let p = self.pos
+        let c = src[p]
+        let c1 = at(src, p + 1)
+        let c2 = at(src, p + 2)
+        let c3 = at(src, p + 3)
+        if c == 43 { // +
+            if c1 == 37 { self.emit(a, src, Kind.PlusWrap, p + 2) } else if c1 == 61 { self.emit(a, src, Kind.PlusEq, p + 2) } else { self.emit(a, src, Kind.Plus, p + 1) }
+        } else if c == 45 { // -
+            if c1 == 37 { self.emit(a, src, Kind.MinusWrap, p + 2) } else if c1 == 61 { self.emit(a, src, Kind.MinusEq, p + 2) } else if c1 == 62 { self.emit(a, src, Kind.Arrow, p + 2) } else { self.emit(a, src, Kind.Minus, p + 1) }
+        } else if c == 42 { // *
+            if c1 == 37 { self.emit(a, src, Kind.StarWrap, p + 2) } else if c1 == 61 { self.emit(a, src, Kind.StarEq, p + 2) } else { self.emit(a, src, Kind.Star, p + 1) }
+        } else if c == 47 { // /
+            if c1 == 61 { self.emit(a, src, Kind.SlashEq, p + 2) } else { self.emit(a, src, Kind.Slash, p + 1) }
+        } else if c == 37 { // %
+            if c1 == 61 { self.emit(a, src, Kind.PercentEq, p + 2) } else { self.emit(a, src, Kind.Percent, p + 1) }
+        } else if c == 61 { // =
+            if c1 == 61 &&
+                c2 == 62 { self.emit(a, src, Kind.Implies, p + 3) } else if c1 == 61 { self.emit(a, src, Kind.EqEq, p + 2) } else if c1 == 62 { self.emit(a, src, Kind.FatArrow, p + 2) } else { self.emit(a, src, Kind.Eq, p + 1) }
+        } else if c == 33 { // !
+            if c1 == 61 { self.emit(a, src, Kind.NotEq, p + 2) } else { self.emit(a, src, Kind.Bang, p + 1) }
+        } else if c == 60 { // <
+            if c1 == 61 &&
+                c2 == 61 &&
+                c3 == 62 { self.emit(a, src, Kind.Iff, p + 4) } else if c1 == 60 &&
+                c2 == 61 { self.emit(a, src, Kind.ShlEq, p + 3) } else if c1 == 60 { self.emit(a, src, Kind.Shl, p + 2) } else if c1 == 61 { self.emit(a, src, Kind.LtEq, p + 2) } else { self.emit(a, src, Kind.Lt, p + 1) }
+        } else if c == 62 { // >
+            if c1 == 62 &&
+                c2 == 61 { self.emit(a, src, Kind.ShrEq, p + 3) } else if c1 == 62 { self.emit(a, src, Kind.Shr, p + 2) } else if c1 == 61 { self.emit(a, src, Kind.GtEq, p + 2) } else { self.emit(a, src, Kind.Gt, p + 1) }
+        } else if c == 38 { // &
+            if c1 == 38 { self.emit(a, src, Kind.AndAnd, p + 2) } else if c1 == 61 { self.emit(a, src, Kind.AmpEq, p + 2) } else { self.emit(a, src, Kind.Amp, p + 1) }
+        } else if c == 124 { // |
+            if c1 == 124 { self.emit(a, src, Kind.OrOr, p + 2) } else if c1 == 61 { self.emit(a, src, Kind.PipeEq, p + 2) } else { self.emit(a, src, Kind.Pipe, p + 1) }
+        } else if c == 94 { // ^
+            if c1 == 61 { self.emit(a, src, Kind.CaretEq, p + 2) } else { self.emit(a, src, Kind.Caret, p + 1) }
+        } else if c == 46 { // .
+            if c1 == 46 &&
+                c2 == 61 { self.emit(a, src, Kind.DotDotEq, p + 3) } else if c1 == 46 { self.emit(a, src, Kind.DotDot, p + 2) } else { self.emit(a, src, Kind.Dot, p + 1) }
+        } else if c == 58 { // :
+            if c1 == 58 { self.emit(a, src, Kind.ColonColon, p + 2) } else { self.emit(a, src, Kind.Colon, p + 1) }
+        } else if c == 44 { self.emit(a, src, Kind.Comma, p + 1) } else if c == 59 { self.emit(a, src, Kind.Semi, p + 1) } else if c == 64 { self.emit(a, src, Kind.At, p + 1) } else if c == 63 { self.emit(a, src, Kind.Question, p + 1) } else if c == 40 { self.emit(a, src, Kind.LParen, p + 1) } else if c == 41 { self.emit(a, src, Kind.RParen, p + 1) } else if c == 91 { self.emit(a, src, Kind.LBracket, p + 1) } else if c == 93 { self.emit(a, src, Kind.RBracket, p + 1) } else if c == 123 { self.emit(a, src, Kind.LBrace, p + 1) } else { self.emit(a, src, Kind.RBrace, p + 1) }
+    }
+
+    /// Characters that cannot start a token, as one Error token and one diagnostic.
+    fn error_run(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8])
+        requires self.pos < src.len
+        ensures self.pos > old(self.pos) && self.pos <= src.len
+    {
+        let start = self.pos
+        let first = complain(src, start)
+        let first_len = decode_utf8(src, start).len
+        var end = start + first_len // the character that brought us here, whatever follows
+        var count: u64 = 1
+        while end < src.len && !Lexer.can_start(src, end)
+            invariant start < end && end <= src.len && count >= 1
+            decreases src.len - end
+        {
+            end = end + decode_utf8(src, end).len
+            if count < u64.MAX { count = count + 1 }
+        }
+        d.begin(a, "L0001", start, end)
+        complaint_message(d, a, first, &src[start..start + first_len])
+        d.end(a)
+        if count > 1 {
+            d.note(a)
+            d.out.text(a, "followed by ")
+            d.out.number(a, count - 1)
+            d.out.text(a, if count > 2 { " more characters" } else { " more character" })
+            d.out.text(a, " that cannot start a token")
+            d.end(a)
+        }
+        let help = complaint_help(first)
+        if help.len > 0 {
+            d.help(a)
+            d.out.text(a, help)
+            d.end(a)
+        }
+        self.emit(a, src, Kind.Error, end)
+    }
+
+    /// An integer literal: the whole alphanumeric run is one token; the first broken rule is
+    /// reported, and a well-formed one with a suffix is checked against its type's range.
+    fn number(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8])
+        requires self.pos < src.len && src.len < 4294967295
+        ensures self.pos > old(self.pos) && self.pos <= src.len
+    {
+        var end = self.pos + 1
+        while end < src.len && is_alnum(src[end])
+            invariant self.pos < end && end <= src.len
+            decreases src.len - end
+        {
+            end = end + 1
+        }
+        let start = self.pos
+        let well_formed = Lexer.rules_hold(a, d, src, start, end)
+        self.emit(a, src, Kind.Int, end)
+        if well_formed { Lexer.range_check(a, d, &src[start..end], start, end) }
+    }
+
+    /// The literal at src[pos..end] keeps every rule; the first it breaks is reported.
+    fn rules_hold(a: &mut SysAlloc, d: &mut Diags, src: &[u8], pos: usize, end: usize) -> bool
+        requires pos < end && end <= src.len && src.len < 4294967295
+    {
+        let run = &src[pos..end]
+        var base: u32 = 10
+        var first: usize = 0
+        if run.len >= 2 && run[0] == 48 {
+            let p = run[1]
+            if p == 88 || p == 79 || p == 66 { // X O B
+                d.begin(a, "L0001", pos + 1, pos + 2)
+                d.out.text(a, "integer prefixes are lowercase")
+                d.end(a)
+                d.help(a)
+                d.out.text(a, "write `0")
+                d.out.byte(a, p + 32)
+                d.out.text(a, "`")
+                d.end(a)
+                return false
+            }
+            if prefix_base(p) != 0 {
+                base = prefix_base(p)
+                first = 2
+            }
+        }
+        let last = Lexer.body_end(run, base, first)
+        if !Lexer.digits_hold(a, d, run, pos, base, first, last) { return false }
+        Lexer.suffix_holds(a, d, run, pos, last)
+    }
+
+    /// Where the digits and underscores after `first` end.
+    fn body_end(run: &[u8], base: u32, first: usize) -> usize
+        requires first <= run.len
+        ensures first <= result && result <= run.len
+    {
+        var last = first
+        while last < run.len
+            invariant first <= last && last <= run.len
+            decreases run.len - last
+        {
+            let c = run[last]
+            let body = c == 95 || (if base == 16 { hex_value(c) >= 0 } else { is_digit(c) })
+            if !body { break }
+            last = last + 1
+        }
+        last
+    }
+
+    /// The digits in run[first..last]: some, underscores between them, each valid for the base,
+    /// no leading zero in decimal.
+    fn digits_hold(
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        run: &[u8],
+        pos: usize,
+        base: u32,
+        first: usize,
+        last: usize
+    ) -> bool
+        requires first <= last && last <= run.len && run.len >= 1 && (first == 0 || first == 2)
+        requires first == 2 ==> run.len >= 2
+        requires pos + run.len < 4294967295 && (base == 2 || base == 8 || base == 10 || base == 16)
+    {
+        if first == last {
+            d.begin(a, "L0001", pos, pos + 2)
+            d.out.text(a, "expected digits after `")
+            d.out.slice(a, &run[0..(if run.len >= 2 { 2 } else { run.len })]) // a prefix: two
+            d.out.text(a, "`")
+            d.end(a)
+            return false
+        }
+        for k in first..last {
+            let c = run[k]
+            if c == 95 && (k == first || k + 1 == last || run[k + 1] == 95) {
+                d.plain(a, "L0001", pos + k, pos + k + 1, "`_` must be between two digits")
+                return false
+            }
+            if c != 95 && hex_value(c) >= base as i32 {
+                d.begin(a, "L0001", pos + k, pos + k + 1)
+                d.out.text(a, "`")
+                d.out.byte(a, c)
+                d.out.text(
+                    a,
+                    if base == 2 { "` is not a binary digit" } else { "` is not an octal digit" }
+                )
+                d.end(a)
+                return false
+            }
+        }
+        if base == 10 && run[0] == 48 && last > 1 {
+            d.helped(
+                a,
+                "L0001",
+                pos,
+                pos + last,
+                "integer literal with a leading zero",
+                "write it without the zero, or use `0o` for octal"
+            )
+            return false
+        }
+        true
+    }
+
+    /// What follows the digits is nothing or a known suffix.
+    fn suffix_holds(a: &mut SysAlloc, d: &mut Diags, run: &[u8], pos: usize, last: usize) -> bool
+        requires last <= run.len && pos + run.len < 4294967295
+    {
+        let suffix = &run[last..run.len]
+        if suffix.len > 0 && suffix_of(suffix) < 0 {
+            d.begin(a, "L0001", pos + last, pos + run.len)
+            d.out.text(a, "unknown integer suffix `")
+            d.out.slice(a, suffix)
+            d.out.text(a, "`")
+            d.end(a)
+            d.help(a)
+            d.out.text(a, "suffixes are u8 u16 u32 u64 usize i8 i16 i32 i64 isize")
+            d.end(a)
+            return false
+        }
+        true
+    }
+
+    /// A suffixed literal's value against its type: 2^bits - 1 unsigned, 2^(bits-1) signed, so that
+    /// `-128i8` lexes (keel-lexical(7) INTEGER LITERALS). L0004 when it does not fit.
+    fn range_check(a: &mut SysAlloc, d: &mut Diags, t: &[u8], lo: usize, hi: usize)
+        requires lo <= hi
+    {
+        let lit = parse_int(t)
+        if lit.suffix < 0 {
+            return // unsuffixed: any size here; the type checker decides
+        }
+        let bits = suffix_bits(lit.suffix)
+        let signed = lit.suffix >= 5
+        let limit: u64 = if signed { if bits == 8 { 128 } else if bits == 16 { 32768 } else if bits == 32 { 2147483648 } else { 9223372036854775808 } } else if bits == 8 { 255 } else if bits == 16 { 65535 } else if bits == 32 { 4294967295 } else { u64.MAX }
+        let base = lit.base as u64
+        var value: u64 = 0
+        var too_big = false
+        for i in lit.lo..lit.hi {
+            let c = t[i]
+            if c != 95 {
+                let h = hex_value(c)
+                let digit: u64 = if h >= 0 { h as u64 } else { 0 }
+                if value > (u64.MAX - digit) / base {
+                    too_big = true
+                    break
+                }
+                value = value * base + digit
+            }
+        }
+        if too_big || value > limit {
+            let name = suffix_name(lit.suffix)
+            d.begin(a, "L0004", lo, hi)
+            d.out.text(a, "`")
+            d.out.slice(a, t)
+            d.out.text(a, "` does not fit `")
+            d.out.text(a, name)
+            d.out.text(a, "`")
+            d.end(a)
+            d.help(a)
+            d.out.text(a, "`")
+            d.out.text(a, name)
+            d.out.text(a, "` holds ")
+            if signed {
+                d.out.text(a, "-")
+                d.out.number(a, limit)
+                d.out.text(a, "..=")
+                d.out.number(a, limit - 1)
+            } else {
+                d.out.text(a, "0..=")
+                d.out.number(a, limit)
+            }
+            d.end(a)
+        }
+    }
+
+    /// A literal's content up to `close` or the end of the line; where it stopped, and whether
+    /// anything in it was reported.
+    fn literal_body(
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        start: usize,
+        close: u8,
+        byte_mode: bool,
+        was_bad: bool
+    ) -> Body
+        requires start <= src.len
+        ensures start <= result.at && result.at <= src.len
+    {
+        var i = start
+        var bad = was_bad
+        while !Lexer.line_ends_at(src, i) && src[i] != close
+            invariant start <= i && i <= src.len
+            decreases src.len - i
+        {
+            if src[i] == 92 {
+                let e = escape(src, i, byte_mode)
+                if e.len == 1 { // `\` at the end of the line: the literal is unterminated (L0002)
+                    i = i + 1
+                    bad = true
+                    break
+                }
+                if !is_fine(e.error) {
+                    d.begin(a, "L0003", i, i + e.len)
+                    d.out.text(a, "invalid escape: ")
+                    d.out.text(a, escape_message(e.error))
+                    d.end(a)
+                    bad = true
+                }
+                i = i + e.len
+            } else {
+                let before = d.errors
+                i = i + Lexer.check_char(a, d, src, i)
+                bad = bad || d.errors != before
+            }
+        }
+        Body { at: i, bad: bad }
+    }
+
+    fn unterminated(
+        &mut self,
+        a: &mut SysAlloc,
+        d: &mut Diags,
+        src: &[u8],
+        end: usize,
+        string: bool
+    )
+        requires self.pos < end
+        ensures self.pos == end
+    {
+        d.begin(a, "L0002", self.pos, end)
+        d.out.text(a, if string { "unterminated string" } else { "unterminated byte literal" })
+        d.end(a)
+        d.label(a, self.pos, self.pos + 1)
+        d.out.text(a, "starts here")
+        d.end(a)
+        d.help(a)
+        d.out.text(a, "close it on the same line; use `\\n` for a line break")
+        d.end(a)
+        self.emit(a, src, if string { Kind.Str } else { Kind.Byte }, end)
+    }
+
+    fn string_literal(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8])
+        requires self.pos < src.len
+        ensures self.pos > old(self.pos) && self.pos <= src.len
+    {
+        let b = Lexer.literal_body(a, d, src, self.pos + 1, 34, false, false)
+        if Lexer.line_ends_at(
+            src,
+            b.at
+        ) { self.unterminated(a, d, src, b.at, true) } else { self.emit(a, src, Kind.Str, b.at + 1) }
+    }
+
+    fn byte_literal(&mut self, a: &mut SysAlloc, d: &mut Diags, src: &[u8])
+        requires self.pos + 1 < src.len
+        ensures self.pos > old(self.pos) && self.pos <= src.len
+    {
+        let start = self.pos
+        let open = start + 2
+        if Lexer.line_ends_at(src, open) {
+            self.unterminated(a, d, src, open, false)
+            return
+        }
+        if src[open] == 39 {
+            d.helped(
+                a,
+                "L0004",
+                start,
+                open + 1,
+                "empty byte literal",
+                "a byte literal holds exactly one byte, like `b'a'`"
+            )
+            self.emit(a, src, Kind.Byte, open + 1)
+            return
+        }
+        var bad = false
+        var i = open
+        if src[open] == 92 {
+            let e = escape(src, open, true)
+            if !is_fine(e.error) && e.len > 1 {
+                d.begin(a, "L0003", open, open + e.len)
+                d.out.text(a, "invalid escape: ")
+                d.out.text(a, escape_message(e.error))
+                d.end(a)
+                bad = true
+            }
+            i = i + e.len
+        } else {
+            let c = decode_utf8(src, open)
+            let before = d.errors
+            i = i + Lexer.check_char(a, d, src, open)
+            bad = d.errors != before
+            if !bad && c.cp >= 128 {
+                d.begin(a, "L0004", open, i)
+                d.out.text(a, "`")
+                d.out.slice(a, &src[open..open + c.len])
+                d.out.text(a, "` is ")
+                d.out.number(a, c.len as u64)
+                d.out.text(a, " bytes; a byte literal holds one")
+                d.end(a)
+                d.help(a)
+                d.out.text(a, "write the byte as `\\xHH`, or use a string")
+                d.end(a)
+                bad = true
+            }
+        }
+        if !Lexer.line_ends_at(src, i) && src[i] == 39 {
+            self.emit(a, src, Kind.Byte, i + 1)
+            return
+        }
+        let b = Lexer.literal_body(a, d, src, i, 39, true, bad)
+        if Lexer.line_ends_at(src, b.at) {
+            self.unterminated(a, d, src, b.at, false)
+            return
+        }
+        if !b.bad { d.helped(a, "L0004", start, b.at + 1, "a byte literal holds exactly one byte", "use a string for more than one character") }
+        self.emit(a, src, Kind.Byte, b.at + 1)
+    }
+}
+
+/// Where a literal's body stopped, and whether anything in it was reported.
+pub struct Body {
+    pub at: usize
+    pub bad: bool
+}

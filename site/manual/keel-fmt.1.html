@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keel-fmt(1) · Keel</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{const t=localStorage.getItem('keel-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body class="">
+<header class="top">
+  <button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+  <a class="brand" href="../index.html"><span class="mark">⟂</span> keel</a>
+  <nav class="tabs"><a class="" href="../index.html">Home</a><a class="" href="../manual/keel-tour.7.html">Tour</a><a class="active" href="../manual/README.html">Manual</a><a class="" href="../api/std/index.html">API</a><a class="" href="../docs/README.html">Design</a><a class="" href="../epics/README.html">Plan</a><a class="" href="../devlog.html">Devlog</a><a class="" href="../examples/README.html">Examples</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search docs  /" autocomplete="off"><div id="results"></div></div>
+  <button class="theme" aria-label="Toggle theme" onclick="keelToggleTheme()">◐</button>
+</header>
+<div class="layout">
+  <aside class="side"><div class="group"><h4>Manual</h4><a href="../manual/README.html">The Keel Manual</a></div><div class="group"><h4>(7) Language</h4><a href="../manual/keel-intro.7.html">keel-intro(7)</a><a href="../manual/keel-tour.7.html">keel-tour(7)</a><a href="../manual/keel-lexical.7.html">keel-lexical(7)</a><a href="../manual/keel-syntax.7.html">keel-syntax(7)</a><a href="../manual/keel-types.7.html">keel-types(7)</a><a href="../manual/keel-arith.7.html">keel-arith(7)</a><a href="../manual/keel-functions.7.html">keel-functions(7)</a><a href="../manual/keel-control.7.html">keel-control(7)</a><a href="../manual/keel-contracts.7.html">keel-contracts(7)</a><a href="../manual/keel-spec.7.html">keel-spec(7)</a><a href="../manual/keel-ownership.7.html">keel-ownership(7)</a><a href="../manual/keel-modules.7.html">keel-modules(7)</a><a href="../manual/keel-generics.7.html">keel-generics(7)</a><a href="../manual/keel-trusted.7.html">keel-trusted(7)</a><a href="../manual/keel-layout.7.html">keel-layout(7)</a><a href="../manual/keel-effects.7.html">keel-effects(7)</a><a href="../manual/keel-proving.7.html">keel-proving(7)</a><a href="../manual/keel-errors.7.html">keel-errors(7)</a><a href="../manual/keel-style.7.html">keel-style(7)</a><a href="../manual/keel-agents.7.html">keel-agents(7)</a><a href="../manual/keel-examples.7.html">keel-examples(7)</a></div><div class="group"><h4>(1) Commands</h4><a href="../manual/keel.1.html">keel(1)</a><a href="../manual/keel-audit.1.html">keel-audit(1)</a><a href="../manual/keel-build.1.html">keel-build(1)</a><a href="../manual/keel-check.1.html">keel-check(1)</a><a href="../manual/keel-doc.1.html">keel-doc(1)</a><a href="../manual/keel-explain.1.html">keel-explain(1)</a><a class="current" href="../manual/keel-fmt.1.html">keel-fmt(1)</a><a href="../manual/keel-lsp.1.html">keel-lsp(1)</a><a href="../manual/keel-new.1.html">keel-new(1)</a><a href="../manual/keel-prove.1.html">keel-prove(1)</a><a href="../manual/keel-run.1.html">keel-run(1)</a><a href="../manual/keel-test.1.html">keel-test(1)</a><a href="../manual/ktest.1.html">ktest(1)</a></div><div class="group"><h4>(3) Standard library</h4><a href="../manual/std.3.html">std(3)</a><a href="../manual/std.alloc.3.html">std.alloc(3)</a><a href="../manual/std.box.3.html">std.box(3)</a><a href="../manual/std.core.3.html">std.core(3)</a><a href="../manual/std.io.3.html">std.io(3)</a><a href="../manual/std.map.3.html">std.map(3)</a><a href="../manual/std.mem.3.html">std.mem(3)</a><a href="../manual/std.mmio.3.html">std.mmio(3)</a><a href="../manual/std.num.3.html">std.num(3)</a><a href="../manual/std.option.3.html">std.option(3)</a><a href="../manual/std.result.3.html">std.result(3)</a><a href="../manual/std.slice.3.html">std.slice(3)</a><a href="../manual/std.spec.3.html">std.spec(3)</a><a href="../manual/std.str.3.html">std.str(3)</a><a href="../manual/std.sync.3.html">std.sync(3)</a><a href="../manual/std.vec.3.html">std.vec(3)</a><a href="../manual/std.fs.3.html">std.fs(3)</a><a href="../manual/std.intern.3.html">std.intern(3)</a></div><div class="group"><h4>(5) Files</h4><a href="../manual/keel-diagnostics.5.html">keel-diagnostics(5)</a><a href="../manual/keel.toml.5.html">keel.toml(5)</a></div></aside>
+  <main class="content"><div class="manhead"><span>KEEL-FMT(1)</span><span>Keel Manual</span><span>KEEL-FMT(1)</span></div><div class="crumbs"><a href="../index.html">keel</a> / manual</div><h1 id="keel-fmt1">keel-fmt(1)</h1>
+<h2 id="name">NAME</h2>
+<p>keel-fmt: format Keel source canonically</p>
+<p><strong>Available:</strong> W6 (KEEL-100). Rules 1 to 15 date from KEEL-014.</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="language-sh">keel fmt [--check] [paths...]
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>Rewrites files in the one canonical style. There are no style options. Each path is a <code>.kl</code> file or a directory, searched for <code>.kl</code> files at any depth. With no paths, it formats the package: every <code>.kl</code> file under the directory holding <code>keel.toml</code>, found from the current directory upwards (<code>D0003</code> if there is none).</p>
+<p>A file with errors in it is left as it is: its diagnostics are printed and the exit status is 1. The other files are still formatted. With <code>--diag=sarif</code>, the diagnostics of every file are one SARIF log (keel-diagnostics(5)); <code>--check</code>, which prints file names, cannot be combined with it.</p>
+<p>Before it writes a file, <code>keel fmt</code> parses what it made and checks it holds the same program and the same comments as the original. If not, that is a bug in keel fmt: it writes nothing and exits 3.</p>
+<h2 id="layout">LAYOUT</h2>
+<p>The one style, decided by the formatter and not by you:</p>
+<ol>
+<li>Four spaces per level, no tabs, LF line endings, one newline at the end of the file.</li>
+<li>One blank line between items. Consecutive <code>use</code> lines are not separated.</li>
+<li>A <code>///</code> doc comment sits directly above its item.</li>
+<li>The signature is one line. Each contract is on its own line, indented four spaces. With contracts, the body starts on its own line at column 0 (<code>= expr</code>, or <code>{</code>); without them, it stays on the signature line.</li>
+<li>A <code>while</code> or <code>for</code> with <code>invariant</code> or <code>decreases</code> puts each clause on its own line, indented one level more than the loop, and opens the block on its own line, the same shape as rule 4. Without clauses, the block opens on the loop's line.</li>
+<li>A block puts one statement per line, indented one level. An empty block is <code>{}</code>. <code>} else {</code> and <code>} else if</code> stay on the closing brace's line.</li>
+<li>An <code>if</code> branch, a block expression, or the body of a loop without clauses, holding just one value or one statement that fits on a line, stays on one line: <code>if x &lt; 0 { -x } else { x }</code>, <code>if a[i] &gt; best { best = a[i] }</code>, <code>for i in 0..n { total += a[i] }</code>. A function body always opens a new line.</li>
+<li>One space around binary operators, <code>=</code>, <code>-&gt;</code> and after <code>:</code> and <code>,</code>, except the ranges <code>..</code> and <code>..=</code>, which touch their operands: <code>0..n</code>, <code>1..=a.len</code>. None inside <code>()</code> or <code>[]</code>, and no trailing commas.</li>
+<li>Prefix operators touch their operand (<code>-x</code>, <code>&amp;mut x</code>), with a space between two of them (<code>- -x</code>, <code>&amp; &amp;x</code>).</li>
+<li>Parentheses you wrote are kept. The formatter adds them only where the grouping needs them, and around an <code>if</code>, a block or a quantifier used as an operand or a condition, so its extent is never in doubt (a quantifier's body reaches as far as it can).</li>
+<li><code>;</code> appears only where it changes meaning: after a block's last expression when its value is discarded.</li>
+<li>A struct puts one field per line, and its <code>invariant</code> on the closing brace's line: <code>} invariant lo &lt;= hi</code>. An enum's variants, and a struct literal's fields, go on one line: <code>enum State { Open, Closed, Locked }</code>, <code>Ring { head: 0, len: 0 }</code>.</li>
+<li>A <code>match</code> puts one arm per line: <code>pattern =&gt; value</code>, with <code>if guard</code> before the arrow. Nothing is aligned in columns, here or anywhere: alignment turns a one-line change into a many-line diff.</li>
+<li>Items inside an <code>impl</code> follow rule 2: one blank line between them.</li>
+<li>A law keeps its rule on its own line: <code>law name(params): rule</code>. A proof block starts the next line with <code>by</code>, in the law's column. A lemma is laid out like a function (rule 4). <code>ghost let</code> and <code>reveal f with fuel 2</code> are statements like any other.</li>
+</ol>
+<!-- test: check W1 -->
+
+<pre><code class="language-keel">use std.io
+
+/// Adds two numbers whose sum fits.
+fn add(a: u64, b: u64) -&gt; u64
+    requires a + b &lt;= u64.MAX
+= a + b
+
+fn main() {
+    let sum = add(40, 2)
+    io.println_u64(sum)
+}
+</code></pre>
+<ol start="16">
+<li><strong>Comments.</strong> A <code>//</code> comment on its own line goes above the item, statement, struct field, enum variant, <code>match</code> arm, contract or <code>impl</code> member that follows it, at that one's indentation. One at the end of a line stays at the end of that construct's last line, one space after it. Comments before a closing <code>}</code> stay inside it, after the last line. A comment anywhere else, such as inside an expression, an argument list or a signature, is <code>F0001</code>, and the file is not formatted. So a comment is never moved to somewhere else, or lost. An enum whose variants carry comments puts one variant per line.</li>
+<li><strong>Blank lines.</strong> Inside a block, a struct, an enum, an <code>impl</code>, a trait or a <code>match</code>, one blank line is kept wherever you left one or more, and none is added. A blank line right after <code>{</code> or right before <code>}</code> is removed. Between top-level items there is always one (rule 2). A blank line between a comment and what it sits above is kept too, so a file's opening comment stays apart from its first item.</li>
+<li><strong>Lines of up to 100 columns.</strong> A line that would be longer is broken:<ul>
+<li><strong>The outermost list</strong> on the line that does not fit, an argument list, a parameter list, an array literal or a struct literal, puts one element per line, indented one level more. Its closing bracket goes on its own line at the line's indentation, and there is no trailing comma.</li>
+<li><strong>A chain of <code>&amp;&amp;</code>, <code>||</code>, <code>==&gt;</code> or <code>&lt;==&gt;</code></strong> at the top of the line breaks after each of them, its continuation lines indented one level more. The operator ends the line, as keel-lexical(7) NEWLINES needs: a line that starts with an operator could start a new statement.</li>
+<li><strong>Each line made</strong> is broken again the same way if it is still too long.</li>
+<li>A line with nothing to break, such as a long string or name, stays as it is. Columns count characters, and an end-of-line comment and a <code>///</code> comment do not count.</li>
+</ul>
+</li>
+</ol>
+<!-- test: check W3 -->
+
+<pre><code class="language-keel">// Ring buffer helpers.
+
+/// Number of slots.
+const SLOTS: usize = 8
+
+struct Ring {
+    head: usize // the next slot to read
+    len: usize
+
+    // never more than SLOTS
+    cap: usize
+} invariant len &lt;= cap &amp;&amp; cap &lt;= SLOTS &amp;&amp; head &lt; SLOTS
+
+fn advance(head: usize, steps: usize) -&gt; usize
+    requires head &lt; SLOTS
+    requires steps &lt; SLOTS
+    ensures result == (head + steps) % SLOTS
+= (head + steps) % SLOTS
+
+fn in_window(
+    head: usize,
+    len: usize,
+    slot: usize,
+    first_reserved: usize,
+    last_reserved: usize
+) -&gt; bool
+    requires head &lt; SLOTS &amp;&amp; len &lt;= SLOTS &amp;&amp; slot &lt; SLOTS
+= slot != first_reserved &amp;&amp;
+    slot != last_reserved &amp;&amp;
+    (slot + SLOTS - head) % SLOTS &lt; len &amp;&amp;
+    len &lt;= SLOTS
+
+fn main() {
+    // start at slot 0
+    let r = Ring { head: 0, len: 0, cap: SLOTS }
+
+    let h = advance(r.head, 3) // three on
+    assert(h == 3)
+}
+</code></pre>
+<p>Written with <code>in_window</code>'s parameters on its signature line and its body on one line, both over 100 columns, it is laid out as above: the parameter list one per line (the outermost list), and the body after each <code>&amp;&amp;</code>.</p>
+<h2 id="options">OPTIONS</h2>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--check</code></td>
+<td>Do not write. Print the path of each file that would change, and exit 1 if there is one. For CI.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="examples">EXAMPLES</h2>
+<pre><code class="language-sh">keel fmt
+keel fmt --check src/
+keel fmt std/num.kl
+</code></pre>
+<h2 id="exit-status">EXIT STATUS</h2>
+<p><code>0</code> success, or with <code>--check</code> nothing to change · <code>1</code> errors in the source (<code>F0001</code> included), or with <code>--check</code> a file to change · <code>2</code> bad invocation or project · <code>3</code> internal compiler error, including a formatting that would change the program or lose a comment.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="keel-style.7.html">keel-style(7)</a></p><p class="srcline">Source: <code>manual/keel-fmt.1.md</code> · edit the markdown, then rebuild the site</p></main>
+  <aside class="toc"><h4>On this page</h4><ul><li class="l2"><a href="#name">NAME</a></li><li class="l2"><a href="#synopsis">SYNOPSIS</a></li><li class="l2"><a href="#description">DESCRIPTION</a></li><li class="l2"><a href="#layout">LAYOUT</a></li><li class="l2"><a href="#options">OPTIONS</a></li><li class="l2"><a href="#examples">EXAMPLES</a></li><li class="l2"><a href="#exit-status">EXIT STATUS</a></li><li class="l2"><a href="#see-also">SEE ALSO</a></li></ul></aside>
+</div>
+<footer>Keel · generated from the repository's markdown by <code>tools/site/build.py</code> · if it compiles, the laws hold</footer>
+<script>window.KEEL_PREFIX="../";</script>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+window.keelMermaid = mermaid; window.keelRenderMermaid && window.keelRenderMermaid();
+</script>
+</body></html>

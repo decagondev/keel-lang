@@ -1,0 +1,122 @@
+// must_pass: Vec and Box proven against their models (std.vec(3), std.box(3), KEEL-074). Code that
+// uses them is proven from their contracts alone: a Vec is the seq of its elements, a Box its
+// value. Pushes that may fail are checked; a loop sums through `get` with an invariant over the
+// seq; `pop` gives the last element back; `set` and `as_slice` agree with `get`; two vectors built
+// alike are equal, and two boxes of one value; and generic code takes any `A: Alloc`.
+// RUN: %{keel} prove --diag=json %s
+use std.alloc.{Alloc, SysAlloc, AllocError}
+use std.vec.{Vec}
+use std.box.{Box}
+
+fn pushed_twice<A: Alloc>(a: &mut A) -> u32
+    ensures result == 2 || result == 0
+{
+    var v: Vec<u32> = Vec.new()
+    let first = v.push(a, 1)
+    let second = v.push(a, 2)
+    if first.is_ok() && second.is_ok() {
+        assert v.view().len == 2
+        return *v.get(1)
+    }
+    0
+}
+
+fn two_is_two() -> u32
+    ensures result == 2 || result == 0
+{
+    var heap = SysAlloc.new()
+    pushed_twice(&mut heap)
+}
+
+spec fn total(s: seq<u32>, n: int) -> int
+    decreases n
+= if n <= 0 { 0 } else { total(s, n - 1) + s[n - 1] }
+
+fn sum(v: &Vec<u32>) -> u64
+    requires forall i in 0..v.view().len: v.view()[i] <= 1000
+    requires v.view().len <= 1000
+    ensures result == total(v.view(), v.view().len)
+{
+    var s: u64 = 0
+    var i: usize = 0
+    while i < v.len()
+        invariant i <= v.view().len
+        invariant s == total(v.view(), i)
+        invariant s <= 1000 * i
+        decreases v.view().len - i
+    {
+        s += *v.get(i) as u64
+        i += 1
+    }
+    s
+}
+
+fn last_back(v: &mut Vec<u8>) -> u8
+    requires v.view().len > 0
+    ensures result == old(v.view())[old(v.view()).len - 1]
+    ensures v.view().len == old(v.view()).len - 1
+{
+    match v.pop() {
+        Some(x) => x
+        None => 0
+    }
+}
+
+fn set_then_get(v: &mut Vec<u8>, i: usize) -> u8
+    requires i < v.view().len
+    ensures result == 7
+    ensures v.view().len == old(v.view()).len
+{
+    v.set(i, 7)
+    *v.get(i)
+}
+
+fn slice_agrees(v: &Vec<u8>) -> bool
+    requires v.view().len > 0
+    ensures result
+{
+    let s = v.as_slice()
+    s.len == v.len() && s[0] == *v.get(0)
+}
+
+fn alike<A: Alloc>(a: &mut A) -> bool {
+    var v: Vec<u8> = Vec.new()
+    var w: Vec<u8> = Vec.new()
+    let p = v.push(a, 5)
+    let q = w.push(a, 5)
+    if p.is_ok() && q.is_ok() { assert v.view() == w.view() }
+    true
+}
+
+fn boxed<A: Alloc>(a: &mut A) -> u16 {
+    match Box.new(a, 40u16) {
+        Ok(b) => {
+            var c = b
+            assert *c.get() == 40
+            c.set(41)
+            let v = c.into_inner()
+            assert v == 41
+            v
+        }
+        Err(_) => 0
+    }
+}
+
+fn boxes_alike<A: Alloc>(a: &mut A) {
+    let p = Box.new(a, 5u8)
+    let q = Box.new(a, 5u8)
+    match p {
+        Ok(b) => match q {
+            Ok(c) => { assert b == c }
+            Err(_) => {}
+        }
+        Err(_) => {}
+    }
+}
+
+fn uses() -> u16 {
+    var heap = SysAlloc.new()
+    let s = alike(&mut heap)
+    boxes_alike(&mut heap)
+    boxed(&mut heap)
+}

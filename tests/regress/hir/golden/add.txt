@@ -1,0 +1,28 @@
+exec fn add(a#0: u64, b#1: u64) -> u64
+  requires
+    binary <= : bool [spec]
+      binary + : int [spec]
+        local a#0 : u64 [spec]
+        local b#1 : u64 [spec]
+      int 18446744073709551615 : u64 [spec]
+  ensures
+    binary == : bool [spec]
+      result : u64 [spec]
+      binary + : int [spec]
+        local a#0 : u64 [spec]
+        local b#1 : u64 [spec]
+  body
+    binary + : u64
+      local a#0 : u64
+      local b#1 : u64
+exec fn main() -> ()
+  body
+    block : ()
+      let sum#2: u64
+        call : u64
+          item add : fn(u64, u64) -> u64
+          int 40 : u64
+          int 2 : u64
+      call : ()
+        builtin std.io.println_u64 : fn(u64) -> ()
+        local sum#2 : u64

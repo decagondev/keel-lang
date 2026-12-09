@@ -1,0 +1,14 @@
+# BUG-0068: a field moved out through `&mut` (`let t = p.a`) or of an array element (`ps[k].a`),
+# then put back (keel-ownership(7) MOVES, the refill rule), was dropped as it was put back, so the
+# value moved out was dropped twice. Each of the eight values must drop exactly once, in order.
+# RUN: cp %S/Inputs/field-refill.kl %t/ && %{keel} -C %t build -q field-refill.kl && %t/.keel/build/field-refill
+# EXPECT-OUT: field put back
+# EXPECT-OUT: element field put back
+# EXPECT-OUT: drop 4
+# EXPECT-OUT: drop 5
+# EXPECT-OUT: drop 2
+# EXPECT-OUT: drop 1
+# EXPECT-OUT: drop 2
+# EXPECT-OUT: drop 1
+# EXPECT-OUT: drop 3
+# EXPECT-OUT: drop 2

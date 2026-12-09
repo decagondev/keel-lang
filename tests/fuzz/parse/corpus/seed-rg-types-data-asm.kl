@@ -1,0 +1,80 @@
+// keel-trusted(7) INLINE ASSEMBLY's rules (KEEL-082), each at its place. An asm outside trusted
+// code (T0011). Templates (T0001): a placeholder past the operands, one that is not a number, an
+// unclosed `{`, a lone `}`, and a `{}` past the last. Operand types C cannot hold in a register:
+// a struct, an array, a str and a reference (T0001). Outputs that cannot be written (T0006): a
+// `let`, a parameter, a literal, a sum. Registers (T0001): names that are not identifiers, one
+// named twice, an operand's register also clobbered, a clobber that is not a name. An asm in a
+// contract, an `assume`'s block (T0001). The last asm of `registers` is accepted: `memory` and
+// `cc` clobbers beside a named register.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0011 @ 37:5
+// EXPECT-CODE: T0001 @ 41:9
+// EXPECT-CODE: T0001 @ 42:9
+// EXPECT-CODE: T0001 @ 43:9
+// EXPECT-CODE: T0001 @ 44:9
+// EXPECT-CODE: T0001 @ 45:9
+// EXPECT-CODE: T0001 @ 49:21
+// EXPECT-CODE: T0001 @ 50:21
+// EXPECT-CODE: T0001 @ 51:21
+// EXPECT-CODE: T0001 @ 52:21
+// EXPECT-CODE: T0006 @ 57:22
+// EXPECT-CODE: T0006 @ 58:22
+// EXPECT-CODE: T0006 @ 59:22
+// EXPECT-CODE: T0006 @ 60:24
+// EXPECT-CODE: T0001 @ 65:16
+// EXPECT-CODE: T0001 @ 66:16
+// EXPECT-CODE: T0001 @ 67:29
+// EXPECT-CODE: T0001 @ 68:35
+// EXPECT-CODE: T0001 @ 69:21
+// EXPECT-CODE: T0001 @ 76:13
+
+struct P {
+    a: u32,
+}
+
+fn outside() {
+    asm("nop")
+}
+
+trusted fn templates(x: u32) {
+    asm("mov {5}", in(reg) x)
+    asm("mov {x}", in(reg) x)
+    asm("mov {0", in(reg) x)
+    asm("mov }", in(reg) x)
+    asm("mov {0} {}", in(reg) x)
+}
+
+trusted fn types(p: P, a: [u8; 4], s: str, r: &u8) {
+    asm("", in(reg) p)
+    asm("", in(reg) a)
+    asm("", in(reg) s)
+    asm("", in(reg) r)
+}
+
+trusted fn places(x: u32) {
+    let y: u32 = 0
+    asm("", out(reg) y)
+    asm("", out(reg) x)
+    asm("", out(reg) 5)
+    asm("", inout(reg) x + 1)
+}
+
+trusted fn registers(x: u32, y: u32) {
+    var z: u32 = 0
+    asm("", in("1x") x)
+    asm("", in("a-b") x)
+    asm("", in("eax") x, in("eax") y)
+    asm("", out("eax") z, clobber("eax"))
+    asm("", clobber("me mory"))
+    asm("", clobber("memory"), clobber("cc"), in("ebx") x)
+}
+
+trusted fn in_assume(x: u32) {
+    trusted {
+        assume {
+            asm("nop")
+            true
+        }
+    }
+}

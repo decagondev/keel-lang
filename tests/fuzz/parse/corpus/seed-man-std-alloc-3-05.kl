@@ -1,0 +1,10 @@
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use std.io
+
+fn main() {
+    var heap = SysAlloc.new()
+    var v: Vec<u32> = Vec.new()
+    let pushed = v.push(&mut heap, 7)
+    if pushed.is_ok() { io.println_u64(v.len() as u64) }
+} // v is dropped: its buffer goes back to the system

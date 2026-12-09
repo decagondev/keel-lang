@@ -1,0 +1,49 @@
+// run: extern "C" and @export (KEEL-081, keel-trusted(7) EXTERN C) on every compiler and level,
+// and under ASan and UBSan. libc's `write` prints through a pointer into a Keel array, `strlen`
+// reads it, and `abs` returns what its contract says. `percent` is exported as `k_percent`, and
+// called back through that C symbol by an extern of the same name, so the call goes through the
+// wrapper that checks its `requires` (they hold here); Keel's own call of `percent` does not.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: ok
+// EXPECT-OUT: 3
+// EXPECT-OUT: 7
+// EXPECT-OUT: 25
+// EXPECT-OUT: 40
+use std.io
+
+extern "C" fn write(fd: i32, buf: *u8, n: usize) -> isize
+    ensures result <= n as isize
+
+extern "C" fn strlen(s: *u8) -> usize
+
+extern "C" fn abs(x: i32) -> i32
+    requires x >= -2147483647
+    ensures result >= 0
+    ensures result == x || result == 0 - x
+
+@export("k_percent")
+fn percent(part: u32, whole: u32) -> u32
+    requires whole > 0
+    requires part <= whole
+    ensures result <= 100
+= ((part as u64) * 100 / (whole as u64)) as u32
+
+extern "C" fn k_percent(part: u32, whole: u32) -> u32
+    requires whole > 0
+    requires part <= whole
+    ensures result <= 100
+
+fn main() {
+    let msg: [u8; 4] = [111, 107, 10, 0] // "ok\n", then the NUL strlen stops at
+    var sent: isize = 0
+    var len: usize = 0
+    trusted {
+        sent = write(1, &msg[0] as *u8, 3)
+        len = strlen(&msg[0] as *u8)
+    }
+    io.println_u64(len as u64)
+    let a = abs(-7)
+    io.println_u64(a as u64)
+    io.println_u64(k_percent(1, 4) as u64)
+    io.println_u64(percent(2, 5) as u64)
+}

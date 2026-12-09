@@ -1,0 +1,2 @@
+pub fn trunc<T: Int, U: Int>(x: U) -> T
+    ensures (result - x) % (T.MAX - T.MIN + 1) == 0

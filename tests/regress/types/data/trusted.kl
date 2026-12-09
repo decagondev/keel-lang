@@ -1,0 +1,53 @@
+// keel-trusted(7)'s type rules (KEEL-080), each at its place. Outside trusted code (T0011): a
+// read through a raw pointer, a cast to a pointer and from one, `.add`, `slice_from_raw` and
+// `assume`. Holding, passing and comparing pointers is allowed anywhere (none of those lines is
+// reported). In trusted code too: a `trusted fn` without a body outside std (T0001), a write
+// through a `*T` (T0006), `*` through a pointer to a type that is not Copy (T0001), and the casts
+// that are not pointer casts: `&` to `*mut`, `*T` to `*mut T`, `i32` to a pointer (T0001), and
+// `slice_from_raw_mut` of a `*T` (T0001).
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0011 @ 34:13
+// EXPECT-CODE: T0011 @ 35:13
+// EXPECT-CODE: T0011 @ 36:13
+// EXPECT-CODE: T0011 @ 37:13
+// EXPECT-CODE: T0011 @ 38:13
+// EXPECT-CODE: T0011 @ 39:5
+// EXPECT-CODE: T0001 @ 43:12
+// EXPECT-CODE: T0006 @ 46:5
+// EXPECT-CODE: T0001 @ 48:13
+// EXPECT-CODE: T0001 @ 49:13
+// EXPECT-CODE: T0001 @ 50:13
+// EXPECT-CODE: T0001 @ 51:13
+// EXPECT-CODE: T0001 @ 52:32
+struct N {
+    v: u8,
+}
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+fn holds(p: *u8, q: *u8) -> bool = p == q
+
+fn outside(p: *u8, n: usize, x: u8) -> u8 {
+    let a = *p
+    let b = &x as *u8
+    let c = p as usize
+    let d = p.add(1)
+    let s = slice_from_raw(p, n)
+    assume n > 0
+    a
+}
+
+trusted fn no_body(x: u8) -> u8
+
+trusted fn inside(p: *u8, q: *mut u8, r: *N, x: u8, k: i32) {
+    *p = 1
+    *q = 2
+    let n = *r
+    let m = &x as *mut u8
+    let w = p as *mut u8
+    let z = k as *u8
+    let t = slice_from_raw_mut(p, 2)
+}

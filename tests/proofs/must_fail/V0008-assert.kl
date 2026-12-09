@@ -1,0 +1,9 @@
+// must_fail V0008: an assert that does not follow; the one after it is proven from it.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0008 @ 6:5
+fn f(x: u32) -> u32 {
+    assert x > 3
+    assert x > 2
+    x
+}

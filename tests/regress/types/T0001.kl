@@ -1,0 +1,19 @@
+// T0001: expected one type, found another (keel-types(7) TYPE CHECKING). One message per mistake.
+// RUN: %{checkdump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 11:9
+// EXPECT-CODE: T0001 @ 12:17
+// EXPECT-CODE: T0001 @ 13:19
+// EXPECT-CODE: T0001 @ 14:13
+// EXPECT-CODE: T0001 @ 15:28
+// EXPECT-CODE: T0001 @ 19:1
+fn f(a: u8, b: u32, c: bool) -> u32 {
+    a + b
+    let x: u8 = 300
+    let y: bool = 1 + 2
+    let z = true as u8
+    if a == 1 { b } else { c }
+}
+
+fn g() -> u32 {
+}

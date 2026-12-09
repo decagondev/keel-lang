@@ -1,0 +1,139 @@
+// keelc's literals (KEEL-111): what an integer literal's text means, and the string and byte
+// decoders, the C++ lexer's parse_int, decode_string, decode_byte and literal_closed
+// (compiler/lex/src/lex.cpp). The decoders expect a literal that lexed without diagnostics.
+use std.alloc.{SysAlloc}
+use text.{hex_value, is_digit, escape}
+use token
+use out.{Out}
+
+/// 16, 8 or 2 for the integer prefix letters x, o, b; 0 for anything else.
+pub fn prefix_base(p: u8) -> u32
+    ensures result == (if p == 120 { 16 } else if p == 111 { 8 } else if p == 98 { 2 } else { 0 })
+= if p == 120 { 16 } else if p == 111 { 8 } else if p == 98 { 2 } else { 0 }
+
+/// An integer literal: its base, where its digits are (underscores still among them), and its
+/// suffix's index in SUFFIXES, or -1.
+pub struct IntLit {
+    pub base: u32
+    pub lo: usize
+    pub hi: usize
+    pub suffix: i32
+} invariant lo <= hi &&
+    (base == 2 || base == 8 || base == 10 || base == 16) &&
+    suffix >= -1 &&
+    suffix < 10
+
+/// The suffixes, in the C++ IntSuffix's order.
+pub fn suffix_name(i: i32) -> str
+    requires i >= 0 && i < 10
+= if i == 0 { "u8" } else if i == 1 { "u16" } else if i == 2 { "u32" } else if i == 3 { "u64" } else if i == 4 { "usize" } else if i == 5 { "i8" } else if i == 6 { "i16" } else if i == 7 { "i32" } else if i == 8 { "i64" } else { "isize" }
+
+/// Which suffix s is, or -1.
+pub fn suffix_of(s: &[u8]) -> i32
+    ensures result >= -1 && result < 10
+{
+    for i in 0..10
+        invariant true
+    {
+        if token.same(s, suffix_name(i)) { return i }
+    }
+    -1
+}
+
+/// The bits a suffix's type has.
+pub fn suffix_bits(i: i32) -> u32
+    requires i >= 0 && i < 10
+    ensures result == 8 || result == 16 || result == 32 || result == 64
+= if i == 0 ||
+    i == 5 { 8 } else if i == 1 ||
+    i == 6 { 16 } else if i == 2 ||
+    i == 7 { 32 } else { 64 }
+
+/// parse_int: the base, the digits after any prefix, and the suffix after them.
+pub fn parse_int(t: &[u8]) -> IntLit
+    ensures result.hi <= t.len
+{
+    var base: u32 = 10
+    var i: usize = 0
+    if t.len >= 2 && t[0] == 48 && prefix_base(t[1]) != 0 {
+        base = prefix_base(t[1])
+        i = 2
+    }
+    let lo = i
+    while i < t.len
+        invariant lo <= i && i <= t.len
+        decreases t.len - i
+    {
+        let c = t[i]
+        if c != 95 { if base == 16 { if hex_value(c) < 0 { break } } else if !is_digit(c) { break } }
+        i = i + 1
+    }
+    IntLit { base: base, lo: lo, hi: i, suffix: suffix_of(&t[i..t.len]) }
+}
+
+/// Is a Str or Byte token's text closed by its quote? Anything else is closed.
+pub fn literal_closed(is_str: bool, t: &[u8]) -> bool {
+    let quote: u8 = if is_str { 34 } else { 39 }
+    let open: usize = if is_str { 1 } else { 2 }
+    if t.len <= open || t[t.len - 1] != quote { return false }
+    // The last quote closes it unless an odd number of backslashes escapes it.
+    var slashes: usize = 0
+    var i = t.len - 1
+    while i > open && t[i - 1] == 92
+        invariant i <= t.len - 1 && slashes + i == t.len - 1
+        decreases i
+    {
+        slashes = slashes + 1
+        i = i - 1
+    }
+    slashes % 2 == 0
+}
+
+/// cp's UTF-8 bytes.
+pub fn encode_utf8(o: &mut Out, a: &mut SysAlloc, cp: u32)
+    requires cp <= 1114111
+{
+    // The bit patterns as arithmetic: a lead byte, then six bits a byte, high to low.
+    if cp < 128 { o.byte(a, cp as u8) } else if cp < 2048 {
+        o.byte(a, (192 + cp / 64) as u8)
+        o.byte(a, (128 + cp % 64) as u8)
+    } else if cp < 65536 {
+        o.byte(a, (224 + cp / 4096) as u8)
+        o.byte(a, (128 + cp / 64 % 64) as u8)
+        o.byte(a, (128 + cp % 64) as u8)
+    } else {
+        o.byte(a, (240 + cp / 262144) as u8)
+        o.byte(a, (128 + cp / 4096 % 64) as u8)
+        o.byte(a, (128 + cp / 64 % 64) as u8)
+        o.byte(a, (128 + cp % 64) as u8)
+    }
+}
+
+/// decode_string: the bytes a string literal means, into o. Its text is `"` ... `"`.
+pub fn decode_string(o: &mut Out, a: &mut SysAlloc, t: &[u8])
+    requires t.len >= 2
+{
+    var i: usize = 1
+    while i < t.len - 1
+        invariant i >= 1 && i <= t.len
+        decreases t.len - i
+    {
+        if t[i] != 92 {
+            o.byte(a, t[i])
+            i = i + 1
+        } else {
+            let e = escape(t, i, false)
+            if e.unicode { if e.value <= 1114111 { encode_utf8(o, a, e.value) } } else { o.byte(a, (e.value % 256) as u8) }
+            i = i + e.len
+        }
+    }
+}
+
+/// decode_byte: the byte a byte literal means. Its text is `b'` ... `'`.
+pub fn decode_byte(t: &[u8]) -> u8
+    requires t.len >= 4
+{
+    if t[2] != 92 { return t[2] }
+    let e = escape(t, 2, true)
+    (e.value % 256) as u8
+}

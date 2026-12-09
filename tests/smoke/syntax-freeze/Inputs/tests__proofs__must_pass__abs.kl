@@ -1,0 +1,12 @@
+// must_pass: absolute value and distance, signed and unsigned (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn abs(x: i32) -> i32
+    requires x != i32.MIN
+    ensures result >= 0
+    ensures result == x || result == -x
+= if x < 0 { -x } else { x }
+
+fn distance(a: u32, b: u32) -> u32
+    ensures a >= b ==> result == a - b
+    ensures a < b ==> result == b - a
+= if a >= b { a - b } else { b - a }

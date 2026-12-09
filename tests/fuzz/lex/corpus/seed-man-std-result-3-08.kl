@@ -1,0 +1,4 @@
+fn load(p: str) -> Result<Config, Error> {
+    let text = read_file(p)?
+    parse(text)
+}

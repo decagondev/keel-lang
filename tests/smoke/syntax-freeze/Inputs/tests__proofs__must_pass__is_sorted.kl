@@ -1,0 +1,13 @@
+// must_pass: checking that a slice is sorted, with both answers specified (KEEL-044).
+// RUN: %{keel} prove --diag=json %s
+fn is_sorted(a: &[u32]) -> bool
+    ensures result ==> (forall i in 1..a.len: a[i - 1] <= a[i])
+    ensures !result ==> (exists i in 1..a.len: a[i - 1] > a[i])
+{
+    for i in 1..a.len
+        invariant forall j in 1..i: a[j - 1] <= a[j]
+    {
+        if a[i - 1] > a[i] { return false }
+    }
+    true
+}

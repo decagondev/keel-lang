@@ -1,0 +1,5 @@
+# Golden: keel-fmt(1) LAYOUT on const parameters (KEEL-125): `const N: usize` in a parameter list
+# beside type parameters, `[u8; N]` and `[0; N]`, and a number as a type argument, in a type
+# (`Buf<64>`) and after `::`. READ it after --update.
+# RUN: %{parsedump} --print %S/Inputs/messy_const_generics.kl
+# EXPECT-OUT-FILE: golden/messy_const_generics.txt

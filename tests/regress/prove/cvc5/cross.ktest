@@ -1,0 +1,7 @@
+# keel prove with cvc5 (keel-prove(1) STABILITY and CROSS-CHECKING, KEEL-043): only in a keel built
+# with it. --version names it; --cross cvc5 on examples z3 and cvc5 both decide quickly, with the
+# summary on stderr; --stability on them (no W0100); a package whose keel.toml says
+# proof.solver = "cvc5", proven by cvc5 alone and cross-checked by z3; and a refutation both
+# solvers agree on (the diagnostic is keel's solver's).
+# RUN: cd %S; %{keel} --version | sed 's/z3 [0-9.]*/z3 X/'; for f in add ring binary_search; do %{keel} prove --cross cvc5 --no-cache ../../../../examples/$f.kl 2>&1; done; %{keel} prove --stability 3 ../../../../examples/ring.kl; echo "exit $?"; cd Inputs/pkg; %{keel} prove --no-cache; %{keel} prove --cross z3 --no-cache 2>&1 | sed 's/z3 [0-9.]*:/z3 X:/'; cd ../..; %{keel} prove --cross cvc5 --no-cache --color=never ../../../../examples/overflow_bug.kl 2>&1 | sed 's|^ *--> .*examples/|  --> examples/|'
+# EXPECT-OUT-FILE: golden/cross.txt

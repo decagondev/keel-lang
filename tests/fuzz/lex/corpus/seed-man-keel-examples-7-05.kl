@@ -1,0 +1,12 @@
+@export("kmain")
+fn kmain() {
+    serial_init()
+    let hello: [u8; 16] = [b'h', b'e', b'l', b'l', b'o', b' ', b'f', b'r', b'o', b'm', b' ', b'k',
+                           b'e', b'e', b'l', b'\n']
+    let _ = write_all(&hello, 100000)
+}
+
+@panic_handler
+fn on_panic(msg: str, at: str) {
+    outb(0xF4, 0x11)
+}

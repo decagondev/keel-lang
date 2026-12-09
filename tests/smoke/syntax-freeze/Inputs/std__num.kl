@@ -1,0 +1,373 @@
+// std.num: checked, saturating and truncating integer operations, powers of two and bit counts
+// (std.num(3), KEEL-091). Each function is generic over every integer type (`T: Int`), written in
+// Keel and proven for each type it is used at: nothing is trusted. The bits of a negative value
+// are its two's complement at its type's width: `pattern(x)`, `x + 2^bits`.
+
+// ---- The model
+
+/// 2^n, for n >= 0.
+pub spec fn two_to(n: int) -> int
+    decreases n
+= if n <= 0 { 1 } else { 2 * two_to(n - 1) }
+
+/// x is 2^n for some n >= 0.
+pub spec fn power_of_two(x: int) -> bool
+    decreases x
+= if x <= 0 { false } else if x == 1 { true } else { x % 2 == 0 && power_of_two(x / 2) }
+
+/// The bits of x at its type's width, as a number: x itself when it is not negative, and
+/// x + 2^bits of T when it is (two's complement).
+pub spec fn pattern<T: Int>(x: T) -> int = if x >= 0 { x } else { x + (T.MAX - T.MIN + 1) }
+
+/// The number of bits of x >= 0: the least n with x < 2^n (0 for 0).
+pub spec fn bit_len(x: int) -> int
+    decreases x
+= if x <= 0 { 0 } else { 1 + bit_len(x / 2) }
+
+/// The zero bits below the lowest one of x > 0.
+pub spec fn trailing(x: int) -> int
+    decreases x
+= if x <= 0 { 0 } else if x % 2 == 1 { 0 } else { 1 + trailing(x / 2) }
+
+/// x mod n, for n > 0: in 0..n. Outside std.num a proof sees only its name, so one that carries
+/// remainders without needing their values stays linear (std.map's homes, KEEL-095); `reveal
+/// num.rem` where the value matters.
+pub spec fn rem(x: int, n: int) -> int = x % n
+
+/// The one bits of x >= 0.
+pub spec fn ones(x: int) -> int
+    decreases x
+= if x <= 0 { 0 } else { x % 2 + ones(x / 2) }
+
+/// The powers the u64 bounds below need, which fuel 1 cannot reach.
+lemma two_to_63()
+    ensures two_to(62) == 4611686018427387904 && two_to(63) == 9223372036854775808
+{
+    reveal two_to with fuel 64
+}
+
+lemma two_to_pos(n: int)
+    requires n >= 0
+    ensures two_to(n) >= 1
+    decreases n
+{
+    if n > 0 { two_to_pos(n - 1) }
+}
+
+lemma two_to_le(i: int, j: int)
+    requires 0 <= i && i <= j
+    ensures two_to(i) <= two_to(j)
+    decreases j
+{
+    if i < j {
+        two_to_le(i, j - 1)
+        two_to_pos(j - 1)
+    }
+}
+
+lemma bit_len_le(x: int, y: int)
+    requires 0 <= x && x <= y
+    ensures bit_len(x) <= bit_len(y)
+    decreases y
+{
+    if y > 0 { bit_len_le(x / 2, y / 2) }
+}
+
+lemma ones_le_len(x: int)
+    requires x >= 0
+    ensures ones(x) <= bit_len(x)
+    decreases x
+{
+    if x > 0 { ones_le_len(x / 2) }
+}
+
+lemma trailing_le_len(x: int)
+    requires x > 0
+    ensures trailing(x) < bit_len(x)
+    decreases x
+{
+    if x % 2 == 0 { trailing_le_len(x / 2) } else { bit_len_le(0, x / 2) }
+}
+
+/// y is k * a + r with 0 <= r < a: so y % a is r (and 0 when y is a multiple of a).
+lemma multiple(k: int, a: int, r: int, y: int)
+    requires k >= 0 && a > 0 && 0 <= r && r < a && y == k * a + r
+    ensures y % a == r && y / a == k
+{}
+
+lemma mul_le(x: int, y: int, b: int)
+    requires x <= y && b >= 0
+    ensures x * b <= y * b
+{}
+
+/// a <= m / b exactly when a * b <= m, for a, m >= 0 and b > 0: the product fact the checks
+/// of checked_mul stand on, proven once.
+lemma div_le(a: int, b: int, m: int)
+    requires a >= 0 && b > 0 && m >= 0
+    ensures (a <= m / b) == (a * b <= m)
+{
+    ghost let q = m / b
+    ghost let r = m - q * b
+    assert 0 <= r && r < b
+    if a <= q { mul_le(a, q, b) } else {
+        mul_le(q + 1, a, b)
+        ghost let s = q * b
+        assert (q + 1) * b == s + b
+    }
+}
+
+lemma bit_len_below(x: int, k: int)
+    requires 0 <= x && x < two_to(k) && k >= 0
+    ensures bit_len(x) <= k
+    decreases k
+{
+    if x > 0 { bit_len_below(x / 2, k - 1) }
+}
+
+lemma trailing_below(x: int, k: int)
+    requires 0 < x && x < two_to(k) && k >= 0
+    ensures trailing(x) <= k
+    decreases k
+{
+    if x % 2 == 0 { trailing_below(x / 2, k - 1) }
+}
+
+lemma ones_below(x: int, k: int)
+    requires 0 <= x && x < two_to(k) && k >= 0
+    ensures ones(x) <= k
+    decreases k
+{
+    if x > 0 { ones_below(x / 2, k - 1) }
+}
+
+// ---- Checked and saturating arithmetic
+
+pub fn checked_add<T: Int>(a: T, b: T) -> Option<T>
+    ensures result == (if T.MIN <= a + b && a + b <= T.MAX { Some(a + b) } else { None })
+{
+    if b > 0 && a > T.MAX - b { return None }
+    if b < 0 && a < T.MIN - b { return None }
+    Some(a + b)
+}
+
+pub fn checked_sub<T: Int>(a: T, b: T) -> Option<T>
+    ensures result == (if T.MIN <= a - b && a - b <= T.MAX { Some(a - b) } else { None })
+{
+    if b > 0 && a < T.MIN + b { return None }
+    if b < 0 && a > T.MAX + b { return None }
+    Some(a - b)
+}
+
+pub fn checked_mul<T: Int>(a: T, b: T) -> Option<T>
+    ensures result == (if T.MIN <= a * b && a * b <= T.MAX { Some(a * b) } else { None })
+{
+    if a == 0 || b == 0 { return Some(0) }
+    if a > 0 && b > 0 {
+        div_le(a, b, T.MAX)
+        if a > T.MAX / b { return None }
+        return Some(a * b)
+    }
+    if a > 0 {
+        div_le(0 - b, a, 0 - T.MIN)
+        if b < T.MIN / a { return None }
+        return Some(a * b)
+    }
+    if b > 0 {
+        div_le(0 - a, b, 0 - T.MIN)
+        if a < T.MIN / b { return None }
+        return Some(a * b)
+    }
+    div_le(0 - b, 0 - a, T.MAX)
+    if b < T.MAX / a { return None }
+    Some(a * b)
+}
+
+pub fn checked_div<T: Int>(a: T, b: T) -> Option<T>
+    ensures result == (if b == 0 || a / b > T.MAX { None } else { Some(a / b) })
+{
+    if b == 0 { return None }
+    if b < 0 && b + 1 == 0 && a == T.MIN { return None }
+    Some(a / b)
+}
+
+pub fn saturating_add<T: Int>(a: T, b: T) -> T
+    ensures result == (if a + b > T.MAX { T.MAX } else if a + b < T.MIN { T.MIN } else { a + b })
+= match checked_add(a, b) {
+    Some(v) => v
+    None => if b > 0 { T.MAX } else { T.MIN }
+}
+
+pub fn saturating_sub<T: Int>(a: T, b: T) -> T
+    ensures result == (if a - b > T.MAX { T.MAX } else if a - b < T.MIN { T.MIN } else { a - b })
+= match checked_sub(a, b) {
+    Some(v) => v
+    None => if b < 0 { T.MAX } else { T.MIN }
+}
+
+pub fn saturating_mul<T: Int>(a: T, b: T) -> T
+    ensures result == (if a * b > T.MAX { T.MAX } else if a * b < T.MIN { T.MIN } else { a * b })
+= match checked_mul(a, b) {
+    Some(v) => v
+    None => if (a > 0) == (b > 0) { T.MAX } else { T.MIN }
+}
+
+// ---- Truncation
+
+/// 2^bits - 1 of T: every bit of its width set.
+fn all_ones<T: Int>() -> u64
+    ensures result == T.MAX - T.MIN
+= if T.MIN < 0 { 2 * (T.MAX as u64) + 1 } else { T.MAX as u64 }
+
+/// The bits of x at its own width, as a u64.
+fn bits_of<T: Int>(x: T) -> u64
+    ensures result == pattern(x)
+= if x >= 0 { x as u64 } else { all_ones::<T>() - ((0 - (x + 1)) as u64) }
+
+/// x modulo 2^bits of T, read in T (two's complement): the narrowing `as` refuses.
+pub fn trunc<T: Int, U: Int>(x: U) -> T
+    ensures (result - x) % (T.MAX - T.MIN + 1) == 0
+{
+    let wide = if x >= 0 { x as u64 } else { u64.MAX - ((0 - (x + 1)) as u64) }
+    let span = all_ones::<T>()
+    let r = if span == u64.MAX { wide } else { wide % (span + 1) }
+    if r <= T.MAX as u64 { return r as T }
+    T.MIN + ((r - (T.MAX as u64) - 1) as T)
+}
+
+// ---- Powers of two
+
+pub fn pow2(n: u32) -> u64
+    requires n < 64
+    ensures result == two_to(n)
+{
+    two_to_63()
+    var r: u64 = 1
+    var i: u32 = 0
+    while i < n
+        invariant i <= n
+        invariant r == two_to(i)
+        decreases n - i
+    {
+        two_to_le(i, 62)
+        r = 2 * r
+        i += 1
+    }
+    r
+}
+
+pub fn is_pow2(x: u64) -> bool
+    ensures result == power_of_two(x)
+{
+    if x == 0 { return false }
+    var y = x
+    while y > 1 && y % 2 == 0
+        invariant y >= 1
+        invariant power_of_two(y) == power_of_two(x)
+        decreases y
+    {
+        y = y / 2
+    }
+    y == 1
+}
+
+/// The first multiple of a at or after x.
+pub fn align_up(x: usize, a: usize) -> usize
+    requires a > 0 && x + a - 1 <= usize.MAX
+    ensures result >= x && result % a == 0 && result - x < a
+{
+    let r = x % a
+    ghost let q = x / a
+    multiple(q, a, r, x)
+    if r == 0 { return x }
+    multiple(q + 1, a, 0, x + (a - r))
+    x + (a - r)
+}
+
+// ---- Bit counts
+
+/// The width of T in bits.
+fn width<T: Int>() -> u32
+    ensures result == bit_len(T.MAX - T.MIN)
+{
+    two_to_63()
+    var s = all_ones::<T>()
+    var n: u32 = 0
+    while s > 0
+        invariant n + bit_len(s) == bit_len(T.MAX - T.MIN)
+        invariant s >= 0 && s < two_to(64 - n)
+        invariant n <= 64
+        decreases s
+    {
+        bit_len_below(s / 2, 63 - n)
+        s = s / 2
+        n += 1
+    }
+    n
+}
+
+pub fn leading_zeros<T: Int>(x: T) -> u32
+    ensures result == bit_len(T.MAX - T.MIN) - bit_len(pattern(x))
+{
+    two_to_63()
+    var p = bits_of(x)
+    var n: u32 = 0
+    while p > 0
+        invariant n + bit_len(p) == bit_len(pattern(x))
+        invariant p >= 0 && p < two_to(64 - n)
+        invariant n <= 64
+        decreases p
+    {
+        bit_len_below(p / 2, 63 - n)
+        p = p / 2
+        n += 1
+    }
+    let w = width::<T>()
+    bit_len_le(pattern(x), T.MAX - T.MIN)
+    w - n
+}
+
+pub fn trailing_zeros<T: Int>(x: T) -> u32
+    ensures result == (if x == 0 { bit_len(T.MAX - T.MIN) } else { trailing(pattern(x)) })
+    ensures result <= bit_len(T.MAX - T.MIN)
+{
+    two_to_63()
+    var p = bits_of(x)
+    if p == 0 { return width::<T>() }
+    var n: u32 = 0
+    while p % 2 == 0
+        invariant p > 0
+        invariant n + trailing(p) == trailing(pattern(x))
+        invariant p < two_to(64 - n)
+        invariant n <= 64
+        decreases p
+    {
+        trailing_below(p / 2, 63 - n)
+        p = p / 2
+        n += 1
+    }
+    trailing_le_len(pattern(x))
+    bit_len_le(pattern(x), T.MAX - T.MIN)
+    n
+}
+
+pub fn count_ones<T: Int>(x: T) -> u32
+    ensures result == ones(pattern(x))
+    ensures result <= bit_len(T.MAX - T.MIN)
+{
+    two_to_63()
+    var p = bits_of(x)
+    var n: u32 = 0
+    while p > 0
+        invariant n + ones(p) == ones(pattern(x))
+        invariant p >= 0 && p < two_to(64 - n)
+        invariant n <= 64
+        decreases p
+    {
+        ones_below(p / 2, 63 - n)
+        n += (p % 2) as u32
+        p = p / 2
+    }
+    ones_le_len(pattern(x))
+    bit_len_le(pattern(x), T.MAX - T.MIN)
+    n
+}

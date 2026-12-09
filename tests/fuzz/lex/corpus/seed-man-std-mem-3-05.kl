@@ -1,0 +1,8 @@
+use std.mem
+
+fn rotate(a: &mut u32, b: &mut u32, c: &mut u32)
+    ensures *a == old(*b) && *b == old(*c) && *c == old(*a)
+{
+    mem.swap(a, b)
+    mem.swap(b, c)
+}

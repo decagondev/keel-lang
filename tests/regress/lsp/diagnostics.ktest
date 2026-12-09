@@ -1,0 +1,4 @@
+# keel-lsp(1) Diagnostics (KEEL-102): published on every change with codes, severities, notes,
+# help, counterexamples and labels; proof failures joined to them; emptied when they are gone.
+# RUN: cp %S/Inputs/diag.kl . && %{python} %S/client.py %{keel} %S/Inputs/diagnostics.lsp
+# EXPECT-OUT-FILE: golden/diagnostics.txt

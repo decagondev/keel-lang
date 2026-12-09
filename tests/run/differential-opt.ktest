@@ -1,0 +1,6 @@
+# KEEL-058 (CG-002): run_matrix.sh fails when two builds print different things: here C that
+# prints which optimization level built it (-O0 against -O1), written by Inputs/bad_c.sh in place of
+# keel's C. So the matrix really has that axis.
+# RUN: sh %S/run_matrix.sh %{keel} %S/Inputs/differs_by_opt.kl %S/Inputs/bad_c.sh > /dev/null 2> report.txt; echo "rc=$?"; grep -q "printed something else" report.txt && echo caught
+# EXPECT-OUT: rc=1
+# EXPECT-OUT: caught

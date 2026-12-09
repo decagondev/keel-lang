@@ -1,0 +1,36 @@
+// examples/binary_search.kl: the classic, proven for every input.
+use std.io
+
+/// Pairwise: from adjacent pairs `a[i] <= a[mid]` would need induction (keel-proving(7)).
+spec fn sorted(a: &[u32]) -> bool = forall i in 0..a.len: forall j in i..a.len: a[i] <= a[j]
+
+/// Finds key in a sorted slice.
+pub fn find(a: &[u32], key: u32) -> Option<usize>
+    requires sorted(a)
+    ensures match result {
+        Some(i) => i < a.len && a[i] == key
+        None => forall i in 0..a.len: a[i] != key
+    }
+{
+    var lo: usize = 0
+    var hi = a.len
+    while lo < hi
+        invariant lo <= hi <= a.len
+        invariant forall i in 0..lo: a[i] < key
+        invariant forall i in hi..a.len: a[i] > key
+        decreases hi - lo
+    {
+        let mid = lo + (hi - lo) / 2
+        if a[mid] == key { return Some(mid) }
+        if a[mid] < key { lo = mid + 1 } else { hi = mid }
+    }
+    None
+}
+
+fn main() {
+    let xs: [u32; 6] = [1, 3, 5, 8, 13, 21]
+    match find(&xs, 8) {
+        Some(i) => io.println_u64(i as u64) // 3
+        None => io.println("absent")
+    }
+}

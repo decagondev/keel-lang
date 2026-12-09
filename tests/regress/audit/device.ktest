@@ -1,0 +1,9 @@
+# keel-audit(1) (KEEL-087): each call of std.mmio(3)'s `at` in the program is a `device address`,
+# the claim no proof checks; std.mmio's own functions are listed under std, compiler-written.
+# RUN: cd %S/../../../examples && %{keel} audit uart.kl | grep -E 'device address|std/mmio|^uart:'
+# EXPECT-OUT: uart.kl:25  device address  virt_uart  1 line
+# EXPECT-OUT: uart: 1 of 42 code lines trusted (2.4%)
+# EXPECT-OUT: std/mmio.kl:7  trusted struct  Reg  1 line  compiler-written
+# EXPECT-OUT: std/mmio.kl:11  trusted fn  Reg.read  1 line  compiler-written
+# EXPECT-OUT: std/mmio.kl:14  trusted fn  Reg.write  1 line  compiler-written
+# EXPECT-OUT: std/mmio.kl:19  trusted fn  at  2 lines  compiler-written

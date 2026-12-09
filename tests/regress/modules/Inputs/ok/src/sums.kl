@@ -1,0 +1,10 @@
+// A law whose rule calls a spec fn with a requires: a fact in importers, never re-proven there.
+pub spec fn total(a: &[u8], n: usize) -> nat
+    requires n <= a.len
+    decreases n
+= if n == 0 { 0 } else { total(a, n - 1) + a[n - 1] }
+pub law bounded(a: [u8; 4]): total(a, 4) <= 1020
+by {
+    reveal total with fuel 5
+}
+

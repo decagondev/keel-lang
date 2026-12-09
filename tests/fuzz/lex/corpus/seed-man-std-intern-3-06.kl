@@ -1,0 +1,3 @@
+pub fn text(&self, id: u32) -> str
+    requires id < self.count()
+    ensures seq.of(result) == self.name(id)

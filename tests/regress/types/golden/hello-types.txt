@@ -1,0 +1,5 @@
+4:11 {     io.println("hello, keel") } : ()
+5:5 io.println("hello, keel") : ()
+5:5 io.println : fn(str) -> ()
+5:5 io : {not yet typed}
+5:16 "hello, keel" : str

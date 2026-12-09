@@ -1,0 +1,3 @@
+# --check validates and summarizes without writing anything.
+# RUN: %{python} %S/../../../tools/manual/extract_examples.py --manual %S/fixtures/good --check
+# EXPECT-OUT: manual examples OK: 3 tagged (W1: 2, W2: 1)

@@ -1,0 +1,7 @@
+# A package of three modules (keel-modules(7)): `shapes.geom` from its path, `use m` and
+# `use m.{x}`, a type's function and an enum's variant through a module, same-named private
+# `helper`s the prover does not confuse, and a `pub` law of an imported module as a fact: `dist`
+# is opaque in main, so only the law proves `geom.dist(q) <= 2000`; and a law whose rule calls a
+# spec fn with a requires is a fact in main without its requires being proven again (KEEL-025).
+# RUN: cd %S/Inputs/ok && %{keel} prove --no-cache 2>&1
+# EXPECT-OUT: proved 23 obligations

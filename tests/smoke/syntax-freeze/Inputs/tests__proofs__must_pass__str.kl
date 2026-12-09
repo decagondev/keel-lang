@@ -1,0 +1,105 @@
+// must_pass: std.str used from outside it (std.str(3), KEEL-093). Strings are their bytes with
+// UTF-8 validity known: a literal's bytes and length; slices at what find (ASCII) and find_str
+// found, at both ends, and at what char_len stepped to; a walk over characters that counts at
+// most one per byte; parse_u32's contract used for a key=value line (std.str(3)'s example);
+// from_utf8's bytes; trim's result has no whitespace at its ends; and the lemma that makes
+// every slice at boundaries valid UTF-8.
+// RUN: %{keel} prove --diag=json %s
+use std.str
+use std.str.{parse_u32, is_decimal, decimal_value}
+
+fn literal() {
+    let s = "héllo"
+    assert s.len == 6 && s[0] == 104 && s[1] == 0xC3 && s[2] == 0xA9
+    assert str.is_boundary(s, 0) && str.is_boundary(s, 3) && str.is_boundary(s, s.len)
+    let t = s[1..3] // é
+    assert t.len == 2 && t[0] == 0xC3
+}
+
+/// The value of `key=value` when the key is `port`, if it is a number.
+fn port(line: str) -> Option<u32> {
+    match str.find(line, 61) {
+        Some(i) => {
+            if !str.eq(line[0..i], "port") { return None }
+            match parse_u32(str.trim(line[i + 1..line.len])) {
+                Ok(v) => Some(v)
+                Err(_) => None
+            }
+        }
+        None => None
+    }
+}
+
+/// What parse_u32 promises.
+fn parsed(s: str) -> u32 {
+    match parse_u32(s) {
+        Ok(v) => {
+            assert is_decimal(s) && v == decimal_value(s)
+            v
+        }
+        Err(_) => 0
+    }
+}
+
+/// The text between two markers, sliced at both ends of each match.
+fn between(s: str) -> str {
+    match str.find_str(s, "<<") {
+        Some(a) => {
+            let rest = s[a + 2..s.len]
+            match str.find_str(rest, ">>") {
+                Some(b) => rest[0..b]
+                None => rest
+            }
+        }
+        None => s
+    }
+}
+
+/// At most one character per byte.
+fn characters(s: str) -> u64
+    ensures result <= s.len
+{
+    var i: usize = 0
+    var n: u64 = 0
+    while i < s.len
+        invariant str.is_boundary(s, i) && i <= s.len && n <= i
+        decreases s.len - i
+    {
+        let c = str.char_at(s, i)
+        assert c < 0x110000
+        i += str.char_len(s, i)
+        n += 1
+    }
+    n
+}
+
+/// Each character, as a str of its own.
+fn first_char(s: str) -> str
+    requires s.len > 0
+{
+    let w = str.char_len(s, 0)
+    s[0..w]
+}
+
+fn checked(b: &[u8]) -> u64 {
+    match str.from_utf8(b) {
+        Ok(s) => {
+            assert s.len == b.len
+            s.len as u64
+        }
+        Err(e) => e.valid_up_to as u64
+    }
+}
+
+fn trimmed(s: str) -> bool {
+    let t = str.trim(s)
+    t.len <= s.len
+}
+
+/// Every slice at boundaries is valid UTF-8: the lemma behind the prover's view of slices.
+fn valid_slices(s: str, i: usize, j: usize)
+    requires i <= j && j <= s.len && str.is_boundary(s, i) && str.is_boundary(s, j)
+{
+    str.sliced(s, i, j)
+    assert str.utf8(seq.of(s)[i..j])
+}

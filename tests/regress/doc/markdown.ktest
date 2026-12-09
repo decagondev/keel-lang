@@ -1,0 +1,8 @@
+# Golden: keel-doc(1) An entry, 3 (KEEL-101): the Markdown subset of a `///` comment. Paragraphs
+# join their lines; `code`, *emphasis*, **strong** and [links](https) are marked up; `- ` lines
+# make a list, an indented line goes on with its item; a fenced block is code, escaped; a
+# `javascript:` link, a link with a space, a lone `*`, HTML and an unclosed backtick are shown as
+# the text they are, escaped. The grep shows the HTML itself, so no tag gets through. READ it after
+# --update.
+# RUN: cp %S/Inputs/markdown.kl . && %{keel} doc markdown.kl -o out && python3 %S/outline.py out/markdown.html && grep -c '<b>\|<script\|href="javascript' out/markdown.html || true
+# EXPECT-OUT-FILE: golden/markdown.txt

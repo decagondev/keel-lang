@@ -1,0 +1,33 @@
+# KEEL-060 (TEST-001): keel test proves, then runs the test blocks in source order. A false expect
+# or a panic fails only its test, with why on stderr; the summary counts what ran and what the
+# filter left out; the exit status is 1 when a test failed, 0 when none did (or there were none);
+# main does not run, and keel run runs main without the tests. stdout, then "rc=", then stderr
+# (keel passes the program's stdout on and leaves its stderr alone, so merged they need not keep
+# their order).
+# RUN: cp %S/Inputs/tests/blocks.kl %S/Inputs/tests/none.kl %t/
+# RUN: cd %t && for args in "blocks.kl" "blocks.kl stops" "double blocks.kl" "none.kl" "blocks.kl a b"; do %{keel} test $args 2> err.txt; echo "rc=$?"; cat err.txt; done; %{keel} run blocks.kl
+# EXPECT-OUT: ok double doubles
+# EXPECT-OUT: before the expect
+# EXPECT-OUT: FAILED a false expect stops its test
+# EXPECT-OUT: FAILED a panic stops only its test
+# EXPECT-OUT: hello from a test
+# EXPECT-OUT: ok prints as it runs
+# EXPECT-OUT: 4 tests: 2 passed, 2 failed
+# EXPECT-OUT: rc=1
+# EXPECT-OUT: expect failed at blocks.kl:21:5
+# EXPECT-OUT: panic: as planned
+# EXPECT-OUT: before the expect
+# EXPECT-OUT: FAILED a false expect stops its test
+# EXPECT-OUT: FAILED a panic stops only its test
+# EXPECT-OUT: 2 tests: 0 passed, 2 failed, 2 filtered out
+# EXPECT-OUT: rc=1
+# EXPECT-OUT: expect failed at blocks.kl:21:5
+# EXPECT-OUT: panic: as planned
+# EXPECT-OUT: ok double doubles
+# EXPECT-OUT: 1 test: 1 passed, 0 failed, 3 filtered out
+# EXPECT-OUT: rc=0
+# EXPECT-OUT: 0 tests: 0 passed, 0 failed
+# EXPECT-OUT: rc=0
+# EXPECT-OUT: rc=2
+# EXPECT-OUT: keel: `keel test` takes one file or package and one filter, not `b` too
+# EXPECT-OUT: main ran

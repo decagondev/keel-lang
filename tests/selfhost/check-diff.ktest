@@ -1,0 +1,11 @@
+# KEEL-136 (docs/architecture/13-bootstrap.md section 10): keelc/'s type checker, written in Keel
+# and proven, checks every program as the C++ checker does (tests/tools/typedump.cpp): each .kl in
+# the repository and each lex and parse fuzz seed as the root of a program, its std modules read
+# from std/; fixed inputs for the resolver's and the checker's rules (lexdiff.py RESOLVE_EDGES and
+# CHECK_EDGES), programs over a std of their own (FAKE_STD), and 2000 seeded random edits: every
+# definition's type, every expression's type and mode, every method call, every generic instance,
+# every T0001-T0012 and W0004 with its labels and help, in the order reported. The file count
+# grows with the repository.
+# RUN: %{python} %S/../../tools/selfhost/lexdiff.py --ref %{typedump} --new %{keelc} --stage check diff --mutations 2000 --seed 136 > %t/out; s=$?; sed 's/^[0-9]* files/N files/' %t/out; echo "exit $s"
+# EXPECT-OUT: N files, 66 edges and 2000 mutations (seed 136): 0 differ
+# EXPECT-OUT: exit 0

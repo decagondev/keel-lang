@@ -1,0 +1,24 @@
+// N0002: duplicates among items, parameters, fields, variants and pattern bindings.
+// RUN: %{resolvedump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: N0002 @ 11:4
+// EXPECT-CODE: N0002 @ 13:14
+// EXPECT-CODE: N0002 @ 17:5
+// EXPECT-CODE: N0002 @ 20:13
+// EXPECT-CODE: N0002 @ 23:12
+fn f() = 1
+
+fn f() = 2
+
+fn g(a: u32, a: u32) = a
+
+struct P {
+    x: u32
+    x: u8
+}
+
+enum E { A, A }
+
+fn h(p: P) -> u32 = match p {
+    P { x, x } => x
+}

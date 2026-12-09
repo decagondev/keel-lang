@@ -1,0 +1,3 @@
+pub lemma perm_trans(a: seq<int>, b: seq<int>, c: seq<int>)
+    requires is_permutation(a, b) && is_permutation(b, c)
+    ensures is_permutation(a, c)

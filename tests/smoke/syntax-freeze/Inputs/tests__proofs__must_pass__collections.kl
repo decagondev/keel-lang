@@ -1,0 +1,77 @@
+// must_pass: seq, set and map (std.spec(3), KEEL-096): each operation means what the manual says,
+// equality is by elements, and std.spec's lemmas apply; a branch's facts hold after an `if`
+// under its condition (an induction step).
+// RUN: %{keel} prove --diag=json %s
+use std.spec.{sorted, sorted_sub, sum, sum_split, is_permutation, perm_trans}
+
+fn sequences(a: &[u8], x: u8)
+    requires a.len == 3
+{
+    ghost let s = seq.of(a)
+    assert s.len == 3 && s[0] == a[0]
+    ghost let t = s.push(x)
+    assert t.len == 4 && t[3] == x && t[0] == a[0]
+    ghost let u = s + t
+    assert u.len == 7 && u[6] == x && u[3] == a[0]
+    ghost let v = u[1..3]
+    assert v.len == 2 && v[0] == a[1]
+    ghost let w = s.update(1, 9)
+    assert w[1] == 9 && w[2] == a[2] && w.len == 3
+    ghost let e: seq<u8> = seq.empty()
+    assert e.len == 0
+    assert e + s == s // equal elements: equal sequences
+}
+
+fn sets(x: u8, y: u8)
+    requires x != y
+{
+    ghost let e: set<u8> = set.empty()
+    ghost let s = e.insert(x).insert(x)
+    assert s.contains(x) && s.len == 1 // inserting what is there adds nothing
+    ghost let t = s.insert(y)
+    assert t.len == 2 && t.contains(y) && s.subset(t)
+    assert t.remove(y) == s
+    assert !e.contains(x) && e.subset(s)
+}
+
+fn maps(k: u8, j: u8)
+    requires k != j
+{
+    ghost let e: map<u8, bool> = map.empty()
+    ghost let m = e.insert(k, true).insert(j, false)
+    assert m.contains(k) && m[k] && !m[j]
+    assert m.keys().contains(j)
+    assert !m.remove(k).contains(k) && m.remove(k).contains(j)
+    assert e.len == 0 && m.len == 2 // a key count (KEEL-095)
+    assert m.insert(k, false).len == 2 && m.remove(k).len == 1 && m.remove(k).remove(k).len == 1
+    assert m != e // the same keys or not: the count tells them apart
+}
+
+lemma lemmas(a: seq<int>, b: seq<int>, c: seq<int>)
+    requires sorted(a) && a.len >= 2
+    requires is_permutation(a, b) && is_permutation(b, c)
+{
+    sorted_sub(a, 0, 2)
+    assert sorted(a[0..2])
+    perm_trans(a, b, c)
+    assert is_permutation(a, c)
+    sum_split(a, 0, 1, a.len)
+    assert sum(a, 0, a.len) == sum(a, 0, 1) + sum(a, 1, a.len)
+}
+
+lemma doubled(n: nat)
+    ensures n + n == 2 * n
+    decreases n
+{
+    if n > 0 {
+        doubled(n - 1) // learned in the branch, kept under n > 0
+    }
+}
+
+// A seq<u8> is a seq<int> in specs: std.spec's functions take the bytes of a slice.
+fn bytes(a: &[u8])
+    requires a.len >= 1
+{
+    sum_split(seq.of(a), 0, 1, a.len)
+    assert sum(seq.of(a), 0, a.len) == sum(seq.of(a), 0, 1) + sum(seq.of(a), 1, a.len)
+}

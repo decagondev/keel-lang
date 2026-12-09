@@ -1,0 +1,14 @@
+use std.io
+use other.{nine, biggest, boxed, Box, Two}
+
+
+fn main() {
+    let b = boxed(biggest(4u32, nine()))
+    let t: Two<u8> = Two.One(3)
+    let c: Box<bool> = Box { v: true }
+    match t {
+        One(x) => io.println_u64(x as u64),
+        Zero => {},
+    }
+    io.println_u64(b.v as u64)
+}

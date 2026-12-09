@@ -1,0 +1,4 @@
+# keel-lsp(1) Proving (KEEL-102): a proof interrupted by an edit publishes nothing, cancelled or
+# finished: only statuses for the newest text, in rising versions.
+# RUN: %{keel} new pkg > /dev/null && printf '[proof]\ntimeout_ms = 300\njobs = 1\n' >> pkg/keel.toml && cp %S/Inputs/slow.kl pkg/src/main.kl && %{python} %S/client.py %{keel} %S/Inputs/stale.lsp
+# EXPECT-OUT-FILE: golden/stale.txt

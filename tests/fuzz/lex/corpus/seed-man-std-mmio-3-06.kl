@@ -1,0 +1,34 @@
+use std.mmio
+use std.mmio.{Reg}
+
+@repr(C)
+pub struct Uart {
+    data: Reg<u8> // THR when written, RBR when read
+    ier: Reg<u8>
+    iir: Reg<u8>
+    lcr: Reg<u8>
+    mcr: Reg<u8>
+    status: Reg<u8> // LSR
+}
+
+const TX_EMPTY: u8 = 0x20 // LSR bit 5: the holding register can take a byte
+
+/// The UART at qemu virt's 0x1000_0000.
+pub fn virt_uart() -> &Uart {
+    mmio.at(0x1000_0000)
+}
+
+/// Sends `b` once the transmitter is free, trying at most `tries` times. False if it never was.
+pub fn put(u: &Uart, b: u8, tries: u32) -> bool {
+    var left = tries
+    while left > 0
+        decreases left
+    {
+        if u.status.read() & TX_EMPTY != 0 {
+            u.data.write(b)
+            return true
+        }
+        left = left - 1
+    }
+    false
+}

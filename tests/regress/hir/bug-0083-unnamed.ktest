@@ -1,0 +1,18 @@
+# BUG-0083: `keel check --dump-hir` prints a test block as `fn test "name"` and an unnamed
+# static assertion as `const _`; it stopped with an internal compiler error on each.
+# RUN: %{keel} check --dump-hir %S/Inputs/bug-0083-unnamed.kl
+# EXPECT-OUT: exec fn test "adds"() -> ()
+# EXPECT-OUT:   body
+# EXPECT-OUT:     block : ()
+# EXPECT-OUT:       assert
+# EXPECT-OUT:         binary == : bool [spec]
+# EXPECT-OUT:           binary + : int [spec]
+# EXPECT-OUT:             int 1 : i32 [spec]
+# EXPECT-OUT:             int 1 : i32 [spec]
+# EXPECT-OUT:           int 2 : int [spec]
+# EXPECT-OUT: const _: bool
+# EXPECT-OUT:   binary == : bool
+# EXPECT-OUT:     binary + : i32
+# EXPECT-OUT:       int 2 : i32
+# EXPECT-OUT:       int 2 : i32
+# EXPECT-OUT:     int 4 : i32

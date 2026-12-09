@@ -1,0 +1,7 @@
+# RT-001's harnesses have teeth: keel_rt_free.c with one bug each, which CBMC must find. A memmove
+# that always copies forward reads bytes it has already written; a runtime without its guard calls
+# the handler a second time when the handler panics; a memcmp of signed chars orders 0x80 below 0.
+# RUN: cp %S/../../rt/keel_rt.h . && check() { sed "$2" %S/../../rt/keel_rt_free.c > keel_rt_free.c && cmp -s keel_rt_free.c %S/../../rt/keel_rt_free.c && echo "$1: the bug was not planted"; %{cbmc} %S/$3 --function harness_$1 --bounds-check --pointer-check --pointer-overflow-check --signed-overflow-check --unsigned-overflow-check --unwind 80 --unwinding-assertions -I . > out.log 2>&1; echo "$1: $(grep -E '^VERIFICATION' out.log)"; }; check memmove 's/if ((uintptr_t)d < (uintptr_t)s) {/if (1) {/' mem.c; check panic 's/    if (keel_panicking == 0) {/    {/' panic.c; check memcmp 's/const unsigned char\* x = (const unsigned char\*)a;/const signed char* x = (const signed char*)a;/' mem.c
+# EXPECT-OUT: memmove: VERIFICATION FAILED
+# EXPECT-OUT: panic: VERIFICATION FAILED
+# EXPECT-OUT: memcmp: VERIFICATION FAILED

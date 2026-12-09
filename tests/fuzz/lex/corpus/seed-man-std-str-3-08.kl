@@ -1,0 +1,2 @@
+pub spec fn is_signed_decimal(s: str) -> bool
+pub spec fn signed_value(s: str) -> int

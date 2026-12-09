@@ -1,0 +1,54 @@
+// BUG-0047: after a `match`, what an arm learned (a lemma's ensures, an assert) is known under
+// that arm's condition, as after an `if`, and an arm that returned was not taken. Before, both
+// were forgotten: binary search's `Greater` arm lost its lemma, and an `Equal` arm that returned
+// left its case open after the join.
+// RUN: %{keel} prove %s; echo "rc=$?"
+// EXPECT-OUT: proved 13 obligations
+// EXPECT-OUT: rc=0
+use std.slice
+
+// slice.le is opaque here: after the match, only what the arm learned says it
+lemma learn(x: u32)
+    requires x > 10
+    ensures slice.le(5u32, x)
+{
+    reveal slice.le
+}
+
+fn arms(x: u32) -> u32
+    ensures result == 2 ==> slice.le(5u32, x)
+{
+    var r: u32 = 0
+    match x.cmp(&10) {
+        Less => {
+            r = 1
+        }
+        Equal => {
+            return 0
+        }
+        Greater => {
+            learn(x)
+            r = 2
+        }
+    }
+    r
+}
+
+fn returned(x: u32) -> u32
+    ensures result != 5
+{
+    var r: u32 = 1
+    match x.cmp(&10) {
+        Less => {
+            r = 2
+        }
+        Equal => {
+            return 0
+        }
+        Greater => {
+            r = 3
+        }
+    }
+    assert x != 10
+    r
+}

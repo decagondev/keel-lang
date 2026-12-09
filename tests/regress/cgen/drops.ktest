@@ -1,0 +1,9 @@
+# Golden: the C keel writes for drops (KEEL-073, keel-ownership(7) DROP): one static drop function
+# per type that needs one, after the prototypes (N's runs its `drop`; Pair's drops its field `a`;
+# Option<N>'s switches on the tag), a flag for `p.a`, moved on one path only, set false where it
+# moves and tested where `p` goes, and the drops at the end of the function in reverse order.
+# READ it after --update.
+# RUN: cp %S/Inputs/drops.kl %t/drops.kl
+# RUN: %{keel} -C %t build --emit c drops.kl
+# RUN: cat %t/.keel/build/c/drops.c
+# EXPECT-OUT-FILE: golden/drops.txt

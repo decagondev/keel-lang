@@ -1,0 +1,22 @@
+> init
+  utf-16 codeLensProvider definitionProvider documentFormattingProvider hoverProvider renameProvider
+> open kinds.kl
+> replace kinds.kl "x < 100" "x < 101"
+> replace kinds.kl "x < 101" "x < 102"
+> replace kinds.kl "x < 102" "x < 103"
+> replace kinds.kl "x < 103" "x < 104"
+> proved kinds.kl
+  rising: yes; last: 5
+> proof kinds.kl
+  Pair.width line 14: proven
+  shaky line 17: trusted
+  c_abs line 19: trusted
+  pick line 21: empty
+  small line 23: proven
+  twice line 29: proven
+  bad line 34: failed V0003
+  use_all line 36: proven
+  main line 51: empty
+> shutdown
+  null
+  exit 0

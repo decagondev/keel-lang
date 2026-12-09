@@ -1,0 +1,4 @@
+match str.find(line, b'=') {
+    Some(i) => { let key = line[0..i]; let value = line[i + 1..line.len] }
+    None => {}
+}

@@ -1,0 +1,6 @@
+pub trait Eq {
+    fn eq(&self, other: &Self) -> bool
+    law reflexive(a: Self): a.eq(&a)
+    law symmetric(a: Self, b: Self): a.eq(&b) == b.eq(&a)
+    law transitive(a: Self, b: Self, c: Self): a.eq(&b) && b.eq(&c) ==> a.eq(&c)
+}

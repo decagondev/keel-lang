@@ -1,0 +1,2 @@
+tiny.kl:6:8 cmp > -> >= | equivalent: on a == b both branches give a
+tiny.kl:11:7 const 1 -> 0 | equivalent: stale on purpose

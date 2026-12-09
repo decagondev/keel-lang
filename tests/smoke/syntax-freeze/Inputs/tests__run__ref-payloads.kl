@@ -1,0 +1,21 @@
+// BUG-0034 (found in KEEL-071): a payload that is a reference binds a reference. `Some(x)` on an
+// `Option<&u32>` once bound a `u32` (so `*x` was T0001), and `Some(_)` on an `Option<&mut u32>` was
+// an internal error in the HIR validator. Proven, built and run. (Writing through a payload's
+// `&mut` is proved from KEEL-042.)
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 5
+// EXPECT-OUT: 0
+use std.io
+
+fn get(o: Option<&u32>) -> u32
+    ensures (o == None) ==> result == 0
+= match o {
+    Some(x) => *x
+    None => 0
+}
+
+fn main() {
+    let v: u32 = 5
+    io.println_u64(get(Some(&v)) as u64)
+    io.println_u64(get(None) as u64)
+}

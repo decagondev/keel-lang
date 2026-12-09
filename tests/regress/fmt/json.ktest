@@ -1,0 +1,9 @@
+# keel-fmt(1) with --diag=json (BUG-0055): the diagnostics of every file are one JSON lines stream,
+# with one header and one summary (keel-diagnostics(5)), validated against the schema; before, each
+# file had its own header and summary.
+# RUN: mkdir d && printf 'fn f( = 1\n' > d/a.kl && printf 'fn g() {}\n' > d/b.kl && printf 'fn h( = 2\n' > d/c.kl && %{keel} fmt --diag=json d > out.jsonl; echo "exit $?"; grep -c '"schema"' out.jsonl; grep -c '"summary"' out.jsonl; tail -1 out.jsonl; %{python} %S/../../smoke/diag/check_schema.py %S/../../.. < out.jsonl
+# EXPECT-OUT: exit 1
+# EXPECT-OUT: 1
+# EXPECT-OUT: 1
+# EXPECT-OUT: {"summary":{"errors":2,"warnings":0,"notes":0}}
+# EXPECT-OUT: schema OK: 2 diagnostics

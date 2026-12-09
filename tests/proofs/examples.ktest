@@ -1,0 +1,14 @@
+# The examples that W3 proves: the frame allocator, whose `ensures` matches on its Option result
+# (KEEL-040); the door's three laws (KEEL-041); and the ring buffer with its invariant, laws and
+# test block (KEEL-060). From W5, the device drivers, proven on every runner whether or not QEMU
+# boots them there: examples/uart.kl (KEEL-085) and examples/kernel/hello (KEEL-086). From W6,
+# examples/parse_u32.kl, proven to match std.str's decimal spec (KEEL-093's acceptance); its count
+# includes std.str's own obligations.
+# RUN: %{keel} prove %S/../../examples/bitmap_alloc.kl; %{keel} prove %S/../../examples/door.kl; %{keel} prove %S/../../examples/ring.kl && %{keel} prove %S/../../examples/uart.kl && %{keel} prove %S/../../examples/kernel/hello/src/main.kl && %{keel} prove %S/../../examples/parse_u32.kl; echo "rc=$?"
+# EXPECT-OUT: proved 14 obligations
+# EXPECT-OUT: proved 3 obligations
+# EXPECT-OUT: proved 26 obligations
+# EXPECT-OUT: proved 9 obligations
+# EXPECT-OUT: proved 15 obligations
+# EXPECT-OUT: proved 401 obligations
+# EXPECT-OUT: rc=0

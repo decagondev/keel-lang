@@ -1,0 +1,9 @@
+# keel-audit(1) (KEEL-087): with no file, the package around the current directory, every one of
+# its modules: here the root and `dev.port`, whose trusted fn is listed under its own file. The
+# ratio is over all the package's modules together, and a ratio exactly at --max-trusted passes.
+# RUN: %{keel} new -q pk && mkdir -p pk/src/dev && printf '/// A port read.\npub trusted fn port() -> u8 = 7\n' > pk/src/dev/port.kl && printf 'use dev.port\n\nfn main() {\n    let _ = port.port()\n}\n' > pk/src/main.kl && cd pk && %{keel} audit && %{keel} audit --max-trusted 20 > /dev/null; echo "at 20: $?"
+# EXPECT-OUT: src/dev/port.kl:2  trusted fn  port  1 line
+# EXPECT-OUT:
+# EXPECT-OUT: pk: 1 of 5 code lines trusted (20.0%)
+# EXPECT-OUT: std (std.core, std.option, std.result): 0 of 178 code lines trusted (0.0%)
+# EXPECT-OUT: at 20: 0

@@ -1,0 +1,51 @@
+// A file's opening comment, apart from its first item.
+
+use std.io
+/// Doc comment.
+fn add(a: u64, b: u64) -> u64 // after the signature
+    // above a contract
+    requires a + b <= 100
+    ensures result == a + b    // after a contract
+= a + b
+struct Ring {   // after the brace
+    head: usize   // after a field
+    len: usize
+
+
+
+    // above a field, after blank lines (one is kept)
+    cap: usize
+    // before the closing brace
+} invariant len <= cap
+enum State { Open, Closed // a variant's comment puts one per line
+}
+impl Ring {
+    // above a method
+    fn empty(&self) -> bool = self.len == 0 // after it
+    // closing the impl
+}
+fn main() {
+
+    // first statement (the blank line after `{` goes)
+    let x = add(1, 2)   // trailing
+    let y = x
+
+
+    match y { // after match's brace
+        // above an arm
+        0 => io.println_u64(0)
+
+        _ => io.println_u64(y) // after an arm
+    }
+    var i: u64 = 0
+    while i < 3
+        // above an invariant
+        invariant i <= 3
+        decreases 3 - i
+    {
+        i += 1 // step
+    }
+
+    // closing the block
+}
+// the file's last comment

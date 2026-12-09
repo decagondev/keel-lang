@@ -1,0 +1,3 @@
+# The real manual's example tags are all well formed (KEEL-007). Becomes a full test run per example
+# once KEEL_IMPLEMENTED_WAVE >= the example's wave (Testing Strategy §7).
+# RUN: %{python} %S/../../../tools/manual/extract_examples.py --manual %S/../../../manual --check

@@ -1,0 +1,4 @@
+law tri_3(): tri(3) == 6
+by {
+    reveal tri with fuel 4 // tri(3), tri(2), tri(1), tri(0)
+}

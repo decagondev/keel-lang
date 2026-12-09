@@ -1,0 +1,12 @@
+trait Sized {
+    fn size(&self) -> u8
+    law small(a: Self): a.size() < 10
+}
+
+struct Big {
+    n: u8
+}
+
+impl Sized for Big {
+    fn size(&self) -> u8 = self.n // n may be 10 or more
+}

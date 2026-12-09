@@ -1,0 +1,7 @@
+fn none() -> Option<u32>= None
+fn nested(x: u8) -> Option<Option<u8>>= Some(Some(x))
+fn f(c: u8) -> u8 {
+    let y: Option<Option<u8>>= Some(Some(c))
+    let w = id::<Option<Option<u8>>>(y)
+    c
+}

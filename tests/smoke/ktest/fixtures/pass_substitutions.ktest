@@ -1,0 +1,5 @@
+# Checks %s, %S, %t (fresh, empty, and the working directory), %{name} and %%.
+# RUN: test "%s" = "%S/pass_substitutions.ktest"
+# RUN: test -z "$(ls -A %t)" && test "$(pwd -P)" = "$(cd %t && pwd -P)"
+# RUN: echo "%{greeting} 100%%"
+# EXPECT-OUT: hi 100%

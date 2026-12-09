@@ -1,0 +1,30 @@
+use std.map.{HashMap}
+use std.vec.{Vec}
+use std.alloc.{AllocError, SysAlloc}
+use std.io
+
+fn main() {
+    var a = SysAlloc.new()
+    let made: Result<HashMap<u64, Vec<u8>>, AllocError> = HashMap.new(&mut a)
+    match made {
+        Ok(m) => {
+            var by_len = m
+            let words = [3, 5, 3, 4, 5, 3]
+            for i in 0..words.len {
+                let n = words[i] as u64
+                var list: Vec<u8> = match by_len.remove(n) {
+                    Some(l) => l
+                    None => Vec.new()
+                }
+                let _ = list.push(&mut a, i as u8)
+                let _ = by_len.insert(&mut a, n, list)
+            }
+            match by_len.get(3) {
+                Some(l) => io.println_u64(l.len() as u64)
+                None => {}
+            }
+            io.println_u64(by_len.len() as u64)
+        }
+        Err(_) => {}
+    }
+}

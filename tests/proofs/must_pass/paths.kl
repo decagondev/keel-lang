@@ -1,0 +1,39 @@
+// must_pass: if and early return: each path is proven with its own condition.
+// RUN: %{keel} prove --diag=json %s
+fn abs(x: i32) -> i32
+    requires x > i32.MIN
+    ensures result >= 0
+    ensures result == x || result == -x
+= if x < 0 { -x } else { x }
+
+fn max(a: u64, b: u64) -> u64
+    ensures result >= a && result >= b
+    ensures result == a || result == b
+{
+    if a >= b { return a }
+    b
+}
+
+fn distance(x: u32) -> u32
+    ensures x > 10 ==> result == x - 10
+    ensures x <= 10 ==> result == 10 - x
+{
+    if x > 10 { x - 10 } else { 10 - x }
+}
+
+fn clamp(x: u32, hi: u32) -> u32
+    ensures result <= hi
+{
+    var y = x
+    if y > hi { y = hi }
+    y
+}
+
+fn pick(c: bool) -> u8
+    ensures c ==> result == 1
+    ensures !c ==> result == 2
+{
+    var y: u8 = 0
+    if c { y = 1 } else { y = 2 }
+    y
+}

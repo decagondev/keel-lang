@@ -1,0 +1,13 @@
+# examples/kernel/hello: a bootable x86_64 kernel (keel-examples(7) TUTORIAL).
+[package]
+name = "hello-kernel"
+version = "0.1.0"
+keel = "0.0"
+
+[build]
+target = "freestanding-x86_64"
+linker_script = "link.ld" # the kernel at 1 MiB, the multiboot header first
+boot = "boot.S"           # multiboot header, 64-bit mode, then kmain
+
+[deps]
+std = { builtin = true }

@@ -1,0 +1,25 @@
+// keel-build(1) TARGETS (KEEL-084): a freestanding program has no heap. C0003 at the first of its
+// own locals whose type holds a Vec or a Box, through a struct's field or a type argument too:
+// once for each. std's own code, such as Vec.new's, is not the program's use.
+// RUN: %{keel} build --target freestanding-x86_64 --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: C0003 @ 16:9
+// EXPECT-CODE: C0003 @ 19:10
+
+use std.vec.{Vec}
+use std.box.{Box}
+
+struct Holder {
+    v: Vec<u32>,
+}
+
+fn keep(h: Holder, again: Vec<u8>) {
+}
+
+fn boxed(b: Option<Box<u64>>) {
+}
+
+@export("kmain")
+fn kmain() {
+    let v: Vec<u32> = Vec.new()
+}

@@ -1,0 +1,2 @@
+pub fn len(&self) -> usize
+    ensures result == self.view().len

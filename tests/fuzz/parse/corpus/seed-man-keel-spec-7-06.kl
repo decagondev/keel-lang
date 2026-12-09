@@ -1,0 +1,8 @@
+fn deposit(acct: &mut Account, amount: u64)
+    requires acct.balance + amount <= u64.MAX
+    ensures acct.balance == old(acct.balance) + amount
+{
+    ghost let before = acct.balance // proof-only: erased from the compiled program
+    acct.balance += amount
+    assert acct.balance == before + amount
+}

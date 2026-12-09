@@ -1,0 +1,19 @@
+// must_fail: traps an unsound spec fn encoding would prove (KEEL-041). `h` passes its termination
+// check vacuously (its recursive call is under `n == 5`, which its requires excludes), so its
+// equation at 5 would be `h(5) == h(5) + 1`, a contradiction: an equation must hold only where
+// the requires does. The call in the branch is V0001; after the join `assert false` must stay V0008.
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0001 @ 16:23
+// EXPECT-CODE: V0008 @ 18:5
+spec fn h(n: int) -> int
+    requires n != 5
+    decreases 0
+= if n == 5 { h(n) + 1 } else { 0 }
+
+fn trap(c: bool) {
+    if c {
+        ghost let y = h(5)
+    }
+    assert false
+}

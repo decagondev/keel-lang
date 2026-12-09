@@ -1,0 +1,26 @@
+// run: StrBuf.push_u64 and push_i64 (KEEL-110, std.str(3)) on every compiler, level and
+// sanitizer: 0, one digit, a power of ten, u64.MAX, i64.MIN, i64.MAX and negatives.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 0 7 10 100 18446744073709551615
+// EXPECT-OUT: -9223372036854775808 9223372036854775807 -1 0 -42
+use std.io
+use std.str.{StrBuf}
+use std.alloc.{SysAlloc}
+
+fn main() {
+    var heap = SysAlloc.new()
+    var b = StrBuf.new()
+    let us: [u64; 5] = [0, 7, 10, 100, 18446744073709551615]
+    for i in 0usize..5 {
+        if i > 0 { let _ = b.push_str(&mut heap, " ") }
+        let _ = b.push_u64(&mut heap, us[i])
+    }
+    io.println(b.as_str())
+    var c = StrBuf.new()
+    let is: [i64; 5] = [-9223372036854775807 - 1, 9223372036854775807, -1, 0, -42]
+    for i in 0usize..5 {
+        if i > 0 { let _ = c.push_str(&mut heap, " ") }
+        let _ = c.push_i64(&mut heap, is[i])
+    }
+    io.println(c.as_str())
+}

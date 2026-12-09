@@ -1,0 +1,7 @@
+# Golden: HIR for arrays, slices and references (KEEL-024). `for i in lo..hi` becomes a block that
+# binds the bounds once, a `var i`, and a `while` with a generated invariant, a generated `decreases`
+# when the loop gives none, and a step after the body; `lo..=hi` breaks at its end before the step
+# could overflow. `&[T; n]` passes as `&[T]`, `.len` is a Len node, `& &u8` is two references, and
+# `a[i] += 1` reads the place it writes. The validator accepts it. READ it after --update.
+# RUN: %{keel} -C %S check --dump-hir Inputs/sequences.kl
+# EXPECT-OUT-FILE: golden/sequences.txt

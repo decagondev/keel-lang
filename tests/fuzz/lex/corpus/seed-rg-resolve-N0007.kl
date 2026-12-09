@@ -1,0 +1,17 @@
+// N0007: `self` outside a method, a struct's invariant or an alias's `where`.
+// RUN: %{resolvedump} --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: N0007 @ 9:6
+// EXPECT-CODE: N0007 @ 11:10
+struct P {
+    x: u32
+} invariant self.x > 0 && x > 0
+fn f(self) = 1
+
+fn g() = self
+
+type Port = u16 where self >= 1024
+
+impl P {
+    fn get(&self) -> u32 = self.x
+}

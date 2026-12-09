@@ -1,0 +1,54 @@
+use std.alloc.{SysAlloc, AllocError}
+use std.vec.{Vec}
+use std.io
+
+struct Holder {
+    v: Vec<u8>
+}
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+        io.println("drop holder")
+    }
+}
+
+fn make(a: &mut SysAlloc, fail: bool) -> Result<Holder, AllocError> {
+    if fail { return Err(AllocError.OutOfMemory) }
+    var v: Vec<u8> = Vec.new()
+    match v.push(a, 7) {
+        Ok(_) => Ok(Holder { v: v })
+        Err(e) => Err(e)
+    }
+}
+
+/// The match is the body's last expression: its subject, a temporary that may own a Holder, has a
+/// drop flag, set when the call returns and cleared when an arm moves the Holder out.
+fn tail(a: &mut SysAlloc, fail: bool) {
+    match make(a, fail) {
+        Ok(h) => {
+            var g = h
+            io.print_u64(g.v.len() as u64)
+            io.println(" pushed")
+        }
+        Err(_) => io.println("failed")
+    }
+}
+
+/// The same as a block's value.
+fn value(a: &mut SysAlloc) -> u64 {
+    let n = {
+        match make(a, false) {
+            Ok(h) => h.v.len() as u64
+            Err(_) => 0
+        }
+    }
+    n
+}
+
+fn main() {
+    var a = SysAlloc.new()
+    tail(&mut a, false)
+    tail(&mut a, true)
+    io.print_u64(value(&mut a))
+    io.println(" again")
+}

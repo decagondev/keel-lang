@@ -1,0 +1,6 @@
+// RUN: %{keel} prove %s --diag=json
+// EXPECT-CODE: V0003 @ 4:5
+// EXPECT-EXIT: 1
+fn bad(a: u32, b: u32) -> u32 {
+    a + b
+}

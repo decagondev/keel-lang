@@ -1,0 +1,1 @@
+tiny.kl:6:8 cmp > -> >= | weak: (pretend) the spec allows either

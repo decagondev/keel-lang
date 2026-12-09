@@ -1,0 +1,109 @@
+// run: traits (KEEL-028, keel-generics(7) TRAITS): a trait of your own with an impl and a generic
+// over it; std.core's Eq and Ord implemented for a struct, so `==` and `<` in compiled code call
+// `eq` and `cmp`; an `eq` that is not identity (case-insensitive); generic code over `T: Ord` at
+// that struct and at an integer; `cmp` called on integers, which std implements; and `!=`, `<=`,
+// `>=` and `>` through `eq` and `cmp`, each both ways.
+// RUN: sh %S/run_matrix.sh %{keel} %s
+// EXPECT-OUT: 12 4
+// EXPECT-OUT: 24
+// EXPECT-OUT: lt
+// EXPECT-OUT: same
+// EXPECT-OUT: 10 1
+// EXPECT-OUT: 9
+// EXPECT-OUT: less greater equal
+// EXPECT-OUT: 1110001
+// EXPECT-OUT: done
+use std.io
+
+trait Shape {
+    fn area(&self) -> u32
+        ensures result >= 1
+
+    fn sides(&self) -> u8
+
+    law some_sides(s: Self): s.sides() >= 3
+}
+
+struct Rect {
+    w: u16
+    h: u16
+}
+
+impl Shape for Rect {
+    fn area(&self) -> u32 = (self.w as u32) * (self.h as u32) + 1
+
+    fn sides(&self) -> u8 = 4
+}
+
+fn total<T: Shape>(a: &T, b: &T) -> u64 = (a.area() as u64) + (b.area() as u64)
+
+struct Version {
+    major: u8
+    minor: u8
+}
+
+impl Eq for Version {
+    fn eq(&self, other: &Self) -> bool = self.major == other.major && self.minor == other.minor
+}
+
+impl Ord for Version {
+    fn cmp(
+        &self,
+        other: &Self
+    ) -> Ordering = if self.major < other.major { Less } else if self.major > other.major { Greater } else if self.minor < other.minor { Less } else if self.minor > other.minor { Greater } else { Equal }
+}
+
+// A letter, compared without its case: `eq` is an equivalence, not identity.
+struct Letter {
+    c: u8
+}
+
+fn lower(c: u8) -> u8 = if c >= 65 && c <= 90 { c + 32 } else { c }
+
+impl Eq for Letter {
+    fn eq(&self, other: &Self) -> bool = lower(self.c) == lower(other.c)
+}
+
+fn max<T: Ord>(a: T, b: T) -> T = if a >= b { a } else { b }
+
+fn bit(b: bool) -> str = if b { "1" } else { "0" }
+
+fn name(o: Ordering) -> str = match o {
+    Less => "less"
+    Equal => "equal"
+    Greater => "greater"
+}
+
+fn main() {
+    let r = Rect { w: 3, h: 4 }
+    io.print_u64((r.area() - 1) as u64)
+    io.print(" ")
+    io.println_u64(r.sides() as u64)
+    io.println_u64(total(&r, &Rect { w: 2, h: 5 }))
+
+    let v1 = Version { major: 1, minor: 2 }
+    let v2 = Version { major: 1, minor: 10 }
+    io.println(if v1 < v2 { "lt" } else { "ge" })
+    let a = Letter { c: 65 }
+    let b = Letter { c: 97 }
+    io.println(if a == b { "same" } else { "different" })
+    let m = max(v1, v2)
+    io.print_u64(m.minor as u64)
+    io.print(" ")
+    io.println_u64(m.major as u64)
+    io.println_u64(max(4u32, 9) as u64)
+
+    io.print(name(3u32.cmp(&5)))
+    io.print(" ")
+    io.print(name(7i8.cmp(& -1)))
+    io.print(" ")
+    io.println(name(2u64.cmp(&2)))
+    io.print(bit(v1 != v2))
+    io.print(bit(v1 <= v1))
+    io.print(bit(v2 >= v2))
+    io.print(bit(v1 >= v2))
+    io.print(bit(v2 <= v1))
+    io.print(bit(a != b))
+    io.println(bit(v2 > v1))
+    io.println("done")
+}

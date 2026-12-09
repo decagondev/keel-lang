@@ -1,0 +1,2 @@
+pub fn insertion_sort<T: Ord>(a: &mut [T])
+    ensures a.len == old(a.len) && sorted(a) && is_permutation(a, old(*a))

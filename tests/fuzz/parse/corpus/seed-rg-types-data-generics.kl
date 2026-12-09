@@ -1,0 +1,51 @@
+// Generic code's mistakes (keel-generics(7), KEEL-027), each at its place with its code: a bound
+// that is not one, comparing a `T` its bounds do not allow, a
+// type argument that misses a bound, `::<...>` of the wrong length or on a function that is not
+// generic, a type argument that cannot be inferred, and a type with the wrong number of them. A
+// `T: Eq` is not `Ord`; a `T: Ord` is `Eq`.
+// RUN: %{keel} check --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: T0001 @ 26:14
+// EXPECT-CODE: T0001 @ 27:36
+// EXPECT-CODE: T0001 @ 28:36
+// EXPECT-CODE: T0001 @ 37:41
+// EXPECT-CODE: T0001 @ 38:44
+// EXPECT-CODE: T0001 @ 41:13
+// EXPECT-CODE: T0001 @ 43:13
+// EXPECT-CODE: T0001 @ 44:23
+// EXPECT-CODE: T0001 @ 45:21
+// EXPECT-CODE: T0001 @ 46:13
+// EXPECT-CODE: T0001 @ 47:12
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+struct Bad<T: Ord> { // a struct's bounds are allowed since KEEL-095 (T0001-struct-bound.kl)
+    v: T
+}
+fn hashed<T: Hash>(x: T) -> T = x
+fn less<T>(a: T, b: T) -> bool = a < b
+fn same<T>(a: T, b: T) -> bool = a == b
+fn same_in_spec<T>(a: T, b: T) -> T
+    ensures result == a || result == b
+= a
+fn max<T: Ord>(a: T, b: T) -> T = if a >= b { a } else { b }
+fn dup<T: Copy>(x: T) -> Pair<T, T> = Pair { first: x, second: x }
+fn nothing<T>() -> Option<T> = None
+fn plain(x: u32) -> u32 = x
+fn uses_its_own_bound<T: Ord>(a: T, b: T) -> T = max(a, b)
+fn misses_a_bound<T>(a: T, b: T) -> T = max(a, b)
+fn eq_is_not_ord<T: Eq>(a: T, b: T) -> T = max(a, b)
+fn ord_is_eq<T: Ord>(a: T, b: T) -> bool = a == b // Ord implies Eq
+fn calls(n: u32) -> u32 {
+    let b = max(true, false)
+    var m: u32 = 1
+    let d = dup(&mut m)
+    let x = nothing::<u32, bool>()
+    let y = plain::<u32>(n)
+    let z = nothing()
+    let w: Pair<u32> = Pair { first: 1, second: 2 }
+    let ok: Option<u8> = nothing() // from what is expected
+    let ok2 = nothing::<u8>()
+    n
+}

@@ -1,0 +1,211 @@
+exec fn sum(a#0: &[u32]) -> u64
+  body
+    block : u64
+      var t#1: u64
+        int 0 : u64
+      expr
+        block : ()
+          let %t#2: usize
+            int 0 : usize
+          let %t#3: usize
+            len : usize
+              local a#0 : &[u32]
+          var i#4: usize
+            local %t#2 : usize
+          while
+            binary < : bool
+              local i#4 : usize
+              local %t#3 : usize
+            invariant
+              binary || : bool [spec]
+                binary == : bool [spec]
+                  local i#4 : usize [spec]
+                  local %t#2 : usize [spec]
+                binary && : bool [spec]
+                  binary <= : bool [spec]
+                    local %t#2 : usize [spec]
+                    local i#4 : usize [spec]
+                  binary <= : bool [spec]
+                    local i#4 : usize [spec]
+                    local %t#3 : usize [spec]
+            invariant
+              binary <= : bool [spec]
+                local t#1 : u64 [spec]
+                binary * : int [spec]
+                  int 4294967295 : usize [spec]
+                  local i#4 : usize [spec]
+            decreases
+              binary - : int [spec]
+                local %t#3 : usize [spec]
+                local i#4 : usize [spec]
+            block : ()
+              assign t#1
+                binary + : u64
+                  local t#1 : u64
+                  cast : u64
+                    index : u32
+                      local a#0 : &[u32]
+                      local i#4 : usize
+            step
+              assign i#4
+                binary + : usize
+                  local i#4 : usize
+                  int 1 : usize
+      local t#1 : u64
+exec fn clear(a#5: &mut [u8; 4]) -> ()
+  body
+    block : ()
+      expr
+        block : ()
+          let %t#6: usize
+            int 0 : usize
+          let %t#7: usize
+            int 3 : usize
+          var i#8: usize
+            local %t#6 : usize
+          while
+            binary <= : bool
+              local i#8 : usize
+              local %t#7 : usize
+            invariant
+              binary || : bool [spec]
+                binary == : bool [spec]
+                  local i#8 : usize [spec]
+                  local %t#6 : usize [spec]
+                binary && : bool [spec]
+                  binary <= : bool [spec]
+                    local %t#6 : usize [spec]
+                    local i#8 : usize [spec]
+                  binary <= : bool [spec]
+                    local i#8 : usize [spec]
+                    local %t#7 : usize [spec]
+            decreases
+              binary - : int [spec]
+                local %t#7 : usize [spec]
+                local i#8 : usize [spec]
+            block : ()
+              assign
+                index : u8
+                  local a#5 : &mut [u8; 4]
+                  local i#8 : usize
+                int 0 : u8
+            step
+              expr
+                block : ()
+                  expr
+                    if : ()
+                      binary == : bool
+                        local i#8 : usize
+                        local %t#7 : usize
+                      block : ()
+                        break
+                  assign i#8
+                    binary + : usize
+                      local i#8 : usize
+                      int 1 : usize
+exec fn evens(n#9: u32) -> u32
+  body
+    block : u32
+      var c#10: u32
+        int 0 : u32
+      expr
+        block : ()
+          let %t#11: u32
+            int 0 : u32
+          let %t#12: u32
+            local n#9 : u32
+          var i#13: u32
+            local %t#11 : u32
+          while
+            binary < : bool
+              local i#13 : u32
+              local %t#12 : u32
+            invariant
+              binary || : bool [spec]
+                binary == : bool [spec]
+                  local i#13 : u32 [spec]
+                  local %t#11 : u32 [spec]
+                binary && : bool [spec]
+                  binary <= : bool [spec]
+                    local %t#11 : u32 [spec]
+                    local i#13 : u32 [spec]
+                  binary <= : bool [spec]
+                    local i#13 : u32 [spec]
+                    local %t#12 : u32 [spec]
+            invariant
+              binary <= : bool [spec]
+                local c#10 : u32 [spec]
+                local i#13 : u32 [spec]
+            decreases
+              binary - : int [spec]
+                local n#9 : u32 [spec]
+                local i#13 : u32 [spec]
+            block : ()
+              if : ()
+                binary == : bool
+                  binary % : u32
+                    local i#13 : u32
+                    int 2 : u32
+                  int 0 : u32
+                block : ()
+                  assign c#10
+                    binary + : u32
+                      local c#10 : u32
+                      int 1 : u32
+            step
+              assign i#13
+                binary + : u32
+                  local i#13 : u32
+                  int 1 : u32
+      local c#10 : u32
+exec fn first(r#14: & &u8) -> u8
+  body
+    unary * : u8
+      unary * : &u8
+        local r#14 : & &u8
+exec fn main() -> ()
+  body
+    block : ()
+      var xs#15: [u8; 4]
+        array : [u8; 4]
+          int 1 : u8
+          int 2 : u8
+          int 3 : u8
+          int 4 : u8
+      expr
+        call : ()
+          item clear : fn(&mut [u8; 4]) -> ()
+          unary &mut : &mut [u8; 4]
+            local xs#15 : [u8; 4]
+      let z#16: [u32; 3]
+        repeat : [u32; 3]
+          int 0 : u32
+      let n#17: u64
+        binary + : u64
+          binary + : u64
+            call : u64
+              item sum : fn(&[u32]) -> u64
+              unary & : &[u32; 3]
+                local z#16 : [u32; 3]
+            call : u64
+              item sum : fn(&[u32]) -> u64
+              unary & : &[u32]
+                index : [u32]
+                  local z#16 : [u32; 3]
+                  binary .. : Range<usize>
+                    int 0 : usize
+                    int 2 : usize
+          cast : u64
+            len : usize
+              local xs#15 : [u8; 4]
+      assign
+        index : u8
+          local xs#15 : [u8; 4]
+          int 0 : usize
+        binary + : u8
+          index : u8
+            local xs#15 : [u8; 4]
+            int 0 : usize
+          int 1 : u8
+const N: usize
+  int 4 : usize

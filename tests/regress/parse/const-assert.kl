@@ -1,0 +1,12 @@
+// keel-layout(7) STATIC CHECKS (KEEL-083): what the parser refuses after `const _` (P0002): an
+// initializer that is not `assert(...)`, and `assert` without its parenthesis. A named const
+// cannot hold an `assert`: there it is an expression, and `assert` starts none (P0001).
+// RUN: %{keel} check --stop-after=parse --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: P0002 @ 10:11
+// EXPECT-CODE: P0002 @ 11:18
+// EXPECT-CODE: P0001 @ 12:17
+const _ = assert(true)
+const _ = 1 == 1
+const _ = assert true
+const K: bool = assert(true)

@@ -1,0 +1,4 @@
+# keel-lsp(1)'s acceptance (KEEL-102): proof status within 1 s of an edit on the examples (10 s in
+# sanitized builds: %{lsp_proof_seconds}).
+# RUN: cp -r %S/../../../examples . && find examples -name .keel -prune -exec rm -rf {} + && KEEL_LSP_PROOF_SECONDS=%{lsp_proof_seconds} %{python} %S/client.py %{keel} %S/Inputs/timing.lsp
+# EXPECT-OUT-FILE: golden/timing.txt

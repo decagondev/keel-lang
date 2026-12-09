@@ -1,0 +1,6 @@
+# KEEL-058 (CG-001): run_matrix.sh's sanitizer builds fail on a defect in the C: here, C with
+# a signed overflow (UBSan), written by Inputs/bad_c.sh in place of keel's C.
+# The plain builds run it without complaint; the sanitizer build stops the matrix.
+# RUN: sh %S/run_matrix.sh %{keel} %S/Inputs/overflow.kl %S/Inputs/bad_c.sh > /dev/null 2> report.txt; echo "rc=$?"; grep -q "runtime error: signed integer overflow" report.txt && echo caught
+# EXPECT-OUT: rc=1
+# EXPECT-OUT: caught

@@ -1,0 +1,18 @@
+trait Shape {
+    fn area(&self) -> u32
+        ensures result >= 1
+
+    fn sides(&self) -> u8
+
+    law has_sides(s: Self): s.sides() >= 3 || s.sides() == 0
+}
+
+struct Square {
+    side: u16
+}
+
+impl Shape for Square {
+    fn area(&self) -> u32 = (self.side as u32) * (self.side as u32) + 1
+
+    fn sides(&self) -> u8 = 4
+}

@@ -1,0 +1,29 @@
+// must_fail: V0012, a refinement's `where`, at each place a value flows into one (KEEL-040).
+// RUN: %{keel} prove --diag=json %s
+// EXPECT-EXIT: 1
+// EXPECT-CODE: V0012 @ 12:21
+// EXPECT-CODE: V0012 @ 13:26
+// EXPECT-CODE: V0012 @ 15:19
+// EXPECT-CODE: V0012 @ 19:32
+// EXPECT-CODE: V0012 @ 22:5
+// EXPECT-CODE: V0012 @ 27:5
+type Port = u16 where self >= 1024
+fn f(p: Port) -> u16 = p
+fn arg() -> u16 = f(80)                 // passed: 80 < 1024
+fn ret(x: u16) -> Port = x              // returned: x may be < 1024
+fn bind(x: u16) -> u16 {
+    let p: Port = x                     // bound: x may be < 1024
+    p
+}
+struct S { p: Port }
+fn field(x: u16) -> S = S { p: x }      // a field built: x may be < 1024
+fn reassign(x: u16) -> u16 {
+    var p: Port = 2000
+    p = x                               // assigned: x may be < 1024
+    p
+}
+fn field_assign(x: u16) -> S {
+    var s = S { p: 2000 }
+    s.p = x                             // a field assigned: x may be < 1024
+    s
+}

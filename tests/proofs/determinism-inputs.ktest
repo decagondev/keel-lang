@@ -1,0 +1,5 @@
+# PROOF-002 (KEEL-035): the output of `keel prove` does not depend on -j, for every file in
+# tests/proofs/Inputs/, with and without --fail-fast, human and JSON. The count pins
+# how many comparisons ran.
+# RUN: sh %S/determinism.sh %{keel} %S/Inputs/*.kl
+# EXPECT-OUT: same output in 16 runs

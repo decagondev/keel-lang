@@ -1,0 +1,12 @@
+// A kernel for tests/run/freestanding-elf.ktest (KEEL-084): copies an array, which the C compiler
+// may turn into a memcpy call that keel_rt_free.c resolves.
+
+@export("kmain")
+fn kmain() -> u64 {
+    let a: [u64; 32] = [7; 32]
+    let b = a
+    b[31]
+}
+
+@panic_handler
+fn on_panic(msg: str, at: str) {}
