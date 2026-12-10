@@ -8,6 +8,20 @@ summary: The running story of Keel's design and development. Newest first.
 
 Newest entries first. The format is described in [Living Documents](../docs/05-living-documents.md#devlog-entry-format). **Every PR touching compiler/, std/, manual/ or docs/ adds an entry.**
 
+## 2026-12-10: heavy CI lanes run on demand
+**Wave/slice:** none (CI) · **Author:** Tom Tarpey · **PR:** ci-on-demand
+
+**What:**
+- **ADR-0014:** pushes and PRs run only `format` and `living`, gated by `ci-ok` as before. The build-and-test matrix, `proofs` and `site` move to `.github/workflows/full.yml`, which runs only when started by hand (`workflow_dispatch`).
+- **Why:** every CI run since the import was cancelled at the 10-minute job limit. The keelc self-host build alone takes 13 to 17 minutes, and even the release build behind `proofs` and `site` overran on a cold runner. The full suite already runs locally, in WSL, before every push.
+- **Time limits that fit:** 180 minutes for build-and-test (the sanitizer leg proves keelc for over an hour), and 30 for `proofs` and `site`.
+- **macOS dropped:** nobody runs it, and GitHub no longer accepts the `macos-14` runner configuration. Q-10's newest-Z3 canary went with it, so Q-10 is reopened.
+- **No guardrail changes:** `ci-ok` still needs every job in `ci.yml` and blocks failed, cancelled and skipped ones (CI-001, CI-006). CI-003 already gives a workflow that only a person can start up to 360 minutes, and holds it to 10 if a push or PR trigger is ever added.
+- **Docs:** Testing Strategy §6.1, tools/ci/README.md and CLAUDE.md describe the split.
+
+**Learned:**
+- **A time limit that always fires checks nothing.** Every run ended "cancelled", so a red `ci-ok` said nothing about the code, and PRs merged on top of it anyway. A gate is only worth having when it can go green.
+
 ## 2026-12-09: LF line endings on every checkout
 **Wave/slice:** none (repository hygiene) · **Author:** Tom Tarpey · **PR:** lf-line-endings
 
@@ -18,6 +32,8 @@ Newest entries first. The format is described in [Living Documents](../docs/05-l
 
 **Learned:**
 - **The checkout is part of the test environment.** Byte-for-byte goldens and `/bin/sh` scripts assume LF; a repository that never said so relied on each machine's git config, and the first Windows clone broke 191 tests without a line of code changing.
+
+## 2026-12-05: KEEL-138 lowering to HIR in Keel
 **Wave/slice:** W7 S7.2 · **Author:** Tom Tarpey · **PR:** KEEL-138
 
 **What:**

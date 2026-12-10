@@ -22,4 +22,5 @@ One file per decision. ADRs are never edited after acceptance. A new ADR superse
 | [0010](0010-no-exceptions-no-rtti.md) | No exceptions or RTTI in the compiler core | Accepted |
 | [0011](0011-math-arithmetic-in-specs.md) | Arithmetic in specs is mathematical | Accepted |
 | [0012](0012-z3-version-policy.md) | Z3 version policy: minimum 4.13, CI pinned to 4.13.x | Accepted |
-| [0013](0013-ci-design.md) | CI design: one lane script, one required check | Accepted |
+| [0013](0013-ci-design.md) | CI design: one lane script, one required check | Accepted; job list and budget superseded by 0014 |
+| [0014](0014-heavy-ci-on-demand.md) | Heavy CI lanes run on demand; PRs run only the quick checks | Accepted |
