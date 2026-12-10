@@ -13,5 +13,7 @@ add_executable(keel_namedump namedump.cpp) # %{namedump}: the C++ resolver's def
 target_link_libraries(keel_namedump PRIVATE keel_resolve keel_parse keel_warnings)
 add_executable(keel_typedump typedump.cpp) # %{typedump}: the C++ checker's types, modes and diagnostics, keelc check's reference (KEEL-136)
 target_link_libraries(keel_typedump PRIVATE keel_types keel_resolve keel_parse keel_warnings)
+add_executable(keel_owndump owndump.cpp) # %{owndump}: the spans of the C++ KIR (and its ownership diagnostics), keelc own's reference (KEEL-137)
+target_link_libraries(keel_owndump PRIVATE keel_own keel_types keel_resolve keel_parse keel_warnings)
 add_executable(keel_frontdump frontdump.cpp) # %{frontdump}: the C++ front end's tree and diagnostics, keelc parse's reference (KEEL-112)
 target_link_libraries(keel_frontdump PRIVATE keel_parse keel_warnings)

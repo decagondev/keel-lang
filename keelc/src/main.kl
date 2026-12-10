@@ -23,6 +23,7 @@ use resolve.{resolve_file}
 use check.{check_file}
 use lower.{hir_file}
 use kir.{kir_file}
+use own.{own_file}
 
 /// Line and column, moving forward through a file: SourceMap::line_col's rule, a column per
 /// character, the line's first byte always one (compiler/support/src/source_map.cpp).
@@ -266,8 +267,8 @@ fn count_nodes(t: &Tree, id: usize) -> u64
 /// read from DIR, resolved and printed as tests/tools/namedump.cpp prints the C++ resolver's.
 /// `keelc check` the same, checked and printed as tests/tools/typedump.cpp prints the C++
 /// checker's; `keelc hir` lowered and printed as `keel check --dump-hir` prints the HIR; `keelc
-/// kir` lowered to the KIR and printed as `keel check --dump-kir` prints it (stage 0 resolve, 1
-/// check, 2 hir, 3 kir).
+/// kir` lowered to the KIR and printed as `keel check --dump-kir` prints it, `keelc own` the KIR's
+/// spans as owndump prints them (stage 0 resolve, 1 check, 2 hir, 3 kir, 4 own).
 fn resolve_main(a: &mut SysAlloc, o: &mut Out, args: &[str], stage: u8) -> i32 {
     var quiet = false
     var dir: str = ""
@@ -309,7 +310,7 @@ fn resolve_main(a: &mut SysAlloc, o: &mut Out, args: &[str], stage: u8) -> i32 {
                     io.eprintln("keelc: file too large")
                     return 2
                 }
-                let ok = if stage == 3 { kir_file(a, o, args[f], bytes, dir, quiet, &mut count) } else if stage == 2 { hir_file(a, o, args[f], bytes, dir, quiet, &mut count) } else if stage == 1 { check_file(a, o, args[f], bytes, dir, quiet, &mut count) } else { resolve_file(a, o, args[f], bytes, dir, quiet, &mut count) }
+                let ok = if stage == 4 { own_file(a, o, args[f], bytes, dir, quiet, &mut count) } else if stage == 3 { kir_file(a, o, args[f], bytes, dir, quiet, &mut count) } else if stage == 2 { hir_file(a, o, args[f], bytes, dir, quiet, &mut count) } else if stage == 1 { check_file(a, o, args[f], bytes, dir, quiet, &mut count) } else { resolve_file(a, o, args[f], bytes, dir, quiet, &mut count) }
                 if !ok {
                     io.eprintln("keelc: out of memory")
                     return 3
@@ -327,7 +328,7 @@ fn resolve_main(a: &mut SysAlloc, o: &mut Out, args: &[str], stage: u8) -> i32 {
         o.number(a, count)
         o.text(
             a,
-            if stage == 3 { " KIR statements\n" } else if stage == 2 { " HIR expressions\n" } else if stage == 1 { " expressions\n" } else { " uses\n" }
+            if stage >= 3 { " KIR statements\n" } else if stage == 2 { " HIR expressions\n" } else if stage == 1 { " expressions\n" } else { " uses\n" }
         )
     }
     say(o)
@@ -340,6 +341,7 @@ fn usage() -> i32 {
     io.eprintln("       keelc check [--quiet] --std DIR FILE...")
     io.eprintln("       keelc hir [--quiet] --std DIR FILE...")
     io.eprintln("       keelc kir [--quiet] --std DIR FILE...")
+    io.eprintln("       keelc own [--quiet] --std DIR FILE...")
     2
 }
 
@@ -353,6 +355,7 @@ fn main(args: &[str]) -> i32 {
     if same(str.bytes(args[1]), "check") { return resolve_main(&mut heap, &mut o, args, 1) }
     if same(str.bytes(args[1]), "hir") { return resolve_main(&mut heap, &mut o, args, 2) }
     if same(str.bytes(args[1]), "kir") { return resolve_main(&mut heap, &mut o, args, 3) }
+    if same(str.bytes(args[1]), "own") { return resolve_main(&mut heap, &mut o, args, 4) }
     if !is_lex && !is_parse { return usage() }
     let quiet = args.len > 2 && same(str.bytes(args[2]), "--quiet")
     var total: u64 = 0

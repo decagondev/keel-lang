@@ -79,7 +79,9 @@ use check.{
     B_REG,
     MODE_NONE,
     DEPTH,
-    FUEL
+    FUEL,
+    Span,
+    no_span
 }
 use hir.{
     Hir,
@@ -250,6 +252,22 @@ pub struct Lowerer {
 
 fn no_at() -> At = At { m: NONE, node: NONE }
 
+/// The span of an impl's type (`impl Trait for Type`'s Type, not its hidden trait path).
+fn impl_type_span(p: &Prog, at_: At) -> Span {
+    match syntax(p, at_.m) {
+        Some(s) => {
+            let n = at(s, at_.node)
+            for j in 0..n.kids_n {
+                let x = at(s, kid(s, &n, j))
+                if (x.tag == Tag.Type || x.tag == Tag.ErrorType) &&
+                    !x.hidden { return Span { m: at_.m, lo: x.lo, hi: x.hi } }
+            }
+            no_span()
+        }
+        None => no_span()
+    }
+}
+
 impl Lowerer {
     pub fn new(a: &mut SysAlloc, c: Checker) -> Lowerer {
         var locals_: Vec<usize> = Vec.new()
@@ -348,10 +366,33 @@ impl Lowerer {
         if m == MODE_NONE { M_EXEC } else { m }
     }
 
-    fn node(&mut self, a: &mut SysAlloc, kind: u8, e: usize) -> usize {
+    /// AST node n's span, in the module being lowered.
+    fn span(&self, s: &Syntax, n: usize) -> Span {
+        let x = at(s, n)
+        Span { m: self.c.cur, lo: x.lo, hi: x.hi }
+    }
+
+    /// The span of node n's name: a binding's, a parameter's or a `let`'s.
+    fn name_span(&self, s: &Syntax, n: &Node) -> Span {
+        let k = tok(s, n.name)
+        Span { m: self.c.cur, lo: k.lo, hi: k.hi }
+    }
+
+    /// The span of binary node n's operator: the first token at or after its left side's end.
+    fn op_span(&self, s: &Syntax, n: &Node) -> Span {
+        let l = at(s, kid(s, n, 0))
+        for j in l.tok..s.toks.len() {
+            let k = *s.toks.get(j)
+            if k.lo >= l.hi { return Span { m: self.c.cur, lo: k.lo, hi: k.hi } }
+        }
+        self.span(s, kid(s, n, 0))
+    }
+
+    fn node(&mut self, a: &mut SysAlloc, s: &Syntax, kind: u8, e: usize) -> usize {
         let t = self.type_of(a, e)
         let m = self.mode_of(e)
-        self.h.add_expr(a, blank_expr(kind, t, m))
+        let sp = self.span(s, e)
+        self.h.add_expr(a, blank_expr(kind, t, m, sp))
     }
 
     fn deref_all(&self, t0: usize) -> usize {
@@ -367,19 +408,30 @@ impl Lowerer {
     }
 
     /// local(): a new local for the definition declared by node decl (NONE: none).
-    fn local(&mut self, a: &mut SysAlloc, decl: usize, name: u32, mode: u8, is_mut: bool) -> usize {
+    fn local(
+        &mut self,
+        a: &mut SysAlloc,
+        decl: usize,
+        name: u32,
+        sp: Span,
+        mode: u8,
+        is_mut: bool
+    ) -> usize {
         let d = if decl == NONE { NONE } else { self.c.decl_of(decl) }
         let t = if self.c.valid(d) { self.def_type(a, d) } else { self.c.t.opaque }
-        let id = self.h.add_local(a, HLocal { name: name, ty: t, mode: mode, is_mut: is_mut })
+        let id = self.h.add_local(
+            a,
+            HLocal { name: name, ty: t, mode: mode, is_mut: is_mut, sp: sp }
+        )
         if self.c.valid(d) { setu(&mut self.locals_, d, id) }
         id
     }
 
-    fn temp(&mut self, a: &mut SysAlloc, t: usize, mode: u8) -> usize =
-        self.h.add_local(a, HLocal { name: NOSYM, ty: t, mode: mode, is_mut: false })
+    fn temp(&mut self, a: &mut SysAlloc, t: usize, mode: u8, sp: Span) -> usize =
+        self.h.add_local(a, HLocal { name: NOSYM, ty: t, mode: mode, is_mut: false, sp: sp })
 
-    fn read(&mut self, a: &mut SysAlloc, l: usize, t: usize, mode: u8) -> usize {
-        var x = blank_expr(E_LOCAL, t, mode)
+    fn read(&mut self, a: &mut SysAlloc, l: usize, t: usize, mode: u8, sp: Span) -> usize {
+        var x = blank_expr(E_LOCAL, t, mode, sp)
         x.local = l
         self.h.add_expr(a, x)
     }
@@ -391,9 +443,10 @@ impl Lowerer {
         t: usize,
         mode: u8,
         l: usize,
-        r: usize
+        r: usize,
+        sp: Span
     ) -> usize {
-        var x = blank_expr(E_BINARY, t, mode)
+        var x = blank_expr(E_BINARY, t, mode, sp)
         x.op = op
         let e = self.h.add_expr(a, x)
         var v: Vec<usize> = Vec.new()
@@ -403,8 +456,10 @@ impl Lowerer {
         e
     }
 
+    /// A Unary of node k, at k's span (an implicit borrow or dereference).
     fn unary_of(&mut self, a: &mut SysAlloc, op: u8, t: usize, mode: u8, k: usize) -> usize {
-        var x = blank_expr(E_UNARY, t, mode)
+        let sp = self.h.expr(k).sp
+        var x = blank_expr(E_UNARY, t, mode, sp)
         x.op = op
         let e = self.h.add_expr(a, x)
         self.one_kid(a, e, k)
@@ -626,7 +681,7 @@ impl Lowerer {
         let cn = at(s, clause)
         if cn.kids_n == 0 { return none }
         let body = kid(s, &cn, 0)
-        let self_ = self.local(a, NONE, self.c.def(sd).name, M_SPEC, false)
+        let self_ = self.local(a, NONE, self.c.def(sd).name, self.span(s, id), M_SPEC, false)
         let rt = self.raw_def_type(a, sd)
         let st = self.c.t.strip(a, rt)
         self.h.set_local_type(self_, st)
@@ -710,7 +765,7 @@ impl Lowerer {
                 if at(s, k).tag == Tag.Fn { self.member(a, p, s, k) }
             }
             self.generic_impl = false
-        } else if n.tag == Tag.Law { self.law_fn(a, p, s, id, NONE) } else if n.tag == Tag.Test { self.test_fn(a, p, s, id) }
+        } else if n.tag == Tag.Law { self.law_fn(a, p, s, id, NONE, no_span()) } else if n.tag == Tag.Test { self.test_fn(a, p, s, id) }
     }
 
     /// An inherent impl's method: lowered now, or (generic) per instance.
@@ -745,7 +800,7 @@ impl Lowerer {
                 let pd = self.c.decl_of(k)
                 let pname = if self_kind(s, &x) != SELF_NONE &&
                     self.c.valid(pd) { self.c.def(pd).name } else { self.c.tsym(a, s, x.name) }
-                let l = self.local(a, k, pname, mode, false)
+                let l = self.local(a, k, pname, self.span(s, k), mode, false)
                 let _ = params.push(a, l)
             }
         }
@@ -770,7 +825,8 @@ impl Lowerer {
             reqs: self.h.kids_run(a, &reqs),
             enss: self.h.kids_run(a, &enss),
             decs: self.h.kids_run(a, &decs),
-            body: body
+            body: body,
+            sp: self.span(s, id)
         }
         let _ = self.h.functions.push(a, hf)
     }
@@ -866,14 +922,24 @@ impl Lowerer {
             reqs: no_run(),
             enss: no_run(),
             decs: no_run(),
-            body: body
+            body: body,
+            sp: self.span(s, id)
         }
         let _ = self.h.functions.push(a, hf)
     }
 
     /// law(): a ghost function whose parameters range over their types, its body its `by`
-    /// block, its one ensures its rule. With an impl (ti), a trait's law for that impl.
-    fn law_fn(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, id: usize, def: usize) {
+    /// block, its one ensures its rule. With an impl (ti), a trait's law for that impl, reported
+    /// at the impl (shown: its span; NONE in shown.m for the law's own).
+    fn law_fn(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        s: &Syntax,
+        id: usize,
+        def: usize,
+        shown: Span
+    ) {
         let n = at(s, id)
         var params: Vec<usize> = Vec.new()
         var rule = NONE
@@ -883,7 +949,7 @@ impl Lowerer {
             let x = at(s, k)
             if x.tag == Tag.Param {
                 let nm = self.c.tsym(a, s, x.name)
-                let l = self.local(a, k, nm, M_SPEC, false)
+                let l = self.local(a, k, nm, self.span(s, k), M_SPEC, false)
                 let _ = params.push(a, l)
             } else if x.tag == Tag.By { if x.kids_n > 0 { proof = kid(s, &x, 0) } } else if rule == NONE { rule = k }
         }
@@ -903,7 +969,8 @@ impl Lowerer {
             reqs: no_run(),
             enss: self.h.kids_run(a, &enss),
             decs: no_run(),
-            body: body
+            body: body,
+            sp: if shown.m == NONE { self.span(s, id) } else { shown }
         }
         let _ = self.h.functions.push(a, hf)
     }
@@ -1003,7 +1070,8 @@ impl Lowerer {
         let _ = self.generic_of.push(a, d)
         let saved = self.take_subst(a)
         self.subst_ = args
-        self.law_fn(a, p, ts, lw, id)
+        let shown = impl_type_span(p, ti.item)
+        self.law_fn(a, p, ts, lw, id, shown)
         self.subst_ = saved
     }
 
@@ -1057,47 +1125,47 @@ impl Lowerer {
     pub fn expr(&mut self, a: &mut SysAlloc, p: &Prog, s: &Syntax, e: usize, dp: usize) -> usize
         decreases dp
     {
-        if dp == 0 { return self.node(a, E_OPAQUE, e) }
+        if dp == 0 { return self.node(a, s, E_OPAQUE, e) }
         let n = at(s, e)
         let t = n.tag
         if t == Tag.Int { return self.int_literal(a, s, e, e, false) }
         if t == Tag.Bool {
-            let h = self.node(a, E_BOOL, e)
+            let h = self.node(a, s, E_BOOL, e)
             var x = self.h.expr(h)
             x.value = if tok(s, n.tok).kind == Kind.KwTrue { 1 } else { 0 }
             self.h.set_expr(h, x)
             return h
         }
         if t == Tag.Str {
-            let h = self.node(a, E_STR, e)
+            let h = self.node(a, s, E_STR, e)
             let sym = self.c.tsym(a, s, n.tok)
             self.set_text(h, sym)
             return h
         }
         if t == Tag.Byte {
-            let h = self.node(a, E_INT, e)
+            let h = self.node(a, s, E_INT, e)
             var x = self.h.expr(h)
             x.value = byte_of(Checker.ttext(s, n.tok))
             self.h.set_expr(h, x)
             return h
         }
         if t == Tag.Name || t == Tag.SelfValue { return self.name(a, p, s, e, dp - 1) }
-        if t == Tag.ResultExpr { return self.node(a, E_RESULT, e) }
+        if t == Tag.ResultExpr { return self.node(a, s, E_RESULT, e) }
         if t == Tag.Paren {
-            if n.kids_n == 0 { return self.node(a, E_OPAQUE, e) }
+            if n.kids_n == 0 { return self.node(a, s, E_OPAQUE, e) }
             return self.expr(a, p, s, kid(s, &n, 0), dp - 1)
         }
         if t == Tag.Block { return self.block(a, p, s, e, dp - 1) }
         if t == Tag.If || t == Tag.Index || t == Tag.Array || t == Tag.Old {
             let kind = if t == Tag.If { E_IF } else if t == Tag.Index { E_INDEX } else if t == Tag.Array { E_ARRAY } else { E_OLD }
-            let h = self.node(a, kind, e)
+            let h = self.node(a, s, kind, e)
             let v = self.kids_of(a, p, s, &n, 0, dp - 1)
             self.h.set_kids(a, h, &v)
             return h
         }
         if t == Tag.Unary { return self.unary(a, p, s, e, dp - 1) }
         if t == Tag.Cast || t == Tag.Repeat {
-            let h = self.node(a, if t == Tag.Cast { E_CAST } else { E_REPEAT }, e)
+            let h = self.node(a, s, if t == Tag.Cast { E_CAST } else { E_REPEAT }, e)
             if n.kids_n > 0 {
                 let k = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
                 self.one_kid(a, h, k)
@@ -1119,7 +1187,7 @@ impl Lowerer {
         if t == Tag.StructLit { return self.struct_literal(a, p, s, e, dp - 1) }
         if t == Tag.Match { return self.match_(a, p, s, e, dp - 1) }
         if t == Tag.Try { return self.try_expr(a, p, s, e, dp - 1) }
-        self.node(a, E_OPAQUE, e)
+        self.node(a, s, E_OPAQUE, e)
     }
 
     fn int_literal(
@@ -1130,7 +1198,7 @@ impl Lowerer {
         lit: usize,
         negative: bool
     ) -> usize {
-        let h = self.node(a, E_INT, e)
+        let h = self.node(a, s, E_INT, e)
         let v = parse_int(Checker.ttext(s, at(s, lit).tok))
         var x = self.h.expr(h)
         x.value = v.value
@@ -1139,8 +1207,8 @@ impl Lowerer {
         h
     }
 
-    fn item_expr(&mut self, a: &mut SysAlloc, e: usize, def: usize) -> usize {
-        let h = self.node(a, E_ITEM, e)
+    fn item_expr(&mut self, a: &mut SysAlloc, s: &Syntax, e: usize, def: usize) -> usize {
+        let h = self.node(a, s, E_ITEM, e)
         var x = self.h.expr(h)
         x.def = def
         x.text = self.c.def(def).name
@@ -1160,29 +1228,29 @@ impl Lowerer {
         let u = self.c.use_of(e)
         if self.c.valid(u) &&
             self.predicate_self != NONE &&
-            self.c.kind_of(u) == K_FIELD { return self.bare_field(a, e, u) }
+            self.c.kind_of(u) == K_FIELD { return self.bare_field(a, s, e, u) }
         if self.c.valid(u) &&
-            self.c.kind_of(u) == K_CONST_PARAM { return self.const_param(a, e, u) }
+            self.c.kind_of(u) == K_CONST_PARAM { return self.const_param(a, s, e, u) }
         if self.c.valid(u) {
             let l = getu(&self.locals_, u)
             if l != NONE {
-                let h = self.node(a, E_LOCAL, e)
+                let h = self.node(a, s, E_LOCAL, e)
                 var x = self.h.expr(h)
                 x.local = l
                 self.h.set_expr(h, x)
                 return h
             }
-            return self.item_expr(a, e, u)
+            return self.item_expr(a, s, e, u)
         }
-        self.node(a, E_OPAQUE, e)
+        self.node(a, s, E_OPAQUE, e)
     }
 
     /// `N` of `const N: usize` in an instance: its number.
-    fn const_param(&mut self, a: &mut SysAlloc, e: usize, d: usize) -> usize {
+    fn const_param(&mut self, a: &mut SysAlloc, s: &Syntax, e: usize, d: usize) -> usize {
         let pt = getu(&self.c.type_params, d)
         let n = if pt == NONE { NONE } else { self.subst(a, pt) }
-        if n == NONE || self.c.t.kind(n) != T_CONST { return self.node(a, E_OPAQUE, e) }
-        let h = self.node(a, E_INT, e)
+        if n == NONE || self.c.t.kind(n) != T_CONST { return self.node(a, s, E_OPAQUE, e) }
+        let h = self.node(a, s, E_INT, e)
         var x = self.h.expr(h)
         x.value = self.c.t.get(n).len
         self.h.set_expr(h, x)
@@ -1194,10 +1262,10 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, e)
-        if n.kids_n == 0 { return self.node(a, E_OPAQUE, e) }
+        if n.kids_n == 0 { return self.node(a, s, E_OPAQUE, e) }
         let k = kid(s, &n, 0)
         if n.op == UN_NEG && at(s, k).tag == Tag.Int { return self.int_literal(a, s, e, k, true) }
-        let h = self.node(a, E_UNARY, e)
+        let h = self.node(a, s, E_UNARY, e)
         var x = self.h.expr(h)
         x.op = n.op
         self.h.set_expr(h, x)
@@ -1212,7 +1280,7 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, e)
-        let h = self.node(a, E_QUANT, e)
+        let h = self.node(a, s, E_QUANT, e)
         var range = NONE
         var trigger = NONE
         var binders: Vec<usize> = Vec.new()
@@ -1223,11 +1291,11 @@ impl Lowerer {
             if j == 0 && n.name != NO_TOKEN {
                 range = self.expr(a, p, s, k, dp - 1)
                 let nm = self.c.tsym(a, s, n.name)
-                let l = self.local(a, e, nm, M_SPEC, false)
+                let l = self.local(a, e, nm, self.name_span(s, &n), M_SPEC, false)
                 let _ = binders.push(a, l)
             } else if x.tag == Tag.Param {
                 let nm = self.c.tsym(a, s, x.name)
-                let l = self.local(a, k, nm, M_SPEC, false)
+                let l = self.local(a, k, nm, self.span(s, k), M_SPEC, false)
                 let _ = binders.push(a, l)
             } else if x.tag == Tag.Trigger { if x.kids_n > 0 { trigger = self.expr(a, p, s, kid(s, &x, 0), dp - 1) } } else { body = self.expr(a, p, s, k, dp - 1) }
         }
@@ -1253,7 +1321,7 @@ impl Lowerer {
         if self.c.is_std_io(p, s, base) {
             for i in 0..7usize {
                 if same(member, io_fn(i)) {
-                    let h = self.node(a, E_BUILTIN, e)
+                    let h = self.node(a, s, E_BUILTIN, e)
                     let sym = self.c.tsym(a, s, n.name)
                     self.set_text(h, sym)
                     return h
@@ -1269,7 +1337,7 @@ impl Lowerer {
             return self.variant(a, p, s, e, v, &none, dp - 1)
         }
         let tg = getu(&self.c.target, self.c.slot(e))
-        if self.c.valid(tg) { return self.item_expr(a, e, tg) }
+        if self.c.valid(tg) { return self.item_expr(a, s, e, tg) }
         let bt = self.type_of(a, base)
         let sd = self.struct_of(bt)
         if sd != NONE {
@@ -1278,7 +1346,7 @@ impl Lowerer {
             for i in 0..info.fields.n {
                 let f = self.c.field_at(add(info.fields.lo, i))
                 if f.name == fname {
-                    let h = self.node(a, E_FIELD, e)
+                    let h = self.node(a, s, E_FIELD, e)
                     let bx = self.expr(a, p, s, base, dp - 1)
                     self.one_kid(a, h, bx)
                     var x = self.h.expr(h)
@@ -1291,7 +1359,7 @@ impl Lowerer {
             }
         }
         if same(member, "len") && self.is_sequence(bt) {
-            let h = self.node(a, E_LEN, e)
+            let h = self.node(a, s, E_LEN, e)
             let bx = self.expr(a, p, s, base, dp - 1)
             self.one_kid(a, h, bx)
             return h
@@ -1300,11 +1368,11 @@ impl Lowerer {
         let tx = self.c.t.get(t)
         if tx.kind != T_INT ||
             !(same(member, "MIN") || same(member, "MAX")) ||
-            at(s, base).tag != Tag.Name { return self.node(a, E_OPAQUE, e) }
+            at(s, base).tag != Tag.Name { return self.node(a, s, E_OPAQUE, e) }
         let bits = int_bits(tx.int_kind)
         let signed = int_signed(tx.int_kind)
         let value_bits: u32 = if signed && bits > 0 { bits - 1 } else { bits }
-        let h = self.node(a, E_INT, e)
+        let h = self.node(a, s, E_INT, e)
         var x = self.h.expr(h)
         if same(
             member,
@@ -1330,11 +1398,11 @@ impl Lowerer {
     }
 
     /// A field named bare in its struct's invariant: a Field of the predicate's self.
-    fn bare_field(&mut self, a: &mut SysAlloc, e: usize, f: usize) -> usize {
+    fn bare_field(&mut self, a: &mut SysAlloc, s: &Syntax, e: usize, f: usize) -> usize {
         let self_ = self.predicate_self
         let st = self.h.local(self_).ty
-        let r = self.read(a, self_, st, M_SPEC)
-        let h = self.node(a, E_FIELD, e)
+        let r = self.read(a, self_, st, M_SPEC, self.span(s, e))
+        let h = self.node(a, s, E_FIELD, e)
         self.one_kid(a, h, r)
         var x = self.h.expr(h)
         x.def = f
@@ -1375,7 +1443,7 @@ impl Lowerer {
         decreases dp
     {
         if dp == 0 { return NONE }
-        let h = self.node(a, E_VARIANT, e)
+        let h = self.node(a, s, E_VARIANT, e)
         var x = self.h.expr(h)
         x.def = v
         x.value = self.variant_index(v) as u64
@@ -1405,7 +1473,7 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, e)
-        let h = self.node(a, E_SPEC, e)
+        let h = self.node(a, s, E_SPEC, e)
         var x = self.h.expr(h)
         x.value = op as u64
         self.h.set_expr(h, x)
@@ -1442,7 +1510,7 @@ impl Lowerer {
         let sl = self.c.slot(e)
         let lt = getu(&self.c.layout_type, sl)
         if lt != NONE {
-            let h = self.node(a, E_INT, e)
+            let h = self.node(a, s, E_INT, e)
             let ty = self.subst(a, lt)
             let al = sl < self.c.layout_align.len() && *self.c.layout_align.get(sl)
             let _ = self.layout_lits.push(
@@ -1457,12 +1525,12 @@ impl Lowerer {
         let callee = kid(s, &n, 0)
         let args = call_args(a, s, &n)
         if sl < self.c.ptr_add_of.len() && *self.c.ptr_add_of.get(sl) {
-            let h = self.node(a, E_BINARY, e)
+            let h = self.node(a, s, E_BINARY, e)
             var x = self.h.expr(h)
             x.op = OP_ADD
             self.h.set_expr(h, x)
             let base = self.expr(a, p, s, kid(s, &at(s, callee), 0), dp - 1)
-            let arg = if args.len() > 0 { self.expr(a, p, s, *args.get(0), dp - 1) } else { self.node(a, E_OPAQUE, e) }
+            let arg = if args.len() > 0 { self.expr(a, p, s, *args.get(0), dp - 1) } else { self.node(a, s, E_OPAQUE, e) }
             var ks: Vec<usize> = Vec.new()
             let _ = ks.push(a, base)
             let _ = ks.push(a, arg)
@@ -1471,9 +1539,9 @@ impl Lowerer {
         }
         let v = self.variant_of(callee)
         if v != NONE { return self.variant(a, p, s, e, v, &args, dp - 1) }
-        let h = self.node(a, E_CALL, e)
+        let h = self.node(a, s, E_CALL, e)
         let c0 = self.expr(a, p, s, callee, dp - 1)
-        let ce = self.callee_instance(a, e, callee, c0)
+        let ce = self.callee_instance(a, s, e, callee, c0)
         let ft = self.h.expr(ce).ty
         let fx = self.c.t.get(ft)
         let mode = self.h.expr(h).mode
@@ -1513,6 +1581,7 @@ impl Lowerer {
     fn callee_instance(
         &mut self,
         a: &mut SysAlloc,
+        s: &Syntax,
         call: usize,
         callee_node: usize,
         callee: usize
@@ -1520,7 +1589,7 @@ impl Lowerer {
         let ce = self.h.expr(callee)
         if !self.has_instance(call) || ce.kind != E_ITEM { return callee }
         let args = self.call_instance(a, call)
-        let h = self.node(a, E_ITEM, callee_node)
+        let h = self.node(a, s, E_ITEM, callee_node)
         let id = self.instance(a, ce.def, &args)
         let t = self.type_of(a, callee_node)
         var x = self.h.expr(h)
@@ -1540,11 +1609,11 @@ impl Lowerer {
         let sl = self.c.slot(e)
         let method = getu(&self.c.method_def, sl)
         let self_k = if sl < self.c.method_self.len() { *self.c.method_self.get(sl) } else { SELF_NONE }
-        let h = self.node(a, E_CALL, e)
+        let h = self.node(a, s, E_CALL, e)
         let fnode = kid(s, &n, 0)
         let fx = at(s, fnode)
         let base = kid(s, &fx, 0)
-        let callee = self.node(a, E_ITEM, fnode)
+        let callee = self.node(a, s, E_ITEM, fnode)
         var cx = self.h.expr(callee)
         cx.def = method
         cx.text = self.c.def(method).name
@@ -1642,9 +1711,9 @@ impl Lowerer {
         let n = at(s, e)
         let t = self.type_of(a, e)
         let sd = self.struct_of(t)
-        if sd == NONE { return self.node(a, E_OPAQUE, e) }
+        if sd == NONE { return self.node(a, s, E_OPAQUE, e) }
         let info = self.c.adt(sd)
-        let h = self.node(a, E_STRUCT, e)
+        let h = self.node(a, s, E_STRUCT, e)
         var x = self.h.expr(h)
         x.def = info.def
         x.text = info.name
@@ -1681,7 +1750,7 @@ impl Lowerer {
             let c = self.trait_op(a, p, s, e, tr, dp - 1)
             if c != NONE { return c }
         }
-        let h = self.node(a, E_BINARY, e)
+        let h = self.node(a, s, E_BINARY, e)
         var x = self.h.expr(h)
         x.op = n.op
         self.h.set_expr(h, x)
@@ -1720,13 +1789,14 @@ impl Lowerer {
         let mode = self.mode_of(e)
         let rt = self.raw_def_type(a, method)
         let ct = self.c.t.strip(a, rt)
-        var callee = blank_expr(E_ITEM, ct, mode)
+        var callee = blank_expr(E_ITEM, ct, mode, self.op_span(s, &n))
         callee.def = method
         callee.text = self.c.def(method).name
         let ce = self.h.add_expr(a, callee)
         let cx = self.c.t.get(ct)
         let ret = if cx.kind == T_FN { cx.ret } else { self.c.t.opaque }
-        let call = self.h.add_expr(a, blank_expr(E_CALL, ret, mode))
+        let esp = self.span(s, e)
+        let call = self.h.add_expr(a, blank_expr(E_CALL, ret, mode, esp))
         let l = self.expr(a, p, s, lhs, dp - 1)
         let lb = self.borrow(a, l, mode)
         let r = self.expr(a, p, s, rhs, dp - 1)
@@ -1750,7 +1820,7 @@ impl Lowerer {
             want = "Greater"
             equal = false
         } else if n.op == OP_GT { want = "Greater" } else if n.op == OP_GE { equal = false }
-        var v = blank_expr(E_VARIANT, ret, mode)
+        var v = blank_expr(E_VARIANT, ret, mode, self.span(s, e))
         for i in 0..ord.variants.n {
             let vv = self.c.variant_at(add(ord.variants.lo, i))
             if self.c.sym_is(vv.name, want) {
@@ -1760,7 +1830,15 @@ impl Lowerer {
             }
         }
         let ve = self.h.add_expr(a, v)
-        self.binary_of(a, if equal { OP_EQ } else { OP_NE }, boolean, mode, call, ve)
+        self.binary_of(
+            a,
+            if equal { OP_EQ } else { OP_NE },
+            boolean,
+            mode,
+            call,
+            ve,
+            self.span(s, e)
+        )
     }
 
     fn borrow(&mut self, a: &mut SysAlloc, x: usize, mode: u8) -> usize {
@@ -1774,7 +1852,7 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, e)
-        let h = self.node(a, E_ASM, e)
+        let h = self.node(a, s, E_ASM, e)
         var ks: Vec<usize> = Vec.new()
         var ds: Vec<u8> = Vec.new()
         for i in 0..n.kids_n {
@@ -1798,39 +1876,40 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, e)
-        if n.kids_n == 0 { return self.node(a, E_OPAQUE, e) }
+        if n.kids_n == 0 { return self.node(a, s, E_OPAQUE, e) }
         let subject = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
         let st = self.h.expr(subject).ty
         let sx = self.c.t.get(st)
-        if sx.kind != T_ADT || !self.c.is_adt(sx.def) { return self.node(a, E_OPAQUE, e) }
+        if sx.kind != T_ADT || !self.c.is_adt(sx.def) { return self.node(a, s, E_OPAQUE, e) }
         let info = self.c.adt(sx.def)
-        if info.variants.n != 2 { return self.node(a, E_OPAQUE, e) }
+        if info.variants.n != 2 { return self.node(a, s, E_OPAQUE, e) }
         let args = self.c.t.parts_of(a, st)
         let v0 = self.c.variant_at(info.variants.lo)
         let ok: usize = if self.c.sym_is(v0.name, "Some") ||
             self.c.sym_is(v0.name, "Ok") { 0 } else { 1 }
         let fail: usize = 1 - ok
-        let h = self.node(a, E_MATCH, e)
+        let h = self.node(a, s, E_MATCH, e)
         let hm = self.h.expr(h).mode
         let ht = self.h.expr(h).ty
+        let sp = self.span(s, e)
         // the Ok arm: a binding of the value, which the arm returns
         let okv = self.c.variant_at(add(info.variants.lo, ok))
         let vt = if args.len() == 0 { ht } else { *args.get(0) }
-        let okl = self.temp(a, vt, hm)
-        var okb = blank_pattern(P_BINDING, vt)
+        let okl = self.temp(a, vt, hm, sp)
+        var okb = blank_pattern(P_BINDING, vt, sp)
         okb.local = okl
         let okb_id = self.h.add_pattern(a, okb)
         var okkids: Vec<usize> = Vec.new()
         let _ = okkids.push(a, okb_id)
-        var okp = blank_pattern(P_VARIANT, st)
+        var okp = blank_pattern(P_VARIANT, st, sp)
         okp.def = okv.def
         okp.index = ok
         okp.kids = self.h.patterns_run(a, &okkids)
         let okp_id = self.h.add_pattern(a, okp)
-        let value = self.read(a, okl, vt, hm)
+        let value = self.read(a, okl, vt, hm, sp)
         // the failing arm: returns it
         let fv = self.c.variant_at(add(info.variants.lo, fail))
-        var back = blank_expr(E_VARIANT, self.ret, hm)
+        var back = blank_expr(E_VARIANT, self.ret, hm, sp)
         back.def = fv.def
         back.value = fail as u64
         back.text = fv.name
@@ -1838,30 +1917,30 @@ impl Lowerer {
         var failkids: Vec<usize> = Vec.new()
         if fv.payload.n > 0 && args.len() == 2 {
             let et = *args.get(1)
-            let fl = self.temp(a, et, hm)
-            var fb = blank_pattern(P_BINDING, et)
+            let fl = self.temp(a, et, hm, sp)
+            var fb = blank_pattern(P_BINDING, et, sp)
             fb.local = fl
             let fb_id = self.h.add_pattern(a, fb)
             let _ = failkids.push(a, fb_id)
-            let rd = self.read(a, fl, et, hm)
+            let rd = self.read(a, fl, et, hm, sp)
             self.one_kid(a, back_id, rd)
         }
-        var failp = blank_pattern(P_VARIANT, st)
+        var failp = blank_pattern(P_VARIANT, st, sp)
         failp.def = fv.def
         failp.index = fail
         failp.kids = self.h.patterns_run(a, &failkids)
         let failp_id = self.h.add_pattern(a, failp)
-        var ret_s = blank_stmt(S_RETURN)
+        var ret_s = blank_stmt(S_RETURN, sp)
         ret_s.value = back_id
         let rs = self.h.add_stmt(a, ret_s)
-        var leave = blank_expr(E_BLOCK, self.c.t.never_, hm)
+        var leave = blank_expr(E_BLOCK, self.c.t.never_, hm, sp)
         var sts: Vec<usize> = Vec.new()
         let _ = sts.push(a, rs)
         leave.stmts = self.h.stmts_run(a, &sts)
         let leave_id = self.h.add_expr(a, leave)
         var arms: Vec<HArm> = Vec.new()
-        let _ = arms.push(a, HArm { pattern: okp_id, guard: NONE, body: value })
-        let _ = arms.push(a, HArm { pattern: failp_id, guard: NONE, body: leave_id })
+        let _ = arms.push(a, HArm { pattern: okp_id, guard: NONE, body: value, sp: sp })
+        let _ = arms.push(a, HArm { pattern: failp_id, guard: NONE, body: leave_id, sp: sp })
         var hx = self.h.expr(h)
         hx.arms = self.h.arms_run(a, &arms)
         self.h.set_expr(h, hx)
@@ -1874,7 +1953,7 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, e)
-        let h = self.node(a, E_MATCH, e)
+        let h = self.node(a, s, E_MATCH, e)
         if n.kids_n == 0 { return h }
         let subject = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
         let t = self.deref_all(self.h.expr(subject).ty)
@@ -1891,8 +1970,11 @@ impl Lowerer {
                     let gn = at(s, g)
                     if gn.kids_n > 0 { guard = self.expr(a, p, s, kid(s, &gn, 0), dp - 1) }
                 }
-                let body = if an.kids_n > 1 { self.expr(a, p, s, kid(s, &an, an.kids_n - 1), dp - 1) } else { self.node(a, E_OPAQUE, arm) }
-                let _ = arms.push(a, HArm { pattern: pat, guard: guard, body: body })
+                let body = if an.kids_n > 1 { self.expr(a, p, s, kid(s, &an, an.kids_n - 1), dp - 1) } else { self.node(a, s, E_OPAQUE, arm) }
+                let _ = arms.push(
+                    a,
+                    HArm { pattern: pat, guard: guard, body: body, sp: self.span(s, arm) }
+                )
             }
         }
         var hx = self.h.expr(h)
@@ -1938,22 +2020,23 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, pat)
+        let psp = self.span(s, pat)
         if dp == 0 ||
-            n.tag != Tag.Pattern { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t)) }
+            n.tag != Tag.Pattern { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t, psp)) }
         let label = label_of(s, &n)
         if n.op == 1 || n.op == 2 { return self.named_pattern(a, p, s, pat, t, mode, dp - 1) }
         if n.op == 3 { return self.struct_pattern(a, p, s, pat, t, mode, dp - 1) }
         if same(label, "literal") && n.kids_n > 0 {
-            let lit = self.literal(s, kid(s, &n, 0), blank_pattern(P_LITERAL, t), false)
+            let lit = self.literal(s, kid(s, &n, 0), blank_pattern(P_LITERAL, t, psp), false)
             return self.h.add_pattern(a, lit)
         }
         if (same(label, "..") || same(label, "..=")) && n.kids_n > 1 {
-            var rg = self.literal(s, kid(s, &n, 0), blank_pattern(P_RANGE, t), false)
+            var rg = self.literal(s, kid(s, &n, 0), blank_pattern(P_RANGE, t, psp), false)
             rg = self.literal(s, kid(s, &n, 1), rg, true)
             rg.inclusive = same(label, "..=")
             return self.h.add_pattern(a, rg)
         }
-        self.h.add_pattern(a, blank_pattern(P_WILDCARD, t))
+        self.h.add_pattern(a, blank_pattern(P_WILDCARD, t, psp))
     }
 
     /// A pattern naming a variant or a const, or a binding.
@@ -1971,16 +2054,17 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, pat)
+        let psp = self.span(s, pat)
         let tg = getu(&self.c.target, self.c.slot(pat))
         if self.c.valid(tg) { return self.variant_pattern(a, p, s, pat, tg, t, mode, dp - 1) }
         let binding = n.op == 1 && n.segs <= 1
-        if !binding { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t)) }
+        if !binding { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t, psp)) }
         let u = self.c.use_of(pat)
         if self.c.valid(u) && self.c.kind_of(u) == K_CONST {
             let d = self.c.def(u)
             if d.decl == NONE ||
-                d.module >= p.order.len() { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t)) }
-            var lit = blank_pattern(P_LITERAL, t)
+                d.module >= p.order.len() { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t, psp)) }
+            var lit = blank_pattern(P_LITERAL, t, psp)
             match syntax(p, d.module) {
                 Some(cs) => {
                     let cn = at(cs, d.decl)
@@ -1991,8 +2075,8 @@ impl Lowerer {
             return self.h.add_pattern(a, lit)
         }
         let nm = self.c.tsym(a, s, n.name)
-        var b = blank_pattern(P_BINDING, t)
-        b.local = self.local(a, pat, nm, mode, false)
+        var b = blank_pattern(P_BINDING, t, psp)
+        b.local = self.local(a, pat, nm, self.name_span(s, &n), mode, false)
         self.h.add_pattern(a, b)
     }
 
@@ -2011,8 +2095,9 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, pat)
+        let psp = self.span(s, pat)
         let sd = self.struct_of(t)
-        if sd == NONE { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t)) }
+        if sd == NONE { return self.h.add_pattern(a, blank_pattern(P_WILDCARD, t, psp)) }
         let info = self.c.adt(sd)
         var ks: Vec<usize> = Vec.new()
         for i in 0..info.fields.n {
@@ -2023,17 +2108,17 @@ impl Lowerer {
                 let fx = at(s, fp)
                 if fx.tag == Tag.PatternField && self.c.tsym(a, s, fx.name) == f.name {
                     if fx.kids_n > 0 { k = self.pattern(a, p, s, kid(s, &fx, 0), f.ty, mode, dp - 1) } else {
-                        var b = blank_pattern(P_BINDING, f.ty)
+                        var b = blank_pattern(P_BINDING, f.ty, self.span(s, fp))
                         let nm = self.c.tsym(a, s, fx.name)
-                        b.local = self.local(a, fp, nm, mode, false)
+                        b.local = self.local(a, fp, nm, self.name_span(s, &fx), mode, false)
                         k = self.h.add_pattern(a, b)
                     }
                 }
             }
-            if k == NONE { k = self.h.add_pattern(a, blank_pattern(P_WILDCARD, f.ty)) }
+            if k == NONE { k = self.h.add_pattern(a, blank_pattern(P_WILDCARD, f.ty, psp)) }
             let _ = ks.push(a, k)
         }
-        var st = blank_pattern(P_STRUCT, t)
+        var st = blank_pattern(P_STRUCT, t, psp)
         st.def = info.def
         st.kids = self.h.patterns_run(a, &ks)
         self.h.add_pattern(a, st)
@@ -2054,7 +2139,8 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, pat)
-        var hp = blank_pattern(P_VARIANT, t)
+        let psp = self.span(s, pat)
+        var hp = blank_pattern(P_VARIANT, t, psp)
         hp.def = v
         hp.index = self.variant_index(v)
         var ks: Vec<usize> = Vec.new()
@@ -2084,7 +2170,7 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, e)
-        let block = self.node(a, E_BLOCK, e)
+        let block = self.node(a, s, E_BLOCK, e)
         let mode = self.h.expr(block).mode
         var operands: Vec<usize> = Vec.new()
         var sts: Vec<usize> = Vec.new()
@@ -2092,13 +2178,14 @@ impl Lowerer {
             let x = self.expr(a, p, s, kid(s, &n, i), dp - 1)
             if i == 0 || i + 1 == n.kids_n { let _ = operands.push(a, x) } else {
                 let xt = self.h.expr(x).ty
-                let l = self.temp(a, xt, mode)
-                var let_ = blank_stmt(S_LET)
+                let xs = self.h.expr(x).sp
+                let l = self.temp(a, xt, mode, xs)
+                var let_ = blank_stmt(S_LET, xs)
                 let_.local = l
                 let_.value = x
                 let st = self.h.add_stmt(a, let_)
                 let _ = sts.push(a, st)
-                let rd = self.read(a, l, xt, mode)
+                let rd = self.read(a, l, xt, mode, xs)
                 let _ = operands.push(a, rd)
             }
         }
@@ -2114,9 +2201,10 @@ impl Lowerer {
                 boolean,
                 mode,
                 getu(&operands, i - 1),
-                getu(&operands, i)
+                getu(&operands, i),
+                self.span(s, e)
             )
-            acc = if acc == NONE { cmp } else { self.binary_of(a, OP_AND, boolean, mode, acc, cmp) }
+            acc = if acc == NONE { cmp } else { self.binary_of(a, OP_AND, boolean, mode, acc, cmp, self.span(s, e)) }
         }
         var bx = self.h.expr(block)
         bx.stmts = self.h.stmts_run(a, &sts)
@@ -2130,7 +2218,7 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, b)
-        let h = self.node(a, E_BLOCK, b)
+        let h = self.node(a, s, E_BLOCK, b)
         var sts: Vec<usize> = Vec.new()
         var value = NONE
         if dp == 0 { return h }
@@ -2143,7 +2231,7 @@ impl Lowerer {
                     let v = self.expr(a, p, s, te, dp - 1)
                     let vx = self.h.expr(v)
                     if vx.kind == E_CALL && vx.mode != M_EXEC && vx.ty == self.c.t.unit {
-                        var call = blank_stmt(S_EXPR)
+                        var call = blank_stmt(S_EXPR, self.span(s, te))
                         call.value = v
                         call.mode = M_GHOST
                         let cs = self.h.add_stmt(a, call)
@@ -2170,43 +2258,51 @@ impl Lowerer {
         if dp == 0 { return NONE }
         let n = at(s, st)
         let t = n.tag
+        let sp = self.span(s, st)
         if t == Tag.Let || t == Tag.Var {
             let init = if n.kids_n > 0 { kid(s, &n, n.kids_n - 1) } else { NONE }
             let value = if init != NONE &&
                 at(
                     s,
                     init
-                ).tag != Tag.Type { self.expr(a, p, s, init, dp - 1) } else { self.node(a, E_OPAQUE, st) }
+                ).tag != Tag.Type { self.expr(a, p, s, init, dp - 1) } else { self.node(a, s, E_OPAQUE, st) }
             let nm = self.c.tsym(a, s, n.name)
             let is_ghost = t == Tag.Let && n.is_ghost
-            let l = self.local(a, st, nm, if is_ghost { M_GHOST } else { M_EXEC }, t == Tag.Var)
-            var h = blank_stmt(S_LET)
+            let l = self.local(
+                a,
+                st,
+                nm,
+                self.name_span(s, &n),
+                if is_ghost { M_GHOST } else { M_EXEC },
+                t == Tag.Var
+            )
+            var h = blank_stmt(S_LET, sp)
             h.local = l
             h.value = value
             return self.h.add_stmt(a, h)
         }
         if t == Tag.Assign { return self.assign(a, p, s, st, dp - 1) }
         if t == Tag.ExprStmt {
-            var h = blank_stmt(S_EXPR)
-            h.value = if n.kids_n > 0 { self.expr(a, p, s, kid(s, &n, 0), dp - 1) } else { self.node(a, E_OPAQUE, st) }
+            var h = blank_stmt(S_EXPR, sp)
+            h.value = if n.kids_n > 0 { self.expr(a, p, s, kid(s, &n, 0), dp - 1) } else { self.node(a, s, E_OPAQUE, st) }
             let vx = self.h.expr(h.value)
             h.mode = if vx.kind == E_CALL && vx.mode != M_EXEC { M_GHOST } else { M_EXEC }
             return self.h.add_stmt(a, h)
         }
         if t == Tag.Return {
-            var h = blank_stmt(S_RETURN)
+            var h = blank_stmt(S_RETURN, sp)
             if n.kids_n > 0 { h.value = self.expr(a, p, s, kid(s, &n, 0), dp - 1) }
             return self.h.add_stmt(a, h)
         }
         if t == Tag.Assert || t == Tag.Assume {
-            var h = blank_stmt(if t == Tag.Assert { S_ASSERT } else { S_ASSUME })
-            h.value = if n.kids_n > 0 { self.expr(a, p, s, kid(s, &n, 0), dp - 1) } else { self.node(a, E_OPAQUE, st) }
+            var h = blank_stmt(if t == Tag.Assert { S_ASSERT } else { S_ASSUME }, sp)
+            h.value = if n.kids_n > 0 { self.expr(a, p, s, kid(s, &n, 0), dp - 1) } else { self.node(a, s, E_OPAQUE, st) }
             if t == Tag.Assume { h.mode = M_GHOST }
             return self.h.add_stmt(a, h)
         }
         if t == Tag.TrustedStmt {
-            var h = blank_stmt(S_EXPR)
-            let b = if n.kids_n > 0 { self.expr(a, p, s, kid(s, &n, 0), dp - 1) } else { self.node(a, E_OPAQUE, st) }
+            var h = blank_stmt(S_EXPR, sp)
+            let b = if n.kids_n > 0 { self.expr(a, p, s, kid(s, &n, 0), dp - 1) } else { self.node(a, s, E_OPAQUE, st) }
             var bx = self.h.expr(b)
             if bx.kind == E_BLOCK {
                 bx.is_trusted = true
@@ -2216,8 +2312,8 @@ impl Lowerer {
             return self.h.add_stmt(a, h)
         }
         if t == Tag.While {
-            var h = blank_stmt(S_WHILE)
-            if n.kids_n == 0 { return self.h.add_stmt(a, blank_stmt(S_OPAQUE)) }
+            var h = blank_stmt(S_WHILE, sp)
+            if n.kids_n == 0 { return self.h.add_stmt(a, blank_stmt(S_OPAQUE, sp)) }
             h.value = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
             var invs: Vec<usize> = Vec.new()
             let last = n.kids_n - 1
@@ -2229,11 +2325,11 @@ impl Lowerer {
                 }
             }
             h.invariants = self.h.kids_run(a, &invs)
-            h.body = if last > 0 { self.expr(a, p, s, kid(s, &n, last), dp - 1) } else { self.node(a, E_OPAQUE, st) }
+            h.body = if last > 0 { self.expr(a, p, s, kid(s, &n, last), dp - 1) } else { self.node(a, s, E_OPAQUE, st) }
             return self.h.add_stmt(a, h)
         }
         if t == Tag.Break ||
-            t == Tag.Continue { return self.h.add_stmt(a, blank_stmt(if t == Tag.Break { S_BREAK } else { S_CONTINUE })) }
+            t == Tag.Continue { return self.h.add_stmt(a, blank_stmt(if t == Tag.Break { S_BREAK } else { S_CONTINUE }, sp)) }
         if t == Tag.For { return self.for_loop(a, p, s, st, dp - 1) }
         NONE
     }
@@ -2244,8 +2340,9 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, st)
-        var h = blank_stmt(S_ASSIGN)
-        if n.kids_n < 2 { return self.h.add_stmt(a, blank_stmt(S_OPAQUE)) }
+        let sp = self.span(s, st)
+        var h = blank_stmt(S_ASSIGN, sp)
+        if n.kids_n < 2 { return self.h.add_stmt(a, blank_stmt(S_OPAQUE, sp)) }
         let place = self.expr(a, p, s, kid(s, &n, 0), dp - 1)
         h.place = place
         var root = place
@@ -2272,8 +2369,8 @@ impl Lowerer {
         }
         let px = self.h.expr(place)
         var rd = place
-        if px.kind == E_LOCAL { rd = self.read(a, px.local, px.ty, px.mode) }
-        h.value = self.binary_of(a, assign_binop(n.op), px.ty, px.mode, rd, value)
+        if px.kind == E_LOCAL { rd = self.read(a, px.local, px.ty, px.mode, px.sp) }
+        h.value = self.binary_of(a, assign_binop(n.op), px.ty, px.mode, rd, value, sp)
         self.h.add_stmt(a, h)
     }
 
@@ -2284,46 +2381,55 @@ impl Lowerer {
     {
         if dp == 0 { return NONE }
         let n = at(s, st)
-        if n.kids_n < 2 { return self.h.add_stmt(a, blank_stmt(S_OPAQUE)) }
+        let sp = self.span(s, st)
+        if n.kids_n < 2 { return self.h.add_stmt(a, blank_stmt(S_OPAQUE, sp)) }
         let range = kid(s, &n, 0)
         let rn = at(s, range)
         let r = if rn.tag == Tag.Binary { self.type_of(a, range) } else { self.c.t.opaque }
-        if self.c.t.kind(r) != T_RANGE { return self.h.add_stmt(a, blank_stmt(S_OPAQUE)) }
+        if self.c.t.kind(r) != T_RANGE { return self.h.add_stmt(a, blank_stmt(S_OPAQUE, sp)) }
         let inclusive = rn.op == OP_RANGE_INCL
         let t = self.c.t.part(r, 0)
         let boolean = self.c.t.boolean
         let unit = self.c.t.unit
-        let block = self.h.add_expr(a, blank_expr(E_BLOCK, unit, M_EXEC))
+        let block = self.h.add_expr(a, blank_expr(E_BLOCK, unit, M_EXEC, sp))
         var sts: Vec<usize> = Vec.new()
         let lo = self.expr(a, p, s, kid(s, &rn, 0), dp - 1)
-        let start = self.temp(a, t, M_EXEC)
-        let s1 = self.let_stmt(a, start, lo)
+        let start = self.temp(a, t, M_EXEC, sp)
+        let s1 = self.let_stmt(a, start, lo, sp)
         let _ = sts.push(a, s1)
         let hi = self.expr(a, p, s, kid(s, &rn, 1), dp - 1)
-        let end = self.temp(a, t, M_EXEC)
-        let s2 = self.let_stmt(a, end, hi)
+        let end = self.temp(a, t, M_EXEC, sp)
+        let s2 = self.let_stmt(a, end, hi, sp)
         let _ = sts.push(a, s2)
         let nm = self.c.tsym(a, s, n.name)
-        let i = self.local(a, st, nm, M_EXEC, true)
-        let rs = self.read(a, start, t, M_EXEC)
-        let s3 = self.let_stmt(a, i, rs)
+        let i = self.local(a, st, nm, self.name_span(s, &n), M_EXEC, true)
+        let rs = self.read(a, start, t, M_EXEC, sp)
+        let s3 = self.let_stmt(a, i, rs, sp)
         let _ = sts.push(a, s3)
-        var lp = blank_stmt(S_WHILE)
-        let ri = self.read(a, i, t, M_EXEC)
-        let re = self.read(a, end, t, M_EXEC)
-        lp.value = self.binary_of(a, if inclusive { OP_LE } else { OP_LT }, boolean, M_EXEC, ri, re)
+        var lp = blank_stmt(S_WHILE, sp)
+        let ri = self.read(a, i, t, M_EXEC, sp)
+        let re = self.read(a, end, t, M_EXEC, sp)
+        lp.value = self.binary_of(
+            a,
+            if inclusive { OP_LE } else { OP_LT },
+            boolean,
+            M_EXEC,
+            ri,
+            re,
+            sp
+        )
         var invs: Vec<usize> = Vec.new()
-        let a1 = self.read(a, i, t, M_SPEC)
-        let a2 = self.read(a, start, t, M_SPEC)
-        let eq = self.binary_of(a, OP_EQ, boolean, M_SPEC, a1, a2)
-        let b1 = self.read(a, start, t, M_SPEC)
-        let b2 = self.read(a, i, t, M_SPEC)
-        let le1 = self.binary_of(a, OP_LE, boolean, M_SPEC, b1, b2)
-        let c1 = self.read(a, i, t, M_SPEC)
-        let c2 = self.read(a, end, t, M_SPEC)
-        let le2 = self.binary_of(a, OP_LE, boolean, M_SPEC, c1, c2)
-        let both = self.binary_of(a, OP_AND, boolean, M_SPEC, le1, le2)
-        let inv = self.binary_of(a, OP_OR, boolean, M_SPEC, eq, both)
+        let a1 = self.read(a, i, t, M_SPEC, sp)
+        let a2 = self.read(a, start, t, M_SPEC, sp)
+        let eq = self.binary_of(a, OP_EQ, boolean, M_SPEC, a1, a2, sp)
+        let b1 = self.read(a, start, t, M_SPEC, sp)
+        let b2 = self.read(a, i, t, M_SPEC, sp)
+        let le1 = self.binary_of(a, OP_LE, boolean, M_SPEC, b1, b2, sp)
+        let c1 = self.read(a, i, t, M_SPEC, sp)
+        let c2 = self.read(a, end, t, M_SPEC, sp)
+        let le2 = self.binary_of(a, OP_LE, boolean, M_SPEC, c1, c2, sp)
+        let both = self.binary_of(a, OP_AND, boolean, M_SPEC, le1, le2, sp)
+        let inv = self.binary_of(a, OP_OR, boolean, M_SPEC, eq, both, sp)
         let _ = invs.push(a, inv)
         let last = n.kids_n - 1
         for j in 1..last {
@@ -2335,47 +2441,47 @@ impl Lowerer {
         }
         lp.invariants = self.h.kids_run(a, &invs)
         if lp.dec == NONE {
-            let d1 = self.read(a, end, t, M_SPEC)
-            let d2 = self.read(a, i, t, M_SPEC)
+            let d1 = self.read(a, end, t, M_SPEC, sp)
+            let d2 = self.read(a, i, t, M_SPEC, sp)
             let mt = self.c.t.math(a, false)
-            lp.dec = self.binary_of(a, OP_SUB, mt, M_SPEC, d1, d2)
+            lp.dec = self.binary_of(a, OP_SUB, mt, M_SPEC, d1, d2, sp)
         }
         lp.body = self.expr(a, p, s, kid(s, &n, last), dp - 1)
-        var one = blank_expr(E_INT, t, M_EXEC)
+        var one = blank_expr(E_INT, t, M_EXEC, sp)
         one.value = 1
         let one_id = self.h.add_expr(a, one)
-        var bump = blank_stmt(S_ASSIGN)
-        bump.place = self.read(a, i, t, M_EXEC)
-        let bi = self.read(a, i, t, M_EXEC)
-        bump.value = self.binary_of(a, OP_ADD, t, M_EXEC, bi, one_id)
+        var bump = blank_stmt(S_ASSIGN, sp)
+        bump.place = self.read(a, i, t, M_EXEC, sp)
+        let bi = self.read(a, i, t, M_EXEC, sp)
+        bump.value = self.binary_of(a, OP_ADD, t, M_EXEC, bi, one_id, sp)
         let bump_id = self.h.add_stmt(a, bump)
         if !inclusive { lp.step = bump_id } else {
-            let stop = self.h.add_stmt(a, blank_stmt(S_BREAK))
-            let then = self.h.add_expr(a, blank_expr(E_BLOCK, unit, M_EXEC))
+            let stop = self.h.add_stmt(a, blank_stmt(S_BREAK, sp))
+            let then = self.h.add_expr(a, blank_expr(E_BLOCK, unit, M_EXEC, sp))
             var tv: Vec<usize> = Vec.new()
             let _ = tv.push(a, stop)
             var tx = self.h.expr(then)
             tx.stmts = self.h.stmts_run(a, &tv)
             self.h.set_expr(then, tx)
-            let test_if = self.h.add_expr(a, blank_expr(E_IF, unit, M_EXEC))
-            let ti = self.read(a, i, t, M_EXEC)
-            let te = self.read(a, end, t, M_EXEC)
-            let cond = self.binary_of(a, OP_EQ, boolean, M_EXEC, ti, te)
+            let test_if = self.h.add_expr(a, blank_expr(E_IF, unit, M_EXEC, sp))
+            let ti = self.read(a, i, t, M_EXEC, sp)
+            let te = self.read(a, end, t, M_EXEC, sp)
+            let cond = self.binary_of(a, OP_EQ, boolean, M_EXEC, ti, te, sp)
             var tk: Vec<usize> = Vec.new()
             let _ = tk.push(a, cond)
             let _ = tk.push(a, then)
             self.h.set_kids(a, test_if, &tk)
-            var check = blank_stmt(S_EXPR)
+            var check = blank_stmt(S_EXPR, sp)
             check.value = test_if
             let check_id = self.h.add_stmt(a, check)
-            let steps = self.h.add_expr(a, blank_expr(E_BLOCK, unit, M_EXEC))
+            let steps = self.h.add_expr(a, blank_expr(E_BLOCK, unit, M_EXEC, sp))
             var sv: Vec<usize> = Vec.new()
             let _ = sv.push(a, check_id)
             let _ = sv.push(a, bump_id)
             var sx = self.h.expr(steps)
             sx.stmts = self.h.stmts_run(a, &sv)
             self.h.set_expr(steps, sx)
-            var step = blank_stmt(S_EXPR)
+            var step = blank_stmt(S_EXPR, sp)
             step.value = steps
             lp.step = self.h.add_stmt(a, step)
         }
@@ -2384,13 +2490,13 @@ impl Lowerer {
         var bx = self.h.expr(block)
         bx.stmts = self.h.stmts_run(a, &sts)
         self.h.set_expr(block, bx)
-        var h = blank_stmt(S_EXPR)
+        var h = blank_stmt(S_EXPR, sp)
         h.value = block
         self.h.add_stmt(a, h)
     }
 
-    fn let_stmt(&mut self, a: &mut SysAlloc, l: usize, v: usize) -> usize {
-        var x = blank_stmt(S_LET)
+    fn let_stmt(&mut self, a: &mut SysAlloc, l: usize, v: usize, sp: Span) -> usize {
+        var x = blank_stmt(S_LET, sp)
         x.local = l
         x.value = v
         self.h.add_stmt(a, x)

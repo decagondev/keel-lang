@@ -1,0 +1,11 @@
+# KEEL-137 (docs/architecture/13-bootstrap.md section 12): keelc/'s HIR and KIR carry the spans
+# compiler/own's diagnostics point at, as the C++ ones do (tests/tools/owndump.cpp): where every
+# KIR statement, every operand and every terminator, with its condition, comes from in the source,
+# or none where lowering made it; then what the move check reports (keelc/src/moves.kl), each O0001
+# and O0007 with its message, labels, note and help, in order. Each .kl in the repository and each
+# lex and parse fuzz seed as the root of a program, its std modules read from std/; the fixed inputs
+# of every earlier stage, those for the KIR and for moves (lexdiff.py MOVE_EDGES), and 2000 seeded
+# random edits. A program with errors has no KIR on either side.
+# RUN: %{python} %S/../../tools/selfhost/lexdiff.py --ref %{owndump} --new %{keelc} --stage own diff --mutations 2000 --seed 137 > %t/out; s=$?; sed 's/^[0-9]* files/N files/' %t/out; echo "exit $s"
+# EXPECT-OUT: N files, 81 edges and 2000 mutations (seed 137): 0 differ
+# EXPECT-OUT: exit 0

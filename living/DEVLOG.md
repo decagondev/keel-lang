@@ -8,6 +8,22 @@ summary: The running story of Keel's design and development. Newest first.
 
 Newest entries first. The format is described in [Living Documents](../docs/05-living-documents.md#devlog-entry-format). **Every PR touching compiler/, std/, manual/ or docs/ adds an entry.**
 
+## 2026-12-10: KEEL-137 moves in Keel
+**Wave/slice:** W7 S7.2 · **Author:** Tom Tarpey · **PR:** KEEL-137-moves
+
+**What:**
+- **The second part of KEEL-137** (docs/architecture/13-bootstrap.md section 12): moves.cpp in Keel, `keelc/src/moves.kl`, function for function. It reports O0001 and O0007 with the same messages, labels, notes and help as the C++. About 900 lines, all proven, nothing trusted.
+- **Spans first.** The move check's diagnostics point into the source, and no earlier dump printed a span, so keelc's HIR had none. Every HIR node now carries the span lower.cpp gives it, and the KIR passes them on as own.cpp does.
+- **`keelc own --std DIR FILE`** prints every KIR statement's, operand's and terminator's span, then the move diagnostics. `tests/tools/owndump.cpp` prints the same from compiler/own. lexdiff's new `own` stage compares them, and the bench and stage loops in lane.sh know it.
+- **The differential** (`selfhost/own-diff.ktest`): 0 differences on 2,352 programs, 81 fixed inputs (2 new for moves: a value moved on a loop's earlier iteration, two fields moved out of order, a part written after its owner moved, a payload moved, an error in a generic's instance) and 2,000 seeded edits. 24 repository programs report 102 move errors between them. `selfhost/own-diff-control.ktest` shows the stage is not vacuous.
+- **lexdiff compares in parallel:** each program runs on both sides in a pool of threads, one per core, and the results are read in order, so the output is what a serial run prints. Serially, `selfhost/hir-diff` took 577 s of its 600 s limit, and `kir-diff` and `own-diff` ran past it. In parallel hir-diff takes 101 s, kir-diff 77 s and own-diff 68 s.
+- **Mutations:** M1 (a `&mut` argument moved, not lent again), M2 (nothing put back after a move out of `*r`), M4 (a write that clears only the place's owners, not its parts) and M5 (the last overlapping path reported, not the first in the map's order: only the new fixed input catches it) are caught by the diff. M3 (a scope's start and end keep its moves) survives, and is equivalent: a Keel `let` or `var` always has a value, so every `live` is followed by a write of the whole local, which clears its moves anyway.
+
+**Learned:**
+- **A map's order is behaviour.** When several moved paths overlap a use, moves.cpp names the first in its `std::map`, not the first moved. The port keeps a vector and has to pick the least by the same ordering. A fixed input moves two fields in the other order so that a port that reports the first one moved fails the diff.
+- **A limit nobody watches gets crept up on.** Each stage's diff adds a little to the last, and hir-diff had reached 96% of the limit before anything failed. A test that runs one program at a time on a 16-core machine was the cause; raising the limit would have hidden it.
+- **Under `&mut self`, a length checked before a push is not a length after it.** Eleven vector accesses that looked guarded did not prove: after a push to another field of `self`, the prover no longer knew the bound. Each access now guards itself.
+
 ## 2026-12-10: KEEL-137 the KIR in Keel
 **Wave/slice:** W7 S7.2 · **Author:** Tom Tarpey · **PR:** KEEL-137-kir
 

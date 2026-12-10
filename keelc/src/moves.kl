@@ -1,0 +1,913 @@
+// keelc's moves (KEEL-137): compiler/own/src/moves.cpp in Keel (keel-ownership(7) MOVES,
+// docs/architecture/06-ownership.md section 8). Which types are Copy, and a forward dataflow over
+// the KIR of what may have moved, reporting O0001 at a use of a moved value (or part of one) and
+// O0007 at a move out of a reference or an element. Diagnostics are written as owndump prints
+// them: `diag`, then its labels, notes and help.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use out.{Out}
+use resolve.{Prog, getu}
+use check.{Checker, module_name, Span, no_span, B_NONE}
+use types.{T_PARAM, T_REF, T_PTR, T_ARRAY, T_SLICE, T_REFINED, T_ADT}
+use hir.{NONE, NOSYM, E_INT, put_type}
+use lower.{Lowerer}
+use kir.{
+    Body,
+    Place,
+    at_local,
+    Proj,
+    Operand,
+    Rvalue,
+    KStmt,
+    KBlock,
+    PK_DEREF,
+    PK_FIELD,
+    PK_INDEX,
+    PK_VARIANT_FIELD,
+    OK_PLACE,
+    OK_CONST,
+    RK_USE,
+    RK_REF,
+    RK_SLICE,
+    RK_LEN,
+    RK_AGGREGATE,
+    RK_REPEAT,
+    RK_MATCHES,
+    SK_ASSIGN,
+    SK_CALL,
+    SK_LIVE,
+    SK_DEAD,
+    SK_DROP,
+    TK_GOTO,
+    TK_BRANCH
+}
+
+const FUEL: usize = 1000000
+
+fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usize.MAX }
+
+fn mul(x: usize, y: usize) -> usize = if y == 0 || x <= usize.MAX / y { x * y } else { usize.MAX }
+
+fn contains(v: &Vec<usize>, x: usize) -> bool {
+    for i in 0..v.len() { if *v.get(i) == x { return true } }
+    false
+}
+
+// ---- Copy
+
+/// The structs and enums with an `impl Drop` (lower.cpp's drop_impls()).
+pub fn drop_defs(a: &mut SysAlloc, c: &Checker) -> Vec<usize> {
+    var v: Vec<usize> = Vec.new()
+    for i in 0..c.impls.len() {
+        let ti = c.impl_at(i)
+        if ti.trait_def == c.drop_trait && c.t.kind(ti.ty) == T_ADT && ti.methods.n > 0 {
+            let d = c.t.get(ti.ty).def
+            if c.is_adt(d) { let _ = v.push(a, d) }
+        }
+    }
+    v
+}
+
+/// keel-types(7) COPY AND MOVE: is every part of t plain data (no `&mut`, nothing that owns)?
+pub fn is_copy(a: &mut SysAlloc, c: &Checker, drops: &Vec<usize>, t: usize) -> bool {
+    var seen: Vec<usize> = Vec.new()
+    copy(a, c, drops, t, &mut seen, FUEL)
+}
+
+fn copy(
+    a: &mut SysAlloc,
+    c: &Checker,
+    drops: &Vec<usize>,
+    t: usize,
+    seen: &mut Vec<usize>,
+    dp: usize
+) -> bool
+    decreases dp
+{
+    if dp == 0 { return true }
+    let x = c.t.get(t)
+    let k = x.kind
+    if k == T_PARAM { return false } // a generic's T, until bounds say otherwise (KEEL-027)
+    if k == T_REF { return !x.is_mut } // &T is shared; &mut T is unique
+    if k == T_PTR { return true } // a raw pointer is an address, and borrows nothing
+    if k == T_ARRAY ||
+        k == T_SLICE ||
+        k == T_REFINED { return copy(a, c, drops, c.t.part(t, 0), seen, dp - 1) }
+    if k != T_ADT { return true } // scalars, str, fn, ranges, spec types; an error: no cascade
+    let known = c.is_adt(x.def)
+    if known && (contains(drops, x.def) || c.adt(x.def).builtin != B_NONE) { return false } // dropped twice
+    if !known || contains(seen, x.def) { return true } // unknown, or a cycle (through a Box: W4)
+    let _ = seen.push(a, x.def)
+    let info = c.adt(x.def)
+    var all = true
+    for i in 0..info.fields.n { if all { all = part(a, c, drops, t, c.field_at(add(info.fields.lo, i)).ty, seen, dp - 1) } }
+    for i in 0..info.variants.n {
+        let v = c.variant_at(add(info.variants.lo, i))
+        for j in 0..v.payload.n { if all { all = part(a, c, drops, t, c.payload_at(v, j), seen, dp - 1) } }
+    }
+    let _ = seen.pop()
+    all
+}
+
+/// A field's or payload's type p of the ADT t: a parameter of t's taken as t's argument.
+fn part(
+    a: &mut SysAlloc,
+    c: &Checker,
+    drops: &Vec<usize>,
+    t: usize,
+    p: usize,
+    seen: &mut Vec<usize>,
+    dp: usize
+) -> bool
+    decreases dp
+{
+    if dp == 0 { return true }
+    let pt = c.t.get(p)
+    let n = c.t.get(t).n
+    let concrete = if pt.kind == T_PARAM &&
+        (pt.len as usize) < n { c.t.part(t, pt.len as usize) } else { p }
+    copy(a, c, drops, concrete, seen, dp - 1)
+}
+
+// ---- Paths
+
+/// A move path: the place's local, then each field or payload step of its projections (from lo,
+/// n of them in the body's pool), cut at the first Deref or Index: what lies past one is never
+/// moved (O0007).
+struct Path {
+    local: usize
+    lo: usize
+    n: usize
+}
+
+/// A cut place: its path, and whether it goes through a Deref or an Index.
+struct Cut {
+    path: Path
+    through: bool
+}
+
+/// Something that may have moved, and where it first did.
+struct Moved {
+    path: Path
+    at: Span
+}
+
+/// Moved out of `*r` or `a[i]`, to be put back (KEEL-091): the place, and the statement of the
+/// current block that moved it.
+struct Vacated {
+    place: Place
+    at: usize
+}
+
+/// A constant a statement puts in a local: ok, its value, negated or not.
+struct Known {
+    ok: bool
+    value: u64
+    negative: bool
+}
+
+/// Reported already: where, and which code (1 or 7).
+struct Reported {
+    lo: usize
+    code: u8
+}
+
+fn no_known() -> Known = Known { ok: false, value: 0, negative: false }
+
+fn same_known(u: Known, w: Known) -> bool =
+    u.ok == w.ok && (!u.ok || (u.value == w.value && u.negative == w.negative))
+
+fn cut(b: &Body, p: Place) -> Cut {
+    var n: usize = 0
+    var through = false
+    for i in 0..p.projs.n {
+        if !through {
+            let k = b.proj(add(p.projs.lo, i)).kind
+            if k == PK_DEREF || k == PK_INDEX { through = true } else { n = add(n, 1) }
+        }
+    }
+    Cut { path: Path { local: p.local, lo: p.projs.lo, n: n }, through: through }
+}
+
+/// Step i of a path: (kind, variant, index), as moves.cpp's step() orders them: a field (1)
+/// before a payload (2).
+fn step_kind(b: &Body, x: Path, i: usize) -> u8 =
+    if b.proj(add(x.lo, i)).kind == PK_FIELD { 1 } else { 2 }
+
+fn same_step(b: &Body, x: Path, i: usize, y: Path, j: usize) -> bool {
+    let p = b.proj(add(x.lo, i))
+    let q = b.proj(add(y.lo, j))
+    step_kind(b, x, i) == step_kind(b, y, j) && p.variant == q.variant && p.index == q.index
+}
+
+/// x is a prefix of y (or equal).
+fn prefix(b: &Body, x: Path, y: Path) -> bool {
+    if x.local != y.local || x.n > y.n { return false }
+    for i in 0..x.n { if !same_step(b, x, i, y, i) { return false } }
+    true
+}
+
+fn same_path(b: &Body, x: Path, y: Path) -> bool = x.n == y.n && prefix(b, x, y)
+
+/// x before y in the order of moves.cpp's map: the local, then each step, a prefix first.
+fn before(b: &Body, x: Path, y: Path) -> bool {
+    if x.local != y.local { return x.local < y.local }
+    let n = if x.n < y.n { x.n } else { y.n }
+    for i in 0..n {
+        let kx = step_kind(b, x, i)
+        let ky = step_kind(b, y, i)
+        if kx != ky { return kx < ky }
+        let p = b.proj(add(x.lo, i))
+        let q = b.proj(add(y.lo, i))
+        if p.variant != q.variant { return p.variant < q.variant }
+        if p.index != q.index { return p.index < q.index }
+    }
+    x.n < y.n
+}
+
+fn type_of(b: &Body, p: Place) -> usize =
+    if p.projs.n == 0 { b.local(p.local).ty } else { b.proj(add(p.projs.lo, p.projs.n - 1)).ty }
+
+fn through_index(b: &Body, p: Place) -> bool {
+    for i in 0..p.projs.n {
+        let k = b.proj(add(p.projs.lo, i)).kind
+        if k == PK_DEREF { return false }
+        if k == PK_INDEX { return true }
+    }
+    false
+}
+
+/// The state's entries: what may have moved.
+fn has_path(b: &Body, s: &Vec<Moved>, x: Path) -> bool {
+    for i in 0..s.len() { if same_path(b, s.get(i).path, x) { return true } }
+    false
+}
+
+/// The checker of one body.
+pub struct Moves {
+    report: bool
+    reported: Vec<Reported>
+    blk: usize // the block being read, for refilled(); NONE: none
+    index: usize // and the statement in it
+    vacated: Vec<Vacated>
+    pool: Vec<Moved> // every block's state on entry, each a run
+    in_lo: Vec<usize> // block i's run: pool[in_lo[i]..in_lo[i] + in_n[i]]; NONE: not reached yet
+    in_n: Vec<usize>
+    pub d: Out // the diagnostics
+}
+
+impl Moves {
+    pub fn new() -> Moves = Moves {
+        report: false,
+        reported: Vec.new(),
+        blk: NONE,
+        index: 0,
+        vacated: Vec.new(),
+        pool: Vec.new(),
+        in_lo: Vec.new(),
+        in_n: Vec.new(),
+        d: Out.new()
+    }
+
+    /// To a fixpoint, quietly; then once more, reporting.
+    pub fn run(&mut self, a: &mut SysAlloc, p: &Prog, l: &Lowerer, drops: &Vec<usize>, b: &Body) {
+        self.reported = Vec.new()
+        self.pool = Vec.new()
+        self.in_lo = Vec.new()
+        self.in_n = Vec.new()
+        let nb = b.blocks.len()
+        for _i in 0..nb {
+            let _ = self.in_lo.push(a, NONE)
+            let _ = self.in_n.push(a, 0)
+        }
+        if nb == 0 { return }
+        if self.in_lo.len() > 0 { self.in_lo.set(0, 0) } // bb0: nothing moved
+        var changed = true
+        var budget = add(mul(nb, add(b.projs.len(), b.locals.len())), 2)
+        while changed && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            changed = false
+            for i in 0..nb {
+                if getu(&self.in_lo, i) != NONE {
+                    var s = self.state(a, i)
+                    self.block(a, p, l, drops, b, i, &mut s, false)
+                    let tm = b.block(i).term
+                    if tm.kind == TK_GOTO ||
+                        tm.kind == TK_BRANCH { if self.join(a, b, tm.target, &s) { changed = true } }
+                    if tm.kind == TK_BRANCH { if self.join(a, b, tm.other, &s) { changed = true } }
+                }
+            }
+        }
+        for i in 0..nb {
+            if getu(&self.in_lo, i) != NONE {
+                var s = self.state(a, i)
+                self.block(a, p, l, drops, b, i, &mut s, true)
+            }
+        }
+    }
+
+    /// Block i's state on entry, as a state of its own.
+    fn state(&self, a: &mut SysAlloc, i: usize) -> Vec<Moved> {
+        var s: Vec<Moved> = Vec.new()
+        let lo = getu(&self.in_lo, i)
+        let n = getu(&self.in_n, i)
+        if lo == NONE { return s }
+        for k in 0..n {
+            let j = add(lo, k)
+            if j < self.pool.len() { let _ = s.push(a, *self.pool.get(j)) }
+        }
+        s
+    }
+
+    /// Union: what may have moved on either way in. True when block to's state grew.
+    fn join(&mut self, a: &mut SysAlloc, b: &Body, to: usize, from: &Vec<Moved>) -> bool {
+        if to >= self.in_lo.len() || to >= self.in_n.len() { return false }
+        let lo = *self.in_lo.get(to)
+        if lo == NONE {
+            let start = self.pool.len()
+            for k in 0..from.len() { let _ = self.pool.push(a, *from.get(k)) }
+            if to < self.in_lo.len() { self.in_lo.set(to, start) }
+            if to < self.in_n.len() { self.in_n.set(to, from.len()) }
+            return true
+        }
+        var grown = self.state(a, to)
+        var grew = false
+        for k in 0..from.len() {
+            let m = *from.get(k)
+            if !has_path(b, &grown, m.path) {
+                let _ = grown.push(a, m)
+                grew = true
+            }
+        }
+        if !grew { return false }
+        let start = self.pool.len()
+        for k in 0..grown.len() { let _ = self.pool.push(a, *grown.get(k)) }
+        if to < self.in_lo.len() { self.in_lo.set(to, start) }
+        if to < self.in_n.len() { self.in_n.set(to, grown.len()) }
+        true
+    }
+
+    fn block(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        drops: &Vec<usize>,
+        b: &Body,
+        bi: usize,
+        s: &mut Vec<Moved>,
+        report: bool
+    ) {
+        self.report = report
+        self.blk = bi
+        self.vacated = Vec.new()
+        let k = b.block(bi)
+        for i in 0..k.stmts.n {
+            self.index = i
+            self.stmt(a, p, l, drops, b, b.stmt_of(k, i), s)
+        }
+        self.index = k.stmts.n
+        self.blk = NONE
+        if k.term.kind == TK_BRANCH { self.operand_use(a, p, l, b, k.term.cond, s, k.term.sp) }
+    }
+
+    fn stmt(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        drops: &Vec<usize>,
+        b: &Body,
+        st: KStmt,
+        s: &mut Vec<Moved>
+    ) {
+        if st.kind == SK_ASSIGN {
+            self.rvalue(a, p, l, drops, b, st.rv, s, st.sp)
+            self.assign(a, p, l, b, st.dest, s, st.sp)
+        } else if st.kind == SK_CALL {
+            self.operand_use(a, p, l, b, st.callee, s, st.sp)
+            for i in 0..st.args.n {
+                let o = b.op(add(st.args.lo, i))
+                self.operand_use(a, p, l, b, o, s, st.sp)
+                // a `&mut` passed directly is lent again, not moved (keel-ownership(7) MOVES)
+                let reborrow = o.kind == OK_PLACE &&
+                    l.c.t.kind(l.c.t.base(type_of(b, o.place))) == T_REF
+                if !reborrow { self.move_(a, p, l, drops, b, o, s, st.sp) }
+            }
+            if st.has_dest { self.assign(a, p, l, b, st.dest, s, st.sp) }
+        } else if st.kind == SK_DROP { // elaborated code only (KEEL-073): what is dropped must be there
+            let o = Operand { kind: OK_PLACE, place: st.dest, constant: NONE, sp: st.sp }
+            self.operand_use(a, p, l, b, o, s, st.sp)
+        } else if st.kind == SK_LIVE || st.kind == SK_DEAD { // a new scope, or its end: nothing moved
+            var kept: Vec<Moved> = Vec.new()
+            for i in 0..s.len() {
+                let m = moved_at(s, i)
+                if m.path.local != st.local { let _ = kept.push(a, m) }
+            }
+            *s = kept
+        }
+    }
+
+    fn rvalue(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        drops: &Vec<usize>,
+        b: &Body,
+        r: Rvalue,
+        s: &mut Vec<Moved>,
+        sp: Span
+    ) {
+        for i in 0..r.ops.n { self.operand_use(a, p, l, b, b.op(add(r.ops.lo, i)), s, sp) }
+        if r.kind == RK_REF || r.kind == RK_SLICE || r.kind == RK_LEN || r.kind == RK_MATCHES {
+            self.use_(a, p, l, b, r.place, s, sp) // borrowed or looked at: used, not moved
+        }
+        if r.kind == RK_USE ||
+            r.kind == RK_AGGREGATE ||
+            r.kind == RK_REPEAT { for i in 0..r.ops.n { self.move_(a, p, l, drops, b, b.op(add(r.ops.lo, i)), s, sp) } }
+    }
+
+    /// Writing a whole new value to a place makes it and its parts usable again. Writing to a
+    /// part of a moved value is a use of that value; writing through a reference reads it.
+    fn assign(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        dest: Place,
+        s: &mut Vec<Moved>,
+        sp: Span
+    ) {
+        var kept: Vec<Vacated> = Vec.new() // put back
+        for i in 0..self.vacated.len() {
+            let v = vacated_at(&self.vacated, i)
+            if !self.same(l, b, v.place, v.at, dest, self.index) { let _ = kept.push(a, v) }
+        }
+        self.vacated = kept
+        self.index_uses(a, p, l, b, dest, s, sp)
+        let c = cut(b, dest)
+        if c.through {
+            self.use_path(a, p, l, b, c.path, s, sp) // the reference itself must still be there
+            return
+        }
+        var found = false // the first moved owner of dest, in the map's order
+        var first = Moved { path: c.path, at: sp }
+        for i in 0..s.len() {
+            let m = moved_at(s, i)
+            if m.path.n < c.path.n && prefix(b, m.path, c.path) {
+                if !found || before(b, m.path, first.path) {
+                    first = m
+                    found = true
+                }
+            }
+        }
+        if found { self.o0001(a, p, l, b, first.path, first.at, sp, "assigned to here, as part of a moved value") }
+        var kept2: Vec<Moved> = Vec.new()
+        for i in 0..s.len() {
+            let m = moved_at(s, i)
+            if !prefix(b, c.path, m.path) { let _ = kept2.push(a, m) }
+        }
+        *s = kept2
+    }
+
+    fn operand_use(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        o: Operand,
+        s: &mut Vec<Moved>,
+        sp: Span
+    ) {
+        if o.kind == OK_PLACE { self.use_(a, p, l, b, o.place, s, if o.sp.m != NONE { o.sp } else { sp }) }
+    }
+
+    fn index_uses(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        pl: Place,
+        s: &mut Vec<Moved>,
+        sp: Span
+    ) {
+        for i in 0..pl.projs.n {
+            let pr = b.proj(add(pl.projs.lo, i))
+            if pr.kind == PK_INDEX { self.use_path(a, p, l, b, Path { local: pr.index_local, lo: 0, n: 0 }, s, sp) }
+        }
+    }
+
+    /// A read of pl: nothing it overlaps may have moved.
+    fn use_(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        pl: Place,
+        s: &mut Vec<Moved>,
+        sp: Span
+    ) {
+        for i in 0..self.vacated.len() {
+            let v = vacated_at(&self.vacated, i)
+            if self.may_overlap(l, b, v.place, v.at, pl, self.index) {
+                self.vacant_use(a, p, l, b, v.place, sp)
+                return
+            }
+        }
+        self.index_uses(a, p, l, b, pl, s, sp)
+        self.use_path(a, p, l, b, cut(b, pl).path, s, sp)
+    }
+
+    fn use_path(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        path: Path,
+        s: &mut Vec<Moved>,
+        sp: Span
+    ) {
+        var found = false // the first overlapping moved path, in the map's order
+        var first = Moved { path: path, at: sp }
+        for i in 0..s.len() {
+            let m = moved_at(s, i)
+            if prefix(b, m.path, path) || prefix(b, path, m.path) {
+                if !found || before(b, m.path, first.path) {
+                    first = m
+                    found = true
+                }
+            }
+        }
+        if found { self.o0001(a, p, l, b, first.path, first.at, sp, "used here after the move") }
+    }
+
+    /// Moving o, if its type is not Copy: recorded, or O0007 when it goes through a reference or
+    /// an element.
+    fn move_(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        drops: &Vec<usize>,
+        b: &Body,
+        o: Operand,
+        s: &mut Vec<Moved>,
+        sp: Span
+    ) {
+        if o.kind != OK_PLACE || is_copy(a, &l.c, drops, type_of(b, o.place)) { return }
+        let at = if o.sp.m != NONE { o.sp } else { sp }
+        let c = cut(b, o.place)
+        if c.through && self.refilled(l, b, o.place) { // keel-ownership(7) MOVES: put back at once
+            let _ = self.vacated.push(a, Vacated { place: o.place, at: self.index })
+            return
+        }
+        if c.through {
+            if self.report && self.first_report(a, at.lo, 7) {
+                self.begin(a, p, "O0007", at)
+                self.d.text(a, "cannot move `")
+                self.shown(a, l, b, o.place)
+                self.d.text(
+                    a,
+                    if through_index(
+                        b,
+                        o.place
+                    ) { "` out of an array element" } else { "` out of a reference" }
+                )
+                self.d.text(a, "\n")
+                self.label(a, p, at, "moved here, which would leave the place without a value")
+                self.note_instance(a, p, l, b)
+                self.help(
+                    a,
+                    "borrow it with `&` or `&mut`, move its whole owner, put a value back in the next statement, or take it with `mem.replace` (std.mem(3))"
+                )
+            }
+            return
+        }
+        let whole = self.own_drop_part(l, drops, b, o.place) // keel-ownership(7) DROP
+        if whole != NONE {
+            if self.report && self.first_report(a, at.lo, 7) {
+                self.begin(a, p, "O0007", at)
+                self.d.text(a, "cannot move `")
+                self.shown(a, l, b, o.place)
+                self.d.text(a, "` out: `")
+                put_type(a, &mut self.d, &l.c.t, &l.c.r, whole, FUEL)
+                self.d.text(a, "` has its own `Drop`\n")
+                self.label(a, p, at, "moved here; its `drop` needs all of it")
+                self.note_instance(a, p, l, b)
+                self.help(a, "borrow it with `&` or `&mut`, or move the whole value")
+            }
+            return
+        }
+        if !has_path(b, s, c.path) { let _ = s.push(a, Moved { path: c.path, at: at }) }
+    }
+
+    // ---- keel-ownership(7) MOVES (KEEL-091): put back at once
+
+    /// A value may move out of `*r` or `a[i]` when this statement or the next writes that place
+    /// again. Nothing runs between, and nothing unwinds, so nothing can see it empty; reading it
+    /// before then is O0001 (vacated).
+    fn refilled(&self, l: &Lowerer, b: &Body, pl: Place) -> bool {
+        if self.blk == NONE { return false }
+        let k = b.block(self.blk)
+        let n = k.stmts.n
+        if self.index < n && self.writes(l, b, k, self.index, pl) { return true }
+        for j in add(self.index, 1)..n {
+            let st = b.stmt_of(k, j)
+            let skip = st.kind == SK_LIVE ||
+                st.kind == SK_DEAD ||
+                (self.constant_at(l, b, j).ok && st.dest.local != pl.local)
+            if !skip { return self.writes(l, b, k, j, pl) } // `_5 = 1`, an index for the write, reads nothing
+        }
+        false
+    }
+
+    fn writes(&self, l: &Lowerer, b: &Body, k: KBlock, j: usize, pl: Place) -> bool {
+        let st = b.stmt_of(k, j)
+        (st.kind == SK_ASSIGN || (st.kind == SK_CALL && st.has_dest)) &&
+            self.same(l, b, st.dest, j, pl, self.index)
+    }
+
+    /// The constant statement j of this block puts in a whole local, if that is what it does.
+    fn constant_at(&self, l: &Lowerer, b: &Body, j: usize) -> Known {
+        if self.blk == NONE { return no_known() }
+        let st = b.stmt_of(b.block(self.blk), j)
+        if st.kind != SK_ASSIGN ||
+            st.dest.projs.n != 0 ||
+            st.rv.kind != RK_USE ||
+            st.rv.ops.n == 0 { return no_known() }
+        let o = b.op(st.rv.ops.lo)
+        if o.kind != OK_CONST || o.constant == NONE { return no_known() }
+        let e = l.h.expr(o.constant)
+        if e.kind != E_INT { return no_known() }
+        Known { ok: true, value: e.value, negative: e.negative }
+    }
+
+    /// The constant local x holds at statement at of this block: what the last statement before
+    /// it to write x put there, if that was a constant.
+    fn known(&self, l: &Lowerer, b: &Body, x: usize, at: usize) -> Known {
+        if self.blk == NONE { return no_known() }
+        let k = b.block(self.blk)
+        var j = if at < k.stmts.n { at } else { k.stmts.n }
+        while j > 0
+            decreases j
+        {
+            j = j - 1
+            let st = b.stmt_of(k, j)
+            let assigns = st.kind == SK_ASSIGN || st.kind == SK_CALL
+            if assigns &&
+                st.has_dest &&
+                st.dest.local == x { return if st.dest.projs.n == 0 { self.constant_at(l, b, j) } else { no_known() } }
+        }
+        no_known()
+    }
+
+    /// Places x (at statement ix) and y (at iy) of this block are one place: the same local and
+    /// projections, an index the same local or the same constant.
+    fn same(&self, l: &Lowerer, b: &Body, x: Place, ix: usize, y: Place, iy: usize) -> bool {
+        if x.local != y.local || x.projs.n != y.projs.n { return false }
+        for k in 0..x.projs.n {
+            let p = b.proj(add(x.projs.lo, k))
+            let q = b.proj(add(y.projs.lo, k))
+            if p.kind != q.kind || p.index != q.index || p.variant != q.variant { return false }
+            if p.kind == PK_INDEX && p.index_local != q.index_local {
+                let u = self.known(l, b, p.index_local, ix)
+                if !u.ok || !same_known(u, self.known(l, b, q.index_local, iy)) { return false }
+            }
+        }
+        true
+    }
+
+    /// Places x (at statement ix) and y (at iy) of this block may share a part: one may be
+    /// inside the other. Two indexes are one element unless both are known constants that differ.
+    fn may_overlap(&self, l: &Lowerer, b: &Body, x: Place, ix: usize, y: Place, iy: usize) -> bool {
+        if x.local != y.local { return false }
+        let n = if x.projs.n < y.projs.n { x.projs.n } else { y.projs.n }
+        for k in 0..n {
+            let p = b.proj(add(x.projs.lo, k))
+            let q = b.proj(add(y.projs.lo, k))
+            if p.kind != q.kind { return true } // a different view of the same storage
+            if p.kind == PK_INDEX {
+                if p.index_local != q.index_local {
+                    let u = self.known(l, b, p.index_local, ix)
+                    let w = self.known(l, b, q.index_local, iy)
+                    if u.ok && w.ok && !same_known(u, w) { return false }
+                }
+            } else if p.index != q.index || p.variant != q.variant { return false }
+        }
+        true
+    }
+
+    /// The type with its own `drop` that a move of pl would take a part out of; NONE.
+    fn own_drop_part(&self, l: &Lowerer, drops: &Vec<usize>, b: &Body, pl: Place) -> usize {
+        var t = b.local(pl.local).ty
+        for i in 0..pl.projs.n {
+            let pr = b.proj(add(pl.projs.lo, i))
+            if pr.kind == PK_FIELD || pr.kind == PK_VARIANT_FIELD {
+                let x = l.c.t.get(l.c.t.base(t))
+                if x.kind == T_ADT && l.c.is_adt(x.def) && contains(drops, x.def) { return t }
+            }
+            t = pr.ty
+        }
+        NONE
+    }
+
+    // ---- Reporting
+
+    /// Once per place and code: false when (lo, code) was reported already.
+    fn first_report(&mut self, a: &mut SysAlloc, lo: usize, code: u8) -> bool {
+        for i in 0..self.reported.len() {
+            let r = *self.reported.get(i)
+            if r.lo == lo && r.code == code { return false }
+        }
+        let _ = self.reported.push(a, Reported { lo: lo, code: code })
+        true
+    }
+
+    fn vacant_use(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        v: Place,
+        here: Span
+    ) {
+        if !self.report || !self.first_report(a, here.lo, 1) { return }
+        self.begin(a, p, "O0001", here)
+        self.d.text(a, "use of moved value `")
+        self.shown(a, l, b, v)
+        self.d.text(a, "`\n")
+        self.label(a, p, here, "used here, before a value is put back")
+        self.note_instance(a, p, l, b)
+        self.help(
+            a,
+            "put a value back first: a place behind a reference may be empty for no longer than one statement (keel-ownership(7) MOVES)"
+        )
+    }
+
+    fn o0001(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        moved: Path,
+        moved_at: Span,
+        here: Span,
+        what: str
+    ) {
+        if !self.report || !self.first_report(a, here.lo, 1) { return }
+        self.begin(a, p, "O0001", here)
+        self.d.text(a, "use of moved value `")
+        self.shown_path(a, l, b, moved)
+        self.d.text(a, "`\n")
+        if moved_at.m == here.m &&
+            moved_at.lo == here.lo { self.label(a, p, here, "moved here by the loop's previous iteration") } else {
+            self.label(a, p, here, what)
+            self.d.text(a, "  label")
+            self.where_(a, p, moved_at)
+            self.d.text(a, " `")
+            self.shown_path(a, l, b, moved)
+            self.d.text(a, "` moved here\n")
+        }
+        self.note_instance(a, p, l, b)
+        self.help(
+            a,
+            "borrow it with `&` instead of moving it, or give the variable a new value before this use"
+        )
+    }
+
+    /// ` <module> <lo> <hi>`, or ` -` for none.
+    fn where_(&mut self, a: &mut SysAlloc, p: &Prog, sp: Span) {
+        if sp.m == NONE {
+            self.d.text(a, " -")
+            return
+        }
+        self.d.text(a, " ")
+        let n = module_name(p, sp.m)
+        if n.len == 0 { self.d.text(a, "(root)") } else { self.d.slice(a, n) }
+        self.d.text(a, " ")
+        self.d.number(a, sp.lo as u64)
+        self.d.text(a, " ")
+        self.d.number(a, sp.hi as u64)
+    }
+
+    /// `diag <code> <span> `: the message follows.
+    fn begin(&mut self, a: &mut SysAlloc, p: &Prog, code: str, sp: Span) {
+        self.d.text(a, "diag ")
+        self.d.text(a, code)
+        self.where_(a, p, sp)
+        self.d.text(a, " ")
+    }
+
+    fn label(&mut self, a: &mut SysAlloc, p: &Prog, sp: Span, text: str) {
+        self.d.text(a, "  label")
+        self.where_(a, p, sp)
+        self.d.text(a, " ")
+        self.d.text(a, text)
+        self.d.text(a, "\n")
+    }
+
+    fn help(&mut self, a: &mut SysAlloc, text: str) {
+        self.d.text(a, "  help ")
+        self.d.text(a, text)
+        self.d.text(a, "\n")
+    }
+
+    /// An error found in an instance of a generic says which instance (keel-generics(7)).
+    fn note_instance(&mut self, a: &mut SysAlloc, p: &Prog, l: &Lowerer, b: &Body) {
+        if b.fn_ >= l.h.functions.len() { return }
+        let f = *l.h.functions.get(b.fn_)
+        if l.source_of(f.def) == f.def { return }
+        let args = l.instance_args(f.def)
+        self.d.text(a, "  note in the instance `")
+        if f.name != NOSYM { self.d.text(a, l.c.r.text(f.name)) }
+        self.d.text(a, "<")
+        for i in 0..args.n {
+            if i > 0 { self.d.text(a, ", ") }
+            put_type(a, &mut self.d, &l.c.t, &l.c.r, l.arg_at(add(args.lo, i)), FUEL)
+        }
+        self.d.text(a, ">`\n")
+    }
+
+    /// How a place reads in a message: `r.buf`, `*p`, `a[..]`.
+    fn shown(&mut self, a: &mut SysAlloc, l: &Lowerer, b: &Body, pl: Place) {
+        for i in 0..pl.projs.n { if b.proj(add(pl.projs.lo, i)).kind == PK_DEREF { self.d.text(a, "*") } }
+        self.local_name(a, l, b, pl.local)
+        var t = b.local(pl.local).ty
+        for i in 0..pl.projs.n {
+            let pr = b.proj(add(pl.projs.lo, i))
+            if pr.kind == PK_FIELD {
+                self.d.text(a, ".")
+                self.field_name(a, l, t, pr.index)
+            } else if pr.kind == PK_VARIANT_FIELD { self.d.text(a, "'s payload") } else if pr.kind == PK_INDEX { self.d.text(a, "[..]") }
+            t = pr.ty
+        }
+    }
+
+    fn shown_path(&mut self, a: &mut SysAlloc, l: &Lowerer, b: &Body, x: Path) {
+        self.local_name(a, l, b, x.local)
+        var t = b.local(x.local).ty
+        for i in 0..x.n {
+            let pr = b.proj(add(x.lo, i))
+            if pr.kind == PK_FIELD {
+                self.d.text(a, ".")
+                self.field_name(a, l, t, pr.index)
+            } else { self.d.text(a, "'s payload") }
+            t = next_type(l, t, pr)
+        }
+    }
+
+    fn field_name(&mut self, a: &mut SysAlloc, l: &Lowerer, t: usize, i: u64) {
+        let x = l.c.t.get(l.c.t.base(t))
+        if x.kind == T_ADT && l.c.is_adt(x.def) {
+            let info = l.c.adt(x.def)
+            if i < info.fields.n as u64 {
+                self.d.text(a, l.c.r.text(l.c.field_at(add(info.fields.lo, i as usize)).name))
+                return
+            }
+        }
+        self.d.number(a, i)
+    }
+
+    fn local_name(&mut self, a: &mut SysAlloc, l: &Lowerer, b: &Body, k: usize) {
+        if k == 0 {
+            self.d.text(a, "the result")
+            return
+        }
+        let x = b.local(k)
+        if x.name != NOSYM { self.d.text(a, l.c.r.text(x.name)) } else { self.d.text(a, "this value") }
+    }
+}
+
+/// Where a path step leads from type t: the field's or payload's type as declared; t if unknown.
+fn next_type(l: &Lowerer, t: usize, pr: Proj) -> usize {
+    let x = l.c.t.get(l.c.t.base(t))
+    if x.kind != T_ADT || !l.c.is_adt(x.def) { return t }
+    let info = l.c.adt(x.def)
+    if pr.kind == PK_FIELD &&
+        pr.index < info.fields.n as u64 { return l.c.field_at(add(info.fields.lo, pr.index as usize)).ty }
+    if pr.variant < info.variants.n as u64 {
+        let v = l.c.variant_at(add(info.variants.lo, pr.variant as usize))
+        if pr.index < v.payload.n as u64 { return l.c.payload_at(v, pr.index as usize) }
+    }
+    t
+}
+
+/// Entry i of a state, guarded: an empty path past the end.
+fn moved_at(
+    s: &Vec<Moved>,
+    i: usize
+) -> Moved = if i < s.len() { *s.get(i) } else { Moved { path: Path { local: NONE, lo: 0, n: 0 }, at: no_span() } }
+
+/// Entry i of the vacated places, guarded: a place of no local past the end.
+fn vacated_at(v: &Vec<Vacated>, i: usize) -> Vacated =
+    if i < v.len() { *v.get(i) } else { Vacated { place: at_local(NONE), at: NONE } }

@@ -14,7 +14,7 @@ use std.vec.{Vec}
 use std.mem
 use out.{Out}
 use resolve.{Resolver, Prog, getu, load_program, resolved}
-use check.{Checker, module_name}
+use check.{Checker, module_name, Span, no_span}
 use types.{TypeTable, T_UNIT, T_NEVER, T_REF, T_RANGE, T_ADT, T_BOOL}
 use hir.{
     Hir,
@@ -142,6 +142,7 @@ pub struct KLocal {
     pub hir: usize // the HIR local it stands for; NONE
     pub is_mut: bool
     pub temp: bool
+    pub sp: Span // where it is declared: its HIR local's, a temporary's expression
 }
 
 pub struct Proj {
@@ -162,6 +163,7 @@ pub struct Operand {
     pub kind: u8
     pub place: Place
     pub constant: usize // Const, Fn: the HIR expression; NONE: `()`
+    pub sp: Span // the expression it was lowered from; none (m NONE) for one lowering made
 }
 
 pub struct Rvalue {
@@ -186,6 +188,7 @@ pub struct KStmt {
     pub callee: Operand // Call
     pub args: Span2 // Call: into Body.ops
     pub local: usize // StorageLive, StorageDead
+    pub sp: Span
 }
 
 pub struct Term {
@@ -193,6 +196,7 @@ pub struct Term {
     pub cond: Operand
     pub target: usize
     pub other: usize
+    pub sp: Span
 }
 
 pub struct KBlock {
@@ -227,12 +231,14 @@ fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usi
 
 pub fn at_local(l: usize) -> Place = Place { local: l, projs: no_run() }
 
-pub fn of(p: Place) -> Operand = Operand { kind: OK_PLACE, place: p, constant: NONE }
+pub fn of(p: Place) -> Operand = Operand { kind: OK_PLACE, place: p, constant: NONE, sp: no_span() }
 
 /// `()`: what a unit expression gives.
-pub fn unit_value() -> Operand = Operand { kind: OK_CONST, place: at_local(0), constant: NONE }
+pub fn unit_value() -> Operand =
+    Operand { kind: OK_CONST, place: at_local(0), constant: NONE, sp: no_span() }
 
-fn constant(e: usize, kind: u8) -> Operand = Operand { kind: kind, place: at_local(0), constant: e }
+fn constant(e: usize, kind: u8) -> Operand =
+    Operand { kind: kind, place: at_local(0), constant: e, sp: no_span() }
 
 pub fn blank_rvalue(kind: u8, ty: usize) -> Rvalue = Rvalue {
     kind: kind,
@@ -247,10 +253,10 @@ pub fn blank_rvalue(kind: u8, ty: usize) -> Rvalue = Rvalue {
     pattern: NONE
 }
 
-fn term(kind: u8, cond: Operand, target: usize, other: usize) -> Term =
-    Term { kind: kind, cond: cond, target: target, other: other }
+fn term(kind: u8, cond: Operand, target: usize, other: usize, sp: Span) -> Term =
+    Term { kind: kind, cond: cond, target: target, other: other, sp: sp }
 
-fn blank_stmt(kind: u8) -> KStmt = KStmt {
+fn blank_stmt(kind: u8, sp: Span) -> KStmt = KStmt {
     kind: kind,
     block: 0,
     dest: at_local(0),
@@ -258,11 +264,12 @@ fn blank_stmt(kind: u8) -> KStmt = KStmt {
     rv: blank_rvalue(RK_USE, NONE),
     callee: unit_value(),
     args: no_run(),
-    local: 0
+    local: 0,
+    sp: sp
 }
 
 fn blank_local(ty: usize) -> KLocal =
-    KLocal { name: NOSYM, ty: ty, hir: NONE, is_mut: false, temp: false }
+    KLocal { name: NOSYM, ty: ty, hir: NONE, is_mut: false, temp: false, sp: no_span() }
 
 impl Body {
     pub fn new(f: usize) -> Body = Body {
@@ -288,12 +295,12 @@ impl Body {
         if i < self.ops.len() { *self.ops.get(i) } else { unit_value() }
 
     pub fn stmt(&self, i: usize) -> KStmt =
-        if i < self.stmts.len() { *self.stmts.get(i) } else { blank_stmt(SK_DEAD) }
+        if i < self.stmts.len() { *self.stmts.get(i) } else { blank_stmt(SK_DEAD, no_span()) }
 
     pub fn block(
         &self,
         i: usize
-    ) -> KBlock = if i < self.blocks.len() { *self.blocks.get(i) } else { KBlock { term: term(TK_NONE, unit_value(), 0, 0), stmts: no_run() } }
+    ) -> KBlock = if i < self.blocks.len() { *self.blocks.get(i) } else { KBlock { term: term(TK_NONE, unit_value(), 0, 0, no_span()), stmts: no_run() } }
 
     /// The statement at position i of a finished block's run.
     pub fn stmt_of(&self, b: KBlock, i: usize) -> KStmt =
@@ -333,7 +340,8 @@ impl Kir {
             reqs: no_run(),
             enss: no_run(),
             decs: no_run(),
-            body: NONE
+            body: NONE,
+            sp: no_span()
         },
         cur: 0,
         dead: false,
@@ -358,7 +366,9 @@ impl Kir {
         self.scope_locals = Vec.new()
         self.scope_starts = Vec.new()
         self.grow_locals(a, h.locals.len())
-        let _ = self.b.locals.push(a, blank_local(self.f.ret))
+        var ret = blank_local(self.f.ret)
+        ret.sp = self.f.sp
+        let _ = self.b.locals.push(a, ret)
         for i in 0..self.f.params.n {
             let p = getu(&h.binder_ids, add(self.f.params.lo, i))
             let k = self.named(a, h, p)
@@ -368,10 +378,11 @@ impl Kir {
         self.open(a)
         if self.f.body != NONE {
             let v = self.value(a, h, t, self.f.body, DEPTH)
-            if !is_unit(t, self.f.ret) && !self.dead { self.assign_use(a, at_local(0), v) }
+            if !is_unit(t, self.f.ret) &&
+                !self.dead { self.assign_use(a, at_local(0), v, h.expr(self.f.body).sp) }
         }
-        self.exit_scopes(a, 0)
-        self.terminate(a, term(TK_RETURN, unit_value(), 0, 0))
+        self.exit_scopes(a, 0, self.f.sp)
+        self.terminate(a, term(TK_RETURN, unit_value(), 0, 0, self.f.sp))
         let _ = self.b.blocks.pop() // the one terminate() began: nothing follows the last return
         let _ = self.spare.pop()
         self.unreachable_spares()
@@ -511,7 +522,7 @@ impl Kir {
         let n = self.b.locals.len()
         let _ = self.b.locals.push(
             a,
-            KLocal { name: l.name, ty: l.ty, hir: id, is_mut: l.is_mut, temp: false }
+            KLocal { name: l.name, ty: l.ty, hir: id, is_mut: l.is_mut, temp: false, sp: l.sp }
         )
         if id < self.local_of.len() {
             self.local_of.set(id, n)
@@ -520,11 +531,11 @@ impl Kir {
         n
     }
 
-    fn temp(&mut self, a: &mut SysAlloc, ty: usize) -> usize {
+    fn temp(&mut self, a: &mut SysAlloc, ty: usize, sp: Span) -> usize {
         let n = self.b.locals.len()
         let _ = self.b.locals.push(
             a,
-            KLocal { name: NOSYM, ty: ty, hir: NONE, is_mut: false, temp: true }
+            KLocal { name: NOSYM, ty: ty, hir: NONE, is_mut: false, temp: true, sp: sp }
         )
         n
     }
@@ -533,7 +544,7 @@ impl Kir {
         let n = self.b.blocks.len()
         let _ = self.b.blocks.push(
             a,
-            KBlock { term: term(TK_NONE, unit_value(), 0, 0), stmts: no_run() }
+            KBlock { term: term(TK_NONE, unit_value(), 0, 0, no_span()), stmts: no_run() }
         )
         n
     }
@@ -544,24 +555,24 @@ impl Kir {
         let _ = self.b.stmts.push(a, s)
     }
 
-    fn assign(&mut self, a: &mut SysAlloc, dest: Place, rv: Rvalue) {
-        var s = blank_stmt(SK_ASSIGN)
+    fn assign(&mut self, a: &mut SysAlloc, dest: Place, rv: Rvalue, sp: Span) {
+        var s = blank_stmt(SK_ASSIGN, sp)
         s.dest = dest
         s.rv = rv
         self.push(a, s)
     }
 
     /// dest = v.
-    fn assign_use(&mut self, a: &mut SysAlloc, dest: Place, v: Operand) {
+    fn assign_use(&mut self, a: &mut SysAlloc, dest: Place, v: Operand, sp: Span) {
         var r = blank_rvalue(RK_USE, NONE)
         let lo = self.b.ops.len()
         let _ = self.b.ops.push(a, v)
         r.ops = Span2 { lo: lo, n: 1 }
-        self.assign(a, dest, r)
+        self.assign(a, dest, r, sp)
     }
 
-    fn storage(&mut self, a: &mut SysAlloc, kind: u8, l: usize) {
-        var s = blank_stmt(kind)
+    fn storage(&mut self, a: &mut SysAlloc, kind: u8, l: usize, sp: Span) {
+        var s = blank_stmt(kind, sp)
         s.local = l
         s.has_dest = false
         self.push(a, s)
@@ -580,8 +591,8 @@ impl Kir {
         self.dead = true
     }
 
-    fn go(&mut self, a: &mut SysAlloc, to: usize) {
-        self.terminate(a, term(TK_GOTO, unit_value(), to, 0))
+    fn go(&mut self, a: &mut SysAlloc, to: usize, sp: Span) {
+        self.terminate(a, term(TK_GOTO, unit_value(), to, 0, sp))
     }
 
     fn enter(&mut self, b: usize) {
@@ -590,8 +601,8 @@ impl Kir {
     }
 
     /// A jump from the current block, then carry on in b.
-    fn flow_into(&mut self, a: &mut SysAlloc, b: usize) {
-        self.go(a, b)
+    fn flow_into(&mut self, a: &mut SysAlloc, b: usize, sp: Span) {
+        self.go(a, b, sp)
         self.enter(b)
     }
 
@@ -618,7 +629,7 @@ impl Kir {
         if self.scope_starts.len() > 0 { self.scope_starts.len() - 1 } else { 0 }
 
     /// StorageDead, innermost first, for every scope from number depth in: a way out of them.
-    fn exit_scopes(&mut self, a: &mut SysAlloc, depth: usize) {
+    fn exit_scopes(&mut self, a: &mut SysAlloc, depth: usize, sp: Span) {
         let from = getu(&self.scope_starts, depth)
         if from == NONE { return }
         var i = self.scope_locals.len()
@@ -627,7 +638,7 @@ impl Kir {
         {
             i = i - 1
             let l = getu(&self.scope_locals, i)
-            self.storage(a, SK_DEAD, l)
+            self.storage(a, SK_DEAD, l, sp)
         }
     }
 
@@ -680,7 +691,7 @@ impl Kir {
         if k == E_TEMP { // drop elaboration's temporary: a local it is stored in
             let v = self.value(a, h, t, h.kid(e, 0), dp - 1)
             let tl = self.named(a, h, x.local)
-            if !self.dead { self.assign_use(a, at_local(tl), v) }
+            if !self.dead { self.assign_use(a, at_local(tl), v, x.sp) }
             return at_local(tl)
         }
         if k == E_FIELD {
@@ -761,14 +772,24 @@ impl Kir {
         if x.kind == E_LOCAL { return self.named(a, h, x.local) }
         let v = self.value(a, h, t, e, dp - 1)
         if v.kind == OK_PLACE && v.place.projs.n == 0 { return v.place.local }
-        let tl = self.temp(a, x.ty)
-        self.assign_use(a, at_local(tl), v)
+        let tl = self.temp(a, x.ty, x.sp)
+        self.assign_use(a, at_local(tl), v, x.sp)
         tl
+    }
+
+    /// e as an operand, with e's span.
+    fn value(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
+        decreases dp
+    {
+        if dp == 0 { return unit_value() }
+        var o = self.computed(a, h, t, e, dp - 1)
+        o.sp = h.expr(e).sp
+        o
     }
 
     /// e as an operand: a place read, a constant, or a temporary holding what it computes. A
     /// unit value is a constant of nothing (its parts still run).
-    fn value(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
+    fn computed(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
         decreases dp
     {
         if dp == 0 { return unit_value() }
@@ -785,8 +806,8 @@ impl Kir {
         if k == E_ASM { return self.asm_expr(a, h, t, e, dp - 1) }
         if k == E_BINARY && (x.op == 3 || x.op == 2) { return self.junction(a, h, t, e, dp - 1) }
         let rv = self.rvalue(a, h, t, e, dp - 1)
-        let tl = self.temp(a, x.ty)
-        self.assign(a, at_local(tl), rv)
+        let tl = self.temp(a, x.ty, x.sp)
+        self.assign(a, at_local(tl), rv, x.sp)
         of(at_local(tl))
     }
 
@@ -815,11 +836,11 @@ impl Kir {
         }
         var run = blank_rvalue(RK_ASM, x.ty)
         run.ops = self.commit(a, &ops)
-        let tl = self.temp(a, x.ty)
-        self.assign(a, at_local(tl), run)
+        let tl = self.temp(a, x.ty, x.sp)
+        self.assign(a, at_local(tl), run, x.sp)
         for i in 0..outs.len() {
             let p = *outs.get(i)
-            self.assign(a, p, blank_rvalue(RK_ASM, getu(&out_types, i)))
+            self.assign(a, p, blank_rvalue(RK_ASM, getu(&out_types, i)), x.sp)
         }
         of(at_local(tl))
     }
@@ -925,7 +946,7 @@ impl Kir {
     {
         if dp == 0 { return unit_value() }
         let x = h.expr(e)
-        var s = blank_stmt(SK_CALL)
+        var s = blank_stmt(SK_CALL, x.sp)
         s.callee = self.value(a, h, t, h.kid(e, 0), dp - 1)
         var args: Vec<Operand> = Vec.new()
         for i in 1..x.kids.n {
@@ -935,18 +956,21 @@ impl Kir {
         s.args = self.commit(a, &args)
         var res = unit_value()
         if is_unit(t, x.ty) { s.has_dest = false } else {
-            let tl = self.temp(a, x.ty)
+            let tl = self.temp(a, x.ty, x.sp)
             s.dest = at_local(tl)
             res = of(at_local(tl))
         }
         self.push(a, s)
-        if t.kind(x.ty) == T_NEVER { self.terminate(a, term(TK_UNREACHABLE, unit_value(), 0, 0)) } // panic(), a fn -> never
+        // panic(), a fn -> never
+        if t.kind(
+            x.ty
+        ) == T_NEVER { self.terminate(a, term(TK_UNREACHABLE, unit_value(), 0, 0, x.sp)) }
         res
     }
 
     /// A value made on more than one path goes into one temporary (none for unit).
-    fn result_place(&mut self, a: &mut SysAlloc, t: &TypeTable, ty: usize) -> Place =
-        if is_unit(t, ty) { at_local(0) } else { at_local(self.temp(a, ty)) }
+    fn result_place(&mut self, a: &mut SysAlloc, t: &TypeTable, ty: usize, sp: Span) -> Place =
+        if is_unit(t, ty) { at_local(0) } else { at_local(self.temp(a, ty, sp)) }
 
     fn into(
         &mut self,
@@ -962,7 +986,7 @@ impl Kir {
     {
         if dp == 0 { return }
         let v = self.value(a, h, t, e, dp - 1)
-        if !is_unit(t, ty) && !self.dead { self.assign_use(a, dest, v) }
+        if !is_unit(t, ty) && !self.dead { self.assign_use(a, dest, v, h.expr(e).sp) }
     }
 
     fn if_expr(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
@@ -970,18 +994,18 @@ impl Kir {
     {
         if dp == 0 { return unit_value() }
         let x = h.expr(e)
-        let dest = self.result_place(a, t, x.ty)
+        let dest = self.result_place(a, t, x.ty, x.sp)
         let c = self.value(a, h, t, h.kid(e, 0), dp - 1)
         let then = self.new_block(a)
         let other = self.new_block(a)
         let join = self.new_block(a)
-        self.terminate(a, term(TK_BRANCH, c, then, other))
+        self.terminate(a, term(TK_BRANCH, c, then, other, x.sp))
         self.enter(then)
         self.into(a, h, t, dest, x.ty, h.kid(e, 1), dp - 1)
-        self.go(a, join)
+        self.go(a, join, x.sp)
         self.enter(other)
         if x.kids.n > 2 { self.into(a, h, t, dest, x.ty, h.kid(e, 2), dp - 1) }
-        self.flow_into(a, join)
+        self.flow_into(a, join, x.sp)
         if is_unit(t, x.ty) { unit_value() } else { of(dest) }
     }
 
@@ -992,9 +1016,9 @@ impl Kir {
         if dp == 0 { return unit_value() }
         let x = h.expr(e)
         let is_and = x.op == 3
-        let dest = at_local(self.temp(a, x.ty))
+        let dest = at_local(self.temp(a, x.ty, x.sp))
         let v = self.value(a, h, t, h.kid(e, 0), dp - 1)
-        self.assign_use(a, dest, v)
+        self.assign_use(a, dest, v, x.sp)
         let rhs = self.new_block(a)
         let join = self.new_block(a)
         self.terminate(
@@ -1003,12 +1027,13 @@ impl Kir {
                 TK_BRANCH,
                 of(dest),
                 if is_and { rhs } else { join },
-                if is_and { join } else { rhs }
+                if is_and { join } else { rhs },
+                x.sp
             )
         )
         self.enter(rhs)
         self.into(a, h, t, dest, x.ty, h.kid(e, 1), dp - 1)
-        self.flow_into(a, join)
+        self.flow_into(a, join, x.sp)
         of(dest)
     }
 
@@ -1025,12 +1050,12 @@ impl Kir {
             v = self.value(a, h, t, h.kid(e, 0), dp - 1)
             // the value outlives the block's locals: keep it in a temporary first
             if v.kind == OK_PLACE && !is_unit(t, x.ty) && !self.b.local(v.place.local).temp {
-                let tl = self.temp(a, x.ty)
-                self.assign_use(a, at_local(tl), v)
+                let tl = self.temp(a, x.ty, x.sp)
+                self.assign_use(a, at_local(tl), v, x.sp)
                 v = of(at_local(tl))
             }
         }
-        self.exit_scopes(a, depth)
+        self.exit_scopes(a, depth, x.sp)
         self.close()
         v
     }
@@ -1042,19 +1067,19 @@ impl Kir {
     {
         if dp == 0 { return unit_value() }
         let x = h.expr(e)
-        let dest = self.result_place(a, t, x.ty)
+        let dest = self.result_place(a, t, x.ty, x.sp)
         let subject = self.through_refs(a, h, t, h.kid(e, 0), dp - 1)
         let join = self.new_block(a)
         for i in 0..x.arms.n {
             let arm = h.arm(add(x.arms.lo, i))
-            let tl = self.temp(a, t.boolean)
+            let tl = self.temp(a, t.boolean, arm.sp)
             var probe = blank_rvalue(RK_MATCHES, t.boolean)
             probe.place = subject
             probe.pattern = arm.pattern
-            self.assign(a, at_local(tl), probe)
+            self.assign(a, at_local(tl), probe, arm.sp)
             let hit = self.new_block(a)
             let next = self.new_block(a)
-            self.terminate(a, term(TK_BRANCH, of(at_local(tl)), hit, next))
+            self.terminate(a, term(TK_BRANCH, of(at_local(tl)), hit, next, arm.sp))
             self.enter(hit)
             self.open(a)
             let depth = self.depth()
@@ -1063,19 +1088,19 @@ impl Kir {
                 let g = self.value(a, h, t, arm.guard, dp - 1)
                 let body = self.new_block(a)
                 let miss = self.new_block(a)
-                self.terminate(a, term(TK_BRANCH, g, body, miss))
+                self.terminate(a, term(TK_BRANCH, g, body, miss, arm.sp))
                 self.enter(miss) // the guard failed: leave the arm's bindings, try the next arm
-                self.exit_scopes(a, depth)
-                self.go(a, next)
+                self.exit_scopes(a, depth, arm.sp)
+                self.go(a, next, arm.sp)
                 self.enter(body)
             }
             self.into(a, h, t, dest, x.ty, arm.body, dp - 1)
-            self.exit_scopes(a, depth)
+            self.exit_scopes(a, depth, arm.sp)
             self.close()
-            self.go(a, join)
+            self.go(a, join, arm.sp)
             self.enter(next)
         }
-        self.terminate(a, term(TK_UNREACHABLE, unit_value(), 0, 0))
+        self.terminate(a, term(TK_UNREACHABLE, unit_value(), 0, 0, x.sp))
         self.enter(join)
         if is_unit(t, x.ty) { unit_value() } else { of(dest) }
     }
@@ -1088,9 +1113,9 @@ impl Kir {
         let x = h.pattern(p)
         if x.kind == P_BINDING {
             let l = self.named(a, h, x.local)
-            self.storage(a, SK_LIVE, l)
+            self.storage(a, SK_LIVE, l, x.sp)
             let _ = self.scope_locals.push(a, l)
-            self.assign_use(a, at_local(l), of(at))
+            self.assign_use(a, at_local(l), of(at), x.sp)
         } else if x.kind == P_VARIANT || x.kind == P_STRUCT {
             for i in 0..x.kids.n {
                 let kp = getu(&h.pattern_ids, add(x.kids.lo, i))
@@ -1116,32 +1141,33 @@ impl Kir {
             var v = unit_value()
             if s.value != NONE { v = self.value(a, h, t, s.value, dp - 1) } // before the local's scope: `let x = x + 1`
             let kl = self.named(a, h, s.local)
-            self.storage(a, SK_LIVE, kl)
+            self.storage(a, SK_LIVE, kl, s.sp)
             let _ = self.scope_locals.push(a, kl)
             if s.value != NONE &&
                 !is_unit(t, l.ty) &&
-                !self.dead { self.assign_use(a, at_local(kl), v) }
+                !self.dead { self.assign_use(a, at_local(kl), v, s.sp) }
         } else if k == S_ASSIGN {
             // The place first, once; the value's left kid for `op=` is the same node.
             let p = self.place(a, h, t, s.place, dp - 1)
             let _ = self.saved.push(a, Saved { e: s.place, p: p })
             let v = self.value(a, h, t, s.value, dp - 1)
             let _ = self.saved.pop()
-            if !self.dead { self.assign_use(a, p, v) }
+            if !self.dead { self.assign_use(a, p, v, s.sp) }
         } else if k == S_EXPR { if s.value != NONE { let _ = self.value(a, h, t, s.value, dp - 1) } } else if k == S_RETURN {
             if s.value != NONE {
                 let v = self.value(a, h, t, s.value, dp - 1)
-                if !is_unit(t, self.f.ret) && !self.dead { self.assign_use(a, at_local(0), v) }
+                if !is_unit(t, self.f.ret) &&
+                    !self.dead { self.assign_use(a, at_local(0), v, s.sp) }
             }
-            self.exit_scopes(a, 0)
-            self.terminate(a, term(TK_RETURN, unit_value(), 0, 0))
+            self.exit_scopes(a, 0, s.sp)
+            self.terminate(a, term(TK_RETURN, unit_value(), 0, 0, s.sp))
         } else if k == S_WHILE { self.loop_(a, h, t, si, dp - 1) } else if k == S_BREAK ||
             k == S_CONTINUE {
             let n = self.loops.len()
             if n == 0 { return } // the type checker reports it
             let l = *self.loops.get(n - 1)
-            self.exit_scopes(a, l.depth)
-            self.go(a, if k == S_BREAK { l.exit } else { l.next })
+            self.exit_scopes(a, l.depth, s.sp)
+            self.go(a, if k == S_BREAK { l.exit } else { l.next }, s.sp)
         } else if k == S_DROP { self.drop_(a, h, t, si, dp - 1) }
     }
 
@@ -1153,7 +1179,7 @@ impl Kir {
         let s = h.stmt(si)
         let p = self.place(a, h, t, s.place, dp - 1)
         if self.dead { return }
-        var d = blank_stmt(SK_DROP)
+        var d = blank_stmt(SK_DROP, s.sp)
         d.dest = p
         if s.local == NONE {
             self.push(a, d)
@@ -1161,11 +1187,12 @@ impl Kir {
         }
         let run = self.new_block(a)
         let after = self.new_block(a)
-        let flag = of(at_local(self.named(a, h, s.local)))
-        self.terminate(a, term(TK_BRANCH, flag, run, after))
+        var flag = of(at_local(self.named(a, h, s.local)))
+        flag.sp = s.sp
+        self.terminate(a, term(TK_BRANCH, flag, run, after, s.sp))
         self.enter(run)
         self.push(a, d)
-        self.flow_into(a, after)
+        self.flow_into(a, after, s.sp)
     }
 
     /// while c { body } (a `for`, with its step): head tests c, the body runs, the step runs
@@ -1179,16 +1206,16 @@ impl Kir {
         let body = self.new_block(a)
         let step = self.new_block(a)
         let exit = self.new_block(a)
-        self.flow_into(a, head)
+        self.flow_into(a, head, s.sp)
         let c = self.value(a, h, t, s.value, dp - 1)
-        self.terminate(a, term(TK_BRANCH, c, body, exit))
+        self.terminate(a, term(TK_BRANCH, c, body, exit, s.sp))
         self.enter(body)
         let _ = self.loops.push(a, Loop { next: step, exit: exit, depth: self.scope_starts.len() })
         if s.body != NONE { let _ = self.value(a, h, t, s.body, dp - 1) }
         let _ = self.loops.pop()
-        self.flow_into(a, step)
+        self.flow_into(a, step, s.sp)
         if s.step != NONE { self.stmt(a, h, t, s.step, dp - 1) }
-        self.go(a, head)
+        self.go(a, head, s.sp)
         self.enter(exit)
     }
 }
