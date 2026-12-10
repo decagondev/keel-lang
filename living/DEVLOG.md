@@ -8,6 +8,18 @@ summary: The running story of Keel's design and development. Newest first.
 
 Newest entries first. The format is described in [Living Documents](../docs/05-living-documents.md#devlog-entry-format). **Every PR touching compiler/, std/, manual/ or docs/ adds an entry.**
 
+## 2026-12-10: KEEL-137 generic instances named by their types (BUG-0085)
+**Wave/slice:** W7 S7.2 · **Author:** Tom Tarpey · **PR:** KEEL-137-instance-names
+
+**What:**
+- **BUG-0085 fixed.** cgen named a generic's instance from its displayed type arguments, `<Reported, SysAlloc>`, which leave out a struct's module. Two modules' private `Reported`s in a `Vec` gave `Vec.push`, `get`, `len` and `new` one C name each for two functions, and the C compiler refused the program. keelc hit it with moves.kl's and borrows.kl's structs and renamed one to get by.
+- **The fix:** lowering keeps each instance's type arguments as types (`hir::Function::instance_args`), and `mangled()` spells them as cgen spells the types' own C names: `___moves__Reported__std__alloc__SysAlloc_`. An instance whose arguments are scalars or the root module's non-generic types keeps its old name (`___u32_`); one over a reference, another module's type or a generic's instance is renamed. A type with no C spelling, only possible in an instance that is erased, keeps its displayed name. No golden file holds an instance's C name, so none changed.
+- **Regression test:** `regress/modules/bug-0085-same-name-instances.ktest`, two modules with a private `Reported` each, of different layouts. It failed with C0001 before the fix and prints 42 and 1033 after.
+- compiler/cgen is in the trusted base: the PR needs two reviewers.
+
+**Learned:**
+- **A display name is not an identity.** `instance` was written to be read in diagnostics and dumps, where the module is clutter. cgen reused it as a key, and a key has to say everything that tells two things apart. The struct names were already right because they were built from the types, not from their text.
+
 ## 2026-12-10: KEEL-137 moves in Keel
 **Wave/slice:** W7 S7.2 · **Author:** Tom Tarpey · **PR:** KEEL-137-moves
 

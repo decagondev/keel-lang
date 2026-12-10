@@ -54,6 +54,13 @@ Format and severity scale are in [Living Documents](../docs/05-living-documents.
 
 ## Fixed
 
+### BUG-0085: two generic instances over same-named types from different modules got one C name
+- **Found:** 2026-12-10, in KEEL-137, building keelc with borrows.kl · **Severity:** S2 (a valid program did not build: C0001, the C compiler rejected the generated C; nothing wrong was ever run)
+- **Symptom:** keelc had a private `struct Reported` in moves.kl and another in borrows.kl, each in a `Vec`. `keel build` failed with C0001: `conflicting types for keel_keelc_std__vec__Vec__push___Reported__SysAlloc_`, once for each of `push`, `get`, `len` and `new`.
+- **Root cause:** cgen's `mangled()` appended a function's `instance`, which spells its type arguments as the type table names them: a struct by its bare name, without its module. The struct types themselves are mangled with their module (`Vec_moves__Reported`, `Vec_borrows__Reported`), so the two instances had different C types and one C name.
+- **Fix:** lowering keeps an instance's type arguments as types (`hir::Function::instance_args`), and cgen names the instance by their C spellings, the ones its type names use: `<Reported, SysAlloc>` in moves.kl is `___moves__Reported__std__alloc__SysAlloc_`. An instance whose arguments are scalars or the root module's non-generic types keeps its name (`___u32_`); one over a reference, another module's type or a generic's instance (`&u8`, `Option<u32>`) is renamed. No golden file holds such a name. The `Conflict` workaround in keelc's borrows.kl (KEEL-137) can go back to `Reported`.
+- **Regression test:** `regress/modules/bug-0085-same-name-instances.ktest`: a package of two modules, each with a private `Reported` of a different layout in a `Vec` (new, push, get, len), built and run.
+
 ### BUG-0084: keelc's resolver reported N0002 for a `use` repeated inside a trait or impl
 - **Found:** 2026-12-05, in KEEL-138, by `selfhost/resolve-diff.ktest` once the fuzz seeds grew: random edit 189 of seed 113 now landed on a program with `use std` repeated inside a trait · **Severity:** S3 (keelc only, which compiles nothing yet; a wrong diagnostic on a program that has syntax errors anyway; since KEEL-113)
 - **Symptom:** `keelc resolve` of `trait S { use std  use std }` said "`std` is defined twice"; `keel check` says nothing.

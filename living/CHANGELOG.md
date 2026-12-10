@@ -206,6 +206,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/). One release 
   - A nightly CI lane (`tools/ci/lane.sh cross`) proves std, the examples and the proof corpus under six seeds, checked by cvc5. It started with 4,593 obligations, no flaky proofs and no disagreements.
 
 ### Fixed
+- `keel build` no longer fails with C0001 when two modules of one package each use a private type of the same name as a generic's type argument (`Vec<Reported>` in two modules): a generic instance's C name now carries its type arguments' modules (BUG-0085).
 - `keelc resolve` no longer reports "defined twice" for a `use` repeated inside a trait or impl (BUG-0084).
 - `keel check --dump-hir` no longer throws on a program with inline asm (BUG-0082), and no longer stops with an internal error on a `test "name"` block or a `const _ = assert(...)` (BUG-0083): a test prints as `test "name"`, a nameless const as `_`.
 - `keel check` no longer crashes on an impl of a trait whose own declaration has an error (`fn sides(Self&self)` in the trait). It reports that error alone (BUG-0080).

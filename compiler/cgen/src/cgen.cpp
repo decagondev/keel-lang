@@ -166,13 +166,35 @@ class Emitter {
     }
     // `keel_<package>_<fn>` for the root's, `keel_<package>_<module>__<fn>` for another module's
     // (`util.num` is `util_num`; the double `_` keeps `a.b_c` and `a_b.c` apart) (KEEL-025).
-    [[nodiscard]] std::string mangled(const hir::Function& f) const {
+    [[nodiscard]] std::string mangled(const hir::Function& f) {
         if (const auto t = tests_.find(&f); t != tests_.end()) {
             return "keel_" + module_ + "_" + scope(f.module) + "test_" + std::to_string(t->second);
         }
         const std::string owner = f.owner.empty() ? "" : c_identifier(f.owner) + "__"; // BUG-0040
         return "keel_" + module_ + "_" + scope(f.module) + owner + c_identifier(name(f)) +
-               (f.instance.empty() ? "" : "__" + c_identifier(f.instance));
+               instance_part(f);
+    }
+    // A generic instance's part of its C name: its type arguments as their C types spell them,
+    // module and all, `___u32_` for `<u32>`, `___moves__Reported__std__alloc__SysAlloc_` for
+    // `<Reported, SysAlloc>`. The displayed `instance` names a struct without its module, so two
+    // modules' private `Reported`s once gave two instances one C name (BUG-0085). An argument
+    // with no C spelling (a spec type, in an instance that is erased) keeps its displayed name.
+    std::string instance_part(const hir::Function& f) {
+        if (f.instance_args.empty()) {
+            return f.instance.empty() ? "" : "__" + c_identifier(f.instance);
+        }
+        std::string out = "__";
+        for (std::size_t i = 0; i < f.instance_args.size(); ++i) {
+            const hir::TypeId a = f.instance_args[i];
+            const std::size_t problems = problems_.size();
+            std::string s = spelling(a);
+            if (problems_.size() != problems) { // not a problem in a name: no C type is made
+                problems_.resize(problems);
+                s = c_identifier(m_->types.name(a));
+            }
+            out += (i == 0 ? "_" : "__") + s;
+        }
+        return out + "_";
     }
     // A module's part of a C name: "" for the root, `util__num__` for `util.num`.
     [[nodiscard]] std::string scope(std::uint32_t module) const {

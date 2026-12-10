@@ -1,0 +1,22 @@
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+
+// One name, `Reported`, in two modules (BUG-0085): this one holds a bool and a u32, so its
+// instances of Vec's functions differ from moves.kl's in C.
+struct Reported {
+    shared: bool
+    line: u32
+}
+
+pub fn borrows_total() -> u64 {
+    var heap = SysAlloc.new()
+    var v: Vec<Reported> = Vec.new()
+    let r1 = v.push(&mut heap, Reported { shared: true, line: 1000 })
+    let r2 = v.push(&mut heap, Reported { shared: false, line: 2 })
+    let r3 = v.push(&mut heap, Reported { shared: true, line: 30 })
+    var total: u64 = 0
+    if v.len() == 3 && v.get(0).shared {
+        total = v.get(0).line as u64 + v.get(2).line as u64 + 3
+    }
+    total
+}

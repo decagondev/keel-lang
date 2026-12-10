@@ -1,0 +1,8 @@
+# BUG-0085: two modules of one package each declare a private `struct Reported` and use it in a
+# Vec. Vec's functions are instantiated once for each, and cgen named both instances from their
+# displayed type arguments, `<Reported, SysAlloc>`, without the module: one C name for two
+# functions over different C types, and the C compiler rejected the program (C0001). An instance's
+# C name now comes from its type arguments' own C names, which carry their module.
+# RUN: mkdir -p %t && cp -r %S/Inputs/samename %t/ && cd %t/samename && %{keel} run 2>&1
+# EXPECT-OUT: 42
+# EXPECT-OUT: 1033
