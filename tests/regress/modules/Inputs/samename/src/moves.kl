@@ -1,0 +1,19 @@
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+
+// One name, `Reported`, in two modules (BUG-0085): this one holds a u32.
+struct Reported {
+    at: u32
+}
+
+pub fn moves_total() -> u64 {
+    var heap = SysAlloc.new()
+    var v: Vec<Reported> = Vec.new()
+    let r1 = v.push(&mut heap, Reported { at: 7 })
+    let r2 = v.push(&mut heap, Reported { at: 35 })
+    var total: u64 = 0
+    if v.len() == 2 {
+        total = v.get(0).at as u64 + v.get(1).at as u64
+    }
+    total
+}

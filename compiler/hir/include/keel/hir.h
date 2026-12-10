@@ -390,6 +390,9 @@ struct Function {
         std::vector<std::uint32_t> fields;
     };
     std::vector<DropFlag> drop_flags;
+    // A generic instance's type arguments, as types: those `instance` shows. cgen names the
+    // instance by them, each with its module, as the displayed names are not (BUG-0085).
+    std::vector<TypeId> instance_args;
     // A `trusted fn` of std with no body (KEEL-074): its contract is assumed, never proven, and the
     // backend writes its C. `body` is null.
     bool trusted = false;

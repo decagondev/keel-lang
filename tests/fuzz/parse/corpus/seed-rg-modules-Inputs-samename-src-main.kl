@@ -1,0 +1,9 @@
+use std.io
+use moves.{moves_total}
+use borrows.{borrows_total}
+
+
+fn main() {
+    io.println_u64(moves_total())
+    io.println_u64(borrows_total())
+}

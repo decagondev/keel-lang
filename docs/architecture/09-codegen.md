@@ -157,7 +157,7 @@ Two deviations from the table in section 3:
 
 ## 9. As built: modules (KEEL-025)
 
-Functions are mangled `keel_<package>_<fn>` for the root's and `keel_<package>_<module>__<fn>` for another module's (`util.num` gives `util__num`), so same-named private functions of two modules stay apart. Only the root's `fn main()` is the program's entry. Each function's `#line` names its own module's file.
+Functions are mangled `keel_<package>_<fn>` for the root's and `keel_<package>_<module>__<fn>` for another module's (`util.num` gives `util__num`), so same-named private functions of two modules stay apart. A generic's instance adds its type arguments as its types' C names spell them, module and all: `Vec.push` at `<u32, SysAlloc>` is `keel_<pkg>_std__vec__Vec__push___u32__std__alloc__SysAlloc_`, so instances over two modules' same-named types stay apart too (BUG-0085). Only the root's `fn main()` is the program's entry. Each function's `#line` names its own module's file.
 
 **Reserved first words (BUG-0033).** The runtime's and the backend's own names are `keel_<word>_...` too (`keel_test_main`, `keel_std_io_print`, `keel_panic_str`, `keel_eq_...`, `keel_arr4_u32`). A package whose name is one of those words gets a trailing `_` in C (`keel_test__main`), so no user name can meet them. A new runtime name with a new first word joins the list in `package_part`.
 

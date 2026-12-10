@@ -171,7 +171,7 @@ class Lowerer {
             subst_ = p.args;
             depth_ = p.depth;
             origin_ = p.origin;
-            fn(*p.f, p.id, p.label);
+            fn(*p.f, p.id, p.label, p.args);
             subst_ = saved;
             depth_ = 0;
         }
@@ -387,11 +387,13 @@ class Lowerer {
                            [&](const hir::AdtField& f) { return nested(f.type); });
     }
 
-    void fn(const ast::FnItem& f, resolve::DefId as_instance = {}, std::string label = {}) {
+    void fn(const ast::FnItem& f, resolve::DefId as_instance = {}, std::string label = {},
+            std::vector<TypeId> args = {}) {
         refined_ = false;
         hir::Function hf;
         hf.def = as_instance.valid() ? as_instance : r_->decl_of(&f);
         hf.instance = std::move(label);
+        hf.instance_args = std::move(args);
         if (as_instance.valid()) {
             hf.generic = r_->decl_of(&f); // `reveal f` names the generic (KEEL-092)
         }
@@ -1169,6 +1171,7 @@ class Lowerer {
         hf.mode = hir::Mode::Ghost;
         hf.is_law = true;
         hf.instance = "<" + typing_->types.name(ti.type) + ">";
+        hf.instance_args = {ti.type};
         hf.trait_law =
             std::string(names_->str(tr.name.name)) + "." + std::string(names_->str(l.name.name));
         hf.ret = typing_->types.unit();
