@@ -5,6 +5,7 @@ use std.alloc.{SysAlloc}
 use std.vec.{Vec}
 use out.{Out}
 use resolve.{Resolver, getu}
+use check.{Span, no_span}
 use types.{
     TypeTable,
     T_ERROR,
@@ -167,9 +168,10 @@ pub struct HExpr {
     pub trigger: usize
     pub arms: Span2 // Match: into arms
     pub dirs: Span2 // Asm: each kid's direction, into asm_dirs
+    pub sp: Span // where it is in the source, for diagnostics
 }
 
-pub fn blank_expr(kind: u8, ty: usize, mode: u8) -> HExpr = HExpr {
+pub fn blank_expr(kind: u8, ty: usize, mode: u8, sp: Span) -> HExpr = HExpr {
     kind: kind,
     ty: ty,
     mode: mode,
@@ -187,7 +189,8 @@ pub fn blank_expr(kind: u8, ty: usize, mode: u8) -> HExpr = HExpr {
     range: NONE,
     trigger: NONE,
     arms: no_run(),
-    dirs: no_run()
+    dirs: no_run(),
+    sp: sp
 }
 
 pub struct HStmt {
@@ -200,9 +203,10 @@ pub struct HStmt {
     pub dec: usize
     pub body: usize
     pub step: usize // a statement
+    pub sp: Span
 }
 
-pub fn blank_stmt(kind: u8) -> HStmt = HStmt {
+pub fn blank_stmt(kind: u8, sp: Span) -> HStmt = HStmt {
     kind: kind,
     mode: M_EXEC,
     local: NONE,
@@ -211,7 +215,8 @@ pub fn blank_stmt(kind: u8) -> HStmt = HStmt {
     invariants: no_run(),
     dec: NONE,
     body: NONE,
-    step: NONE
+    step: NONE,
+    sp: sp
 }
 
 pub struct HPattern {
@@ -226,9 +231,10 @@ pub struct HPattern {
     pub def: usize
     pub index: usize
     pub kids: Span2 // into pattern_ids
+    pub sp: Span
 }
 
-pub fn blank_pattern(kind: u8, ty: usize) -> HPattern = HPattern {
+pub fn blank_pattern(kind: u8, ty: usize, sp: Span) -> HPattern = HPattern {
     kind: kind,
     ty: ty,
     local: NONE,
@@ -239,13 +245,15 @@ pub fn blank_pattern(kind: u8, ty: usize) -> HPattern = HPattern {
     inclusive: false,
     def: NONE,
     index: 0,
-    kids: no_run()
+    kids: no_run(),
+    sp: sp
 }
 
 pub struct HArm {
     pub pattern: usize
     pub guard: usize
     pub body: usize
+    pub sp: Span
 }
 
 pub struct HLocal {
@@ -253,6 +261,7 @@ pub struct HLocal {
     pub ty: usize
     pub mode: u8
     pub is_mut: bool
+    pub sp: Span
 }
 
 pub struct HFunction {
@@ -266,6 +275,7 @@ pub struct HFunction {
     pub enss: Span2
     pub decs: Span2
     pub body: usize
+    pub sp: Span
 }
 
 pub struct HConst {
@@ -329,19 +339,23 @@ impl Hir {
         asm_dirs: Vec.new()
     }
 
-    pub fn expr(&self, i: usize) -> HExpr =
-        if i < self.exprs.len() { *self.exprs.get(i) } else { blank_expr(E_OPAQUE, 0, M_EXEC) }
+    pub fn expr(
+        &self,
+        i: usize
+    ) -> HExpr = if i < self.exprs.len() { *self.exprs.get(i) } else { blank_expr(E_OPAQUE, 0, M_EXEC, no_span()) }
 
     pub fn stmt(&self, i: usize) -> HStmt =
-        if i < self.stmts.len() { *self.stmts.get(i) } else { blank_stmt(S_OPAQUE) }
+        if i < self.stmts.len() { *self.stmts.get(i) } else { blank_stmt(S_OPAQUE, no_span()) }
 
-    pub fn pattern(&self, i: usize) -> HPattern =
-        if i < self.patterns.len() { *self.patterns.get(i) } else { blank_pattern(P_WILDCARD, 0) }
+    pub fn pattern(
+        &self,
+        i: usize
+    ) -> HPattern = if i < self.patterns.len() { *self.patterns.get(i) } else { blank_pattern(P_WILDCARD, 0, no_span()) }
 
     pub fn local(
         &self,
         i: usize
-    ) -> HLocal = if i < self.locals.len() { *self.locals.get(i) } else { HLocal { name: NOSYM, ty: 0, mode: M_EXEC, is_mut: false } }
+    ) -> HLocal = if i < self.locals.len() { *self.locals.get(i) } else { HLocal { name: NOSYM, ty: 0, mode: M_EXEC, is_mut: false, sp: no_span() } }
 
     pub fn add_expr(&mut self, a: &mut SysAlloc, e: HExpr) -> usize {
         let i = self.exprs.len()
@@ -432,7 +446,7 @@ impl Hir {
     pub fn arm(
         &self,
         i: usize
-    ) -> HArm = if i < self.arms.len() { *self.arms.get(i) } else { HArm { pattern: NONE, guard: NONE, body: NONE } }
+    ) -> HArm = if i < self.arms.len() { *self.arms.get(i) } else { HArm { pattern: NONE, guard: NONE, body: NONE, sp: no_span() } }
 }
 
 // ---- The dump (hir::dump)

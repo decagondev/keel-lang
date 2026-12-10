@@ -224,22 +224,23 @@ lane_bench() {
     # The self-hosted front end against the C++ one (KEEL-111, KEEL-112, KEEL-113, KEEL-136,
     # KEEL-138): `keelc lex` against the lexer, `keelc parse` against lexer and parser, `keelc
     # resolve` against those and the resolver, `keelc check` against those and the checker, `keelc
-    # hir` against `keel check --dump-hir`, `keelc kir` against `keel check --dump-kir` (KEEL-137),
-    # each at most 2x the time on the same corpus.
+    # hir` against `keel check --dump-hir`, `keelc kir` against `keel check --dump-kir` and `keelc
+    # own` against owndump (KEEL-137), each at most 2x the time on the same corpus.
     local tools="${SELFHOST_TOOLS:-build/release/tests/tools}" self stage
     [[ -x "$tools/keel_lexdump" && -x "$tools/keel_frontdump" && -x "$tools/keel_namedump" &&
-        -x "$tools/keel_typedump" ]] ||
-        die "bench needs $tools/keel_lexdump, keel_frontdump, keel_namedump and keel_typedump (tools/ci/lane.sh build release)"
+        -x "$tools/keel_typedump" && -x "$tools/keel_owndump" ]] ||
+        die "bench needs $tools/keel_lexdump, keel_frontdump, keel_namedump, keel_typedump and keel_owndump (tools/ci/lane.sh build release)"
     self="$(mktemp -d)"
     cp -R keelc/keel.toml keelc/src "$self/"
     if "$keel" -C "$self" build -q; then
         : > build/bench-selfhost.json
-        for stage in lex parse resolve check hir kir; do
+        for stage in lex parse resolve check hir kir own; do
             log "bench: keelc $stage against the C++ front end (limit ${SELFHOST_MAX_RATIO:-2})"
             local ref="$tools/keel_lexdump"
             [[ "$stage" == parse ]] && ref="$tools/keel_frontdump"
             [[ "$stage" == resolve ]] && ref="$tools/keel_namedump"
             [[ "$stage" == check ]] && ref="$tools/keel_typedump"
+            [[ "$stage" == own ]] && ref="$tools/keel_owndump"
             [[ "$stage" == hir || "$stage" == kir ]] && ref="$keel"
             python3 tools/selfhost/lexdiff.py --ref "$ref" --new "$self/.keel/build/keelc" \
                 --stage "$stage" bench --max-ratio "${SELFHOST_MAX_RATIO:-2}" --keel "$keel" |

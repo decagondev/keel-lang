@@ -26,7 +26,7 @@ Internal component with no user-facing manual page. Update docs/architecture/13-
 ## Subtasks
 
 - [x] The KIR: own.cpp's lowering and dump, diffed (`selfhost/kir-diff.ktest`)
-- [ ] Moves and initialisation
+- [x] Moves and initialisation: moves.cpp, and the spans its diagnostics point at, diffed (`selfhost/own-diff.ktest`)
 - [ ] Borrows and aliasing
 - [ ] Drop checking and elaboration
 - [ ] Differential tests with mutations

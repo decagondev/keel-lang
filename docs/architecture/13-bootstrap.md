@@ -296,7 +296,7 @@ The Checker's fields and methods are now public, so lowering calls the same quer
 3. **Borrows and aliasing:** borrows.cpp (O0002 to O0006), and aliasing.cpp, the independent second check.
 4. **Drops:** drops.cpp and dropcheck.cpp, which run on the program after erasure.
 
-This section grows with each part. The first part is the KIR.
+This section grows with each part. The first part is the KIR; the second, moves.
 
 **The reference.** `keel check --dump-kir FILE` as it is: each exec function's KIR, in the HIR's order, then the ownership diagnostics. lexdiff's `kir` stage cuts that output at the first diagnostic, as the `hir` stage does, so the diff compares the graph alone. The ownership diagnostics are what the later parts compare.
 
@@ -311,3 +311,21 @@ This section grows with each part. The first part is the KIR.
 **Proof.** As for lowering: every walk takes a depth budget, and every vector read is guarded. Nothing is trusted.
 
 **Outcome of the KIR.** About 1,500 lines (kir.kl). `keelc kir` agrees with `keel check --dump-kir` on every repository and fuzz-seed program (2,350), 74 fixed inputs (3 of them for the KIR) and 2,000 seeded edits. Each of five mutants (an inout not read, scopes ended in written order, a block's value left in its local, unreachable blocks kept, `||` branching like `&&`) makes the diff fail. The bench lane gates it at 2x the time of `keel check --dump-kir`, which has not been measured yet: that needs a release build.
+
+**Spans.** The move check's diagnostics point into the source, and neither the HIR dump nor the KIR dump prints a span, so keelc's HIR had none. Every HIR node now carries one: each expression, statement, pattern, arm, local and function, given as lower.cpp gives it.
+
+- **An AST node's span**, for most nodes.
+- **A name's token**, for the local of a binding, a parameter's binder in a quantifier, a `let` and a `for`.
+- **An operator's token**, for the method a trait operator calls (`a < b` on an `Ord` type). keelc's Binary node keeps its left side's token, so the operator is the first token at or after the left side's end.
+- **The whole expression or statement**, for what lowering builds from it: `?`, a comparison chain's shared operands, a `for` loop's bounds, step and invariant.
+
+The KIR passes them on as own.cpp does, on each statement, operand, terminator and local. An operand lowering made itself (`()`, a junction's flag) has none. tests/tools/owndump prints the span of every statement, operand and terminator, and `keelc own` prints the same. lexdiff's `own` stage compares them, so a wrong span shows up as a wrong span, not only as a diagnostic in the wrong place.
+
+**Moves.** `keelc/src/moves.kl` is moves.cpp function for function: which types are Copy, the move paths, the dataflow to a fixpoint, and then the pass that reports.
+
+- **The state.** moves.cpp keeps it as a map from path to where the path moved. When more than one moved path overlaps a use, it reports the first in the map's order. moves.kl keeps a vector and reports the least in that order: the local first, then each step, a field before a payload, then the variant and the index.
+- **Paths.** A path is its place's local and a run of the place's projections, cut at the first Deref or Index, so the state holds no paths of its own. The states on entry to the blocks are runs of one pool.
+- **The fixpoint.** Each round that changes something adds a path to some block, and a body has no more distinct paths than it has locals and projections, so the loop has a budget it never reaches.
+- **Diagnostics.** They are written as owndump prints the C++ ones, after every body's spans: the message, then the labels, the notes and the help.
+
+**Outcome of moves.** About 900 lines (moves.kl), and spans through hir.kl, lower.kl and kir.kl. `keelc own` agrees with owndump on every repository and fuzz-seed program (2,352), 81 fixed inputs (2 of them for moves) and 2,000 seeded edits; 24 of the programs report 102 move errors between them. Four mutants (a `&mut` argument moved, nothing put back, a write that clears only the owners, the last path in the map's order reported) make the diff fail. A fifth, a scope's start and end keeping its moves, is equivalent: every `let` writes its whole local, which clears them anyway.

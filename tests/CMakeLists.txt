@@ -12,7 +12,7 @@ endif()
 
 # Substitutions every ktest file may use (manual/ktest.1.md). Add new ones here.
 set(KEEL_KTEST_DEFS -D diag_fixture=$<TARGET_FILE:keel_diag_fixture>
-    -D parsedump=$<TARGET_FILE:keel_parsedump> -D resolvedump=$<TARGET_FILE:keel_resolvedump> -D checkdump=$<TARGET_FILE:keel_checkdump> -D cgendump=$<TARGET_FILE:keel_cgendump> -D lexdump=$<TARGET_FILE:keel_lexdump> -D frontdump=$<TARGET_FILE:keel_frontdump> -D namedump=$<TARGET_FILE:keel_namedump> -D typedump=$<TARGET_FILE:keel_typedump> -D keel=$<TARGET_FILE:keel>
+    -D parsedump=$<TARGET_FILE:keel_parsedump> -D resolvedump=$<TARGET_FILE:keel_resolvedump> -D checkdump=$<TARGET_FILE:keel_checkdump> -D cgendump=$<TARGET_FILE:keel_cgendump> -D lexdump=$<TARGET_FILE:keel_lexdump> -D frontdump=$<TARGET_FILE:keel_frontdump> -D namedump=$<TARGET_FILE:keel_namedump> -D typedump=$<TARGET_FILE:keel_typedump> -D owndump=$<TARGET_FILE:keel_owndump> -D keel=$<TARGET_FILE:keel>
     -D python=${Python3_EXECUTABLE} -D lsp_proof_seconds=${KEEL_LSP_PROOF_SECONDS})
 
 # keel_add_ktests(<dir> <label> [TIMEOUT <seconds>]): one ctest test per .kl/.ktest file under
@@ -126,7 +126,7 @@ if(KEEL_SANITIZE OR KEEL_COVERAGE)
 endif()
 list(APPEND KEEL_KTEST_DEFS -D keelc=${KEEL_SELFHOST_DIR}/.keel/build/keelc)
 keel_add_ktests(${CMAKE_CURRENT_SOURCE_DIR}/selfhost selfhost TIMEOUT ${KEEL_PROOFS_TIMEOUT})
-foreach(t lex-diff parse-diff resolve-diff check-diff hir-diff kir-diff)
+foreach(t lex-diff parse-diff resolve-diff check-diff hir-diff kir-diff own-diff)
     set_tests_properties(selfhost/${t}.ktest PROPERTIES FIXTURES_REQUIRED keelc)
 endforeach()
 

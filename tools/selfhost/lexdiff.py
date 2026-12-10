@@ -8,7 +8,9 @@ decoded literal. `keelc parse` and tests/tools/keel_frontdump (--stage parse) pr
 as `keel check --dump-ast` prints it, and the same diagnostics. `keelc resolve` and
 tests/tools/keel_namedump (--stage resolve, KEEL-113) print the same resolution of the program each
 file is the root of, its std modules read from --std: every definition by number, every name use
-and the resolver's diagnostics. This compares them.
+and the resolver's diagnostics. `keelc check`, `keelc hir` and `keelc kir` are compared with
+typedump, `keel check --dump-hir` and `keel check --dump-kir` the same way, and `keelc own` with
+tests/tools/keel_owndump (KEEL-137): the KIR's spans. This compares them.
 
   lexdiff.py --ref LEXDUMP --new KEELC diff [--mutations N] [--seed S]
       Every .kl in the repository and every file of the lex and parse fuzz corpora, then N inputs
@@ -28,6 +30,7 @@ and the resolver's diagnostics. This compares them.
       between them (the ctest bench/selfhost-history).
 """
 import argparse
+import concurrent.futures
 import datetime
 import json
 import os
@@ -138,6 +141,15 @@ KIR_EDGES = [
     b"trusted fn f(x: u64) -> u64 {\n    var y: u64 = 0\n    var z: u64 = x\n    asm(\"mov {}, {}\", out(reg) y, in(reg) x)\n    asm(\"add {}, 1\", inout(reg) z)\n    let w = { let t = y + z\n t }\n    if w > 0 { y = 1 } else { }\n    w\n}",
 ]
 
+# What the move check reports (KEEL-137, `--stage own`): a value moved on a loop's earlier
+# iteration; two fields moved, the second first, then one used again and their owner after (the
+# first field is named: moves.cpp's map orders the paths); a part written after its owner moved; a
+# payload moved; and an error in an instance of a generic, which says which instance.
+MOVE_EDGES = [
+    b"struct N { id: u8 }\nimpl Drop for N { fn drop(&mut self) {} }\nstruct P { a: N, b: N }\nenum E { One(N), Two }\nfn keep(n: N) {}\nfn again(n: N, k: u8) {\n    var i: u8 = 0\n    while i < k { keep(n); i = i + 1 }\n}\nfn part(p: P) {\n    var q = p\n    keep(q.b)\n    keep(q.a)\n    keep(q.a)\n    let w = q\n}\nfn into_part(p: P, n: N) {\n    var q = p\n    let w = q\n    q.a = n\n}\nfn payload(e: E) {\n    match e {\n        One(n) => { keep(n) }\n        Two => {}\n    }\n    let f = e\n}",
+    b"struct N { id: u8 }\nimpl Drop for N { fn drop(&mut self) {} }\nfn twice<T>(x: T) -> T {\n    let y = x\n    x\n}\nfn main() -> u8 {\n    let n = twice(N { id: 1 })\n    twice(3u8)\n}",
+]
+
 # The checker's diagnostics and rules (KEEL-136), beyond what the repository's programs reach.
 CHECK_EDGES = [b"fn f(x: u32) -> u32 = *x\nfn g(x: &u32) -> u32 = *x",
                b"trusted fn f(p: *u8) -> *u8 = p.add(1, 2)\ntrusted fn g(p: *u8) -> *u8 = p.add(true)",
@@ -246,24 +258,33 @@ def diff(a):
     kept = tempfile.mkdtemp(prefix="lexdiff-")
     bad = []
 
-    def compare(path, label):
-        if run(a.ref_cmd, path) != run(a.new_cmd, path):
-            bad.append(label)
-            return False
-        return True
+    # Each program is run on both sides in a pool of threads (each waits on its processes), and the
+    # results are taken in order, so what differs is listed as a serial run would list it.
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 1)
 
-    for f in files:
-        compare(f, os.path.relpath(f, ROOT))
-    edges = EDGES + (RESOLVE_EDGES if a.stage in ("resolve", "check", "hir", "kir") else []) + \
-        (CHECK_EDGES if a.stage in ("check", "hir", "kir") else []) + \
-        (HIR_EDGES if a.stage in ("hir", "kir") else []) + (KIR_EDGES if a.stage == "kir" else [])
+    def compare_all(items):
+        """items: (path, label, remove): each compared; a temporary file that agrees removed."""
+        ref_cmd, new_cmd = a.ref_cmd, a.new_cmd
+        same = pool.map(lambda it: run(ref_cmd, it[0]) == run(new_cmd, it[0]), items)
+        for (path, label, remove), ok in zip(items, list(same)):
+            if not ok:
+                bad.append(label)
+            elif remove:
+                os.remove(path)
+
+    compare_all([(f, os.path.relpath(f, ROOT), False) for f in files])
+    edges = EDGES + (RESOLVE_EDGES if a.stage in ("resolve", "check", "hir", "kir", "own") else []) + \
+        (CHECK_EDGES if a.stage in ("check", "hir", "kir", "own") else []) + \
+        (HIR_EDGES if a.stage in ("hir", "kir", "own") else []) + \
+        (KIR_EDGES if a.stage in ("kir", "own") else []) + (MOVE_EDGES if a.stage == "own" else [])
+    items = []
     for n, src in enumerate(edges):
         path = os.path.join(kept, f"edge{n}.kl")
         with open(path, "wb") as fh:
             fh.write(src)
-        if compare(path, f"edge {n}: {src[:40]!r}"):
-            os.remove(path)
-    if a.stage in ("resolve", "check"):
+        items.append((path, f"edge {n}: {src[:40]!r}", True))
+    compare_all(items)
+    if a.stage in ("resolve", "check", "own"):
         fake = tempfile.mkdtemp(prefix="lexdiff-std-")
         for name, text in FAKE_STD.items():
             os.makedirs(os.path.dirname(os.path.join(fake, name)), exist_ok=True)
@@ -271,23 +292,26 @@ def diff(a):
                 fh.write(text)
         ref_cmd, new_cmd = a.ref_cmd, a.new_cmd
         a.ref_cmd, a.new_cmd = [a.ref, "--std", fake], [a.new, a.stage, "--std", fake]
+        items = []
         for n, src in enumerate(FAKE_ROOTS):
             path = os.path.join(kept, f"fake{n}.kl")
             with open(path, "wb") as fh:
                 fh.write(src)
-            if compare(path, f"fake std {n}: {src[:40]!r}"):
-                os.remove(path)
+            items.append((path, f"fake std {n}: {src[:40]!r}", True))
+        compare_all(items)
         a.ref_cmd, a.new_cmd = ref_cmd, new_cmd
         edges += FAKE_ROOTS
     rnd = random.Random(a.seed)
-    for i in range(a.mutations):
+    items = []
+    for i in range(a.mutations):  # made in order, from one generator: the same edits as ever
         path = os.path.join(kept, f"m{i}.kl")
         with open(rnd.choice(files), "rb") as fh:
             src = mutate(fh.read(), rnd)
         with open(path, "wb") as fh:
             fh.write(src)
-        if compare(path, path):
-            os.remove(path)
+        items.append((path, path, True))
+    compare_all(items)
+    pool.shutdown()
     print(f"{len(files)} files, {len(edges)} edges and {a.mutations} mutations (seed {a.seed}): {len(bad)} differ")
     for b in bad[:10]:
         print(f"  differs: {b}")
@@ -336,7 +360,8 @@ def bench(a):
     if ratio > a.max_ratio:
         what = {"lex": "lexer", "parse": "front end", "resolve": "front end and resolver",
                 "check": "front end, resolver and checker",
-                "hir": "keel check --dump-hir", "kir": "keel check --dump-kir"}[a.stage]
+                "hir": "keel check --dump-hir", "kir": "keel check --dump-kir",
+                "own": "front end, checker and KIR lowering"}[a.stage]
         print(f"keelc {a.stage} is {ratio:.2f}x the C++ {what}, over the {a.max_ratio}x gate", file=sys.stderr)
         return 1
     if a.record:
@@ -407,11 +432,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--ref", help="tests/tools/keel_lexdump")
     p.add_argument("--new", help="keelc, as keel build makes it in keelc/")
-    p.add_argument("--stage", choices=("lex", "parse", "resolve", "check", "hir", "kir"), default="lex",
+    p.add_argument("--stage", choices=("lex", "parse", "resolve", "check", "hir", "kir", "own"), default="lex",
                    help="what to compare: `keelc lex` against lexdump, `keelc parse` against frontdump, "
                         "`keelc resolve` against namedump, `keelc check` against typedump, "
-                        "`keelc hir` against `keel check --dump-hir`, or `keelc kir` against "
-                        "`keel check --dump-kir` (--ref: keel)")
+                        "`keelc hir` against `keel check --dump-hir`, `keelc kir` against "
+                        "`keel check --dump-kir` (--ref: keel), or `keelc own` against owndump")
     p.add_argument("--std", default=os.path.join(ROOT, "std"), help="the std directory, for --stage resolve")
     sub = p.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("diff")
@@ -433,7 +458,7 @@ def main():
     if not a.ref or not a.new:
         p.error("diff and bench need --ref and --new")
     a.ref_cmd, a.new_cmd = [a.ref], [a.new, a.stage]
-    if a.stage in ("resolve", "check"):
+    if a.stage in ("resolve", "check", "own"):
         a.ref_cmd, a.new_cmd = [a.ref, "--std", a.std], [a.new, a.stage, "--std", a.std]
     if a.stage in ("hir", "kir"):  # keel's std is its own, embedded: the same std/ keelc reads
         a.ref_cmd, a.new_cmd = [a.ref, "check", f"--dump-{a.stage}"], [a.new, a.stage, "--std", a.std]

@@ -1,0 +1,134 @@
+// keelc's ownership checks (KEEL-137): compiler/own's passes over the KIR, in Keel. `keelc own`
+// prints what tests/tools/owndump.cpp prints: where each KIR statement, operand and terminator
+// comes from in the source (the spans its diagnostics point at), body by body, then what the move
+// check reports (moves.kl).
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use out.{Out}
+use resolve.{Prog, load_program, resolved}
+use check.{Checker, module_name, Span}
+use hir.{NONE, M_EXEC, Span2}
+use lower.{Lowerer}
+use moves.{Moves, drop_defs}
+use kir.{
+    Kir,
+    Body,
+    Operand,
+    SK_ASSIGN,
+    SK_CALL,
+    SK_LIVE,
+    SK_DEAD,
+    TK_BRANCH,
+    TK_GOTO,
+    TK_RETURN,
+    TK_UNREACHABLE
+}
+
+fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usize.MAX }
+
+/// ` <module> <lo> <hi>`, or ` -` for no span (owndump's where()).
+fn put_where(a: &mut SysAlloc, o: &mut Out, p: &Prog, sp: Span) {
+    if sp.m == NONE {
+        o.text(a, " -")
+        return
+    }
+    o.text(a, " ")
+    let n = module_name(p, sp.m)
+    if n.len == 0 { o.text(a, "(root)") } else { o.slice(a, n) }
+    o.text(a, " ")
+    o.number(a, sp.lo as u64)
+    o.text(a, " ")
+    o.number(a, sp.hi as u64)
+}
+
+/// Each operand of a run of the body's pool, by its span.
+fn put_ops(a: &mut SysAlloc, o: &mut Out, p: &Prog, b: &Body, run: Span2) {
+    for i in 0..run.n {
+        let x: Operand = b.op(add(run.lo, i))
+        put_where(a, o, p, x.sp)
+    }
+}
+
+/// One body's spans (owndump's run()).
+fn put_body(a: &mut SysAlloc, o: &mut Out, p: &Prog, b: &Body, n: usize) {
+    o.text(a, "body ")
+    o.number(a, n as u64)
+    o.text(a, "\n")
+    for j in 0..b.blocks.len() {
+        let k = *b.blocks.get(j)
+        o.text(a, "bb ")
+        o.number(a, j as u64)
+        o.text(a, "\n")
+        for i in 0..k.stmts.n {
+            let s = b.stmt_of(k, i)
+            o.text(a, "stmt ")
+            o.text(
+                a,
+                if s.kind == SK_ASSIGN { "assign" } else if s.kind == SK_CALL { "call" } else if s.kind == SK_LIVE { "live" } else if s.kind == SK_DEAD { "dead" } else { "drop" }
+            )
+            put_where(a, o, p, s.sp)
+            if s.kind == SK_ASSIGN { put_ops(a, o, p, b, s.rv.ops) } else if s.kind == SK_CALL {
+                put_where(a, o, p, s.callee.sp)
+                put_ops(a, o, p, b, s.args)
+            }
+            o.text(a, "\n")
+        }
+        let tm = k.term
+        o.text(a, "term ")
+        o.text(
+            a,
+            if tm.kind == TK_GOTO { "goto" } else if tm.kind == TK_BRANCH { "branch" } else if tm.kind == TK_RETURN { "return" } else if tm.kind == TK_UNREACHABLE { "unreachable" } else { "none" }
+        )
+        put_where(a, o, p, tm.sp)
+        if tm.kind == TK_BRANCH { put_where(a, o, p, tm.cond.sp) }
+        o.text(a, "\n")
+    }
+}
+
+/// `keelc own`: one file as owndump prints it. With quiet, only counts the KIR statements. False
+/// only when the program could not be loaded.
+pub fn own_file(
+    a: &mut SysAlloc,
+    o: &mut Out,
+    path: str,
+    bytes: Vec<u8>,
+    dir: str,
+    quiet: bool,
+    count: &mut u64
+) -> bool {
+    var prog = Prog { units: Vec.new(), order: Vec.new(), syntax_errors: 0 }
+    if !load_program(a, &mut prog, path, bytes, dir) { return false }
+    let r = match resolved(a, &prog) {
+        Some(x) => x
+        None => { return false }
+    }
+    if !quiet {
+        o.text(a, "file ")
+        o.text(a, path)
+        o.text(a, "\n")
+    }
+    let clean_names = prog.syntax_errors == 0 && r.errors == 0
+    var c = Checker.new(a, r)
+    c.run(a, &prog)
+    if !clean_names || c.errors > 0 || c.failed { return !c.failed }
+    var l = Lowerer.new(a, c)
+    l.run(a, &prog)
+    if l.too_deep || l.errors { return true }
+    var k = Kir.new()
+    var mv = Moves.new()
+    let drops = drop_defs(a, &l.c)
+    var n: usize = 0
+    for fi in 0..l.h.functions.len() {
+        if l.h.functions.get(fi).mode == M_EXEC {
+            let b = k.lower(a, &l.h, &l.c.t, fi)
+            if quiet {
+                let m = b.stmts.len() as u64
+                if *count <= u64.MAX - m { *count = *count + m }
+            } else { put_body(a, o, &prog, &b, n) }
+            mv.run(a, &prog, &l, &drops, &b)
+            n = add(n, 1)
+        }
+    }
+    if !quiet { o.slice(a, mv.d.bytes.as_slice()) }
+    true
+}
