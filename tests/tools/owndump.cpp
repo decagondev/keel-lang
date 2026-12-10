@@ -119,7 +119,9 @@ std::string where(const Program& p, keel::Span s) {
     return module_of(p, s) + " " + std::to_string(s.lo) + " " + std::to_string(s.hi);
 }
 
-std::string operand(const Program& p, const keel::own::Operand& o) { return " " + where(p, o.span); }
+std::string operand(const Program& p, const keel::own::Operand& o) {
+    return " " + where(p, o.span);
+}
 
 std::size_t run(const std::string& path, const std::string& text, const fs::path& std_dir,
                 std::ostream* out) {
@@ -158,7 +160,8 @@ std::size_t run(const std::string& path, const std::string& text, const fs::path
     if (out != nullptr) {
         *out << "file " << path << '\n';
     }
-    if (diags.error_count() != 0 || p.parse_diags.error_count() != 0 || earlier.error_count() != 0) {
+    if (diags.error_count() != 0 || p.parse_diags.error_count() != 0 ||
+        earlier.error_count() != 0) {
         return 0; // keel lowers only a program with no errors
     }
     const keel::hir::Module hir = keel::types::lower(program, r, p.names, typing, &diags);
