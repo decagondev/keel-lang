@@ -1,0 +1,108 @@
+# The full CI suite, started by hand only (ADR-0014): "Run workflow" on the Actions tab, or
+# `gh workflow run full --ref <branch>`. Pushes and PRs run only ci.yml's quick checks, because the
+# full suite runs locally before every push. Keep workflow_dispatch the only trigger: CI-003 allows
+# these jobs their time only in a workflow no push or PR can start.
+name: full
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180              # the asan-ubsan leg proves keelc for over an hour (KEEL-138)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-gcc-dev,     os: ubuntu-24.04, preset: dev,        cxx: g++,     strict_z3: "ON" }
+          - { name: linux-clang-dev,   os: ubuntu-24.04, preset: dev,        cxx: clang++, strict_z3: "ON" }
+          - { name: linux-gcc-release, os: ubuntu-24.04, preset: release,    cxx: g++,     strict_z3: "ON" }
+          - { name: linux-asan-ubsan,  os: ubuntu-24.04, preset: asan-ubsan, cxx: clang++, strict_z3: "ON" }
+    env:
+      CXX: ${{ matrix.cxx }}
+      KEEL_STRICT_Z3: ${{ matrix.strict_z3 }}
+      KEEL_CI: "1"                       # missing test tools fail instead of skipping
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/ci/lane.sh   # holds the pinned Z3 wheel version
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'compiler/**', 'tests/**') }}
+          restore-keys: ccache-${{ matrix.name }}-
+      - run: tools/ci/lane.sh deps ${{ matrix.preset }}
+      - run: tools/ci/lane.sh build ${{ matrix.preset }}
+      - run: tools/ci/lane.sh test ${{ matrix.preset }}
+      - run: tools/ci/lane.sh codegen ${{ matrix.preset }}   # generated C: compilers and sanitizers (KEEL-058)
+      - run: tools/ci/lane.sh boot ${{ matrix.preset }}      # examples/kernel/hello in QEMU (KEEL-086)
+
+  proofs:                             # mutation testing of the proof corpus (KEEL-044, VC-002)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30               # a cold release build alone passes 10 minutes on 2 cores
+    env:
+      CXX: g++
+      KEEL_STRICT_Z3: "ON"
+      KEEL_CI: "1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/ci/lane.sh
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-gcc-release-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'compiler/**', 'tests/**') }}
+          restore-keys: ccache-linux-gcc-release-
+      - run: tools/ci/lane.sh deps release
+      - run: tools/ci/lane.sh build release
+      - run: tools/ci/lane.sh proofs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-report
+          path: build/mutation.json
+
+  site:                               # the docs site, with std's API pages from keel doc (KEEL-101)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30               # a cold release build, as for proofs
+    env:
+      CXX: g++
+      KEEL_STRICT_Z3: "ON"
+      KEEL_CI: "1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/ci/lane.sh
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-gcc-release-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'compiler/**', 'tests/**') }}
+          restore-keys: ccache-linux-gcc-release-
+      - run: tools/ci/lane.sh deps release
+      - run: tools/ci/lane.sh build release
+      - run: python3 -m pip install --quiet markdown
+      - run: tools/ci/lane.sh site
