@@ -1,0 +1,8 @@
+# Every text file is checked out with LF endings, whatever the platform's core.autocrlf. Tests
+# compare output byte for byte against golden files and run scripts with /bin/sh, so a CRLF checkout
+# (Git for Windows' default) fails them when they run under WSL or Linux.
+* text=auto eol=lf
+
+# Fuzz inputs are bytes, not text: git must never normalize their line endings.
+tests/fuzz/*/corpus/** -text
+tests/fuzz/*/regressions/** -text

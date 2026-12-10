@@ -21,6 +21,19 @@ Newest entries first. The format is described in [Living Documents](../docs/05-l
 
 **Learned:**
 - **A time limit that always fires checks nothing.** Every run ended "cancelled", so a red `ci-ok` said nothing about the code, and PRs merged on top of it anyway. A gate is only worth having when it can go green.
+
+## 2026-12-09: LF line endings on every checkout
+**Wave/slice:** none (repository hygiene) · **Author:** Tom Tarpey · **PR:** lf-line-endings
+
+**What:**
+- **`.gitattributes`:** `* text=auto eol=lf`, so every text file checks out with LF whatever the machine's `core.autocrlf`. Fuzz corpora and crash regressions are `-text`, so their bytes are never normalized.
+- **Why:** a clone made with Git for Windows (system `core.autocrlf=true`) and built in WSL failed 191 of 1,004 tests. Golden files compared byte for byte against LF output, `sh` read `set -eu\r` as an illegal option, and the unit tests that read the manual and keyword tables did not match. The compiler itself was fine: `selfhost/build-keelc` passed in the same run.
+- **No content changes:** every text file in the index was already LF (`git ls-files --eol`), so no stored file changes. An existing CRLF clone needs one fresh checkout (`git rm --cached -r -q .` then `git reset --hard`, on a clean tree); `git add --renormalize` is the wrong tool there, since it would stage the CRLF working copies of the `-text` fuzz files as they are.
+
+**Learned:**
+- **The checkout is part of the test environment.** Byte-for-byte goldens and `/bin/sh` scripts assume LF; a repository that never said so relied on each machine's git config, and the first Windows clone broke 191 tests without a line of code changing.
+
+## 2026-12-05: KEEL-138 lowering to HIR in Keel
 **Wave/slice:** W7 S7.2 · **Author:** Tom Tarpey · **PR:** KEEL-138
 
 **What:**
