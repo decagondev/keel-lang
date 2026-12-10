@@ -133,6 +133,13 @@ pub const M_GHOST: u8 = 1
 
 pub const M_SPEC: u8 = 2
 
+// An asm operand's direction (hir::AsmOperand::dir), for each of its kids: clobbers have none
+pub const A_IN: u8 = 0
+
+pub const A_OUT: u8 = 1
+
+pub const A_INOUT: u8 = 2
+
 /// A run of a pool: lo, then n.
 pub struct Span2 {
     pub lo: usize
@@ -159,6 +166,7 @@ pub struct HExpr {
     pub range: usize // Quant: an expression, or NONE
     pub trigger: usize
     pub arms: Span2 // Match: into arms
+    pub dirs: Span2 // Asm: each kid's direction, into asm_dirs
 }
 
 pub fn blank_expr(kind: u8, ty: usize, mode: u8) -> HExpr = HExpr {
@@ -178,7 +186,8 @@ pub fn blank_expr(kind: u8, ty: usize, mode: u8) -> HExpr = HExpr {
     binders: no_run(),
     range: NONE,
     trigger: NONE,
-    arms: no_run()
+    arms: no_run(),
+    dirs: no_run()
 }
 
 pub struct HStmt {
@@ -288,6 +297,7 @@ pub struct Hir {
     pub consts: Vec<HConst>
     pub predicates: Vec<HPredicate>
     pub titles: Vec<u8>
+    pub asm_dirs: Vec<u8>
 }
 
 fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usize.MAX }
@@ -315,7 +325,8 @@ impl Hir {
         functions: Vec.new(),
         consts: Vec.new(),
         predicates: Vec.new(),
-        titles: Vec.new()
+        titles: Vec.new(),
+        asm_dirs: Vec.new()
     }
 
     pub fn expr(&self, i: usize) -> HExpr =
@@ -397,6 +408,22 @@ impl Hir {
         Span2 { lo: lo, n: v.len() }
     }
 
+    /// e's kids' directions, as v (an asm).
+    pub fn set_dirs(&mut self, a: &mut SysAlloc, e: usize, v: &Vec<u8>) {
+        var x = self.expr(e)
+        let lo = self.asm_dirs.len()
+        for i in 0..v.len() { let _ = self.asm_dirs.push(a, *v.get(i)) }
+        x.dirs = Span2 { lo: lo, n: v.len() }
+        self.set_expr(e, x)
+    }
+
+    /// The direction of an asm's kid i.
+    pub fn dir(&self, e: usize, i: usize) -> u8 {
+        let x = self.expr(e)
+        let at = add(x.dirs.lo, i)
+        if i < x.dirs.n && at < self.asm_dirs.len() { *self.asm_dirs.get(at) } else { A_IN }
+    }
+
     pub fn kid(&self, e: usize, i: usize) -> usize {
         let x = self.expr(e)
         if i < x.kids.n { get_id(&self.kids, add(x.kids.lo, i)) } else { NONE }
@@ -418,7 +445,7 @@ pub fn mode_word(m: u8) -> str =
     if m == M_GHOST { "ghost" } else if m == M_SPEC { "spec" } else { "exec" }
 
 /// ast::spelling of a unary operator (keelc's codes: 0 neg, 1 not, 2 deref, 3 ref, 4 refmut).
-fn un_spelling(
+pub fn un_spelling(
     op: u8
 ) -> str = if op == 0 { "-" } else if op == 1 { "!" } else if op == 2 { "*" } else if op == 3 { "&" } else { "&mut" }
 

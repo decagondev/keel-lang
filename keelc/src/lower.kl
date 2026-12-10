@@ -98,6 +98,9 @@ use hir.{
     blank_pattern,
     Dumper,
     put_type,
+    A_IN,
+    A_OUT,
+    A_INOUT,
     E_INT,
     E_BOOL,
     E_STR,
@@ -279,6 +282,23 @@ impl Lowerer {
     // ---- Types and lookups
 
     fn nd(&self) -> usize = self.c.r.defs.len()
+
+    /// def's generic, when def is an instance; def itself otherwise (KEEL-137: a KIR title's
+    /// module is its source's).
+    pub fn source_of(&self, def: usize) -> usize {
+        if def < self.nd() { return def }
+        let i = def - self.nd()
+        if i < self.instances.len() { self.instances.get(i).generic } else { def }
+    }
+
+    /// def's type arguments, into arg_pool, when def is an instance; none otherwise.
+    pub fn instance_args(&self, def: usize) -> Span2 {
+        if def < self.nd() { return no_run() }
+        let i = def - self.nd()
+        if i < self.instances.len() { self.instances.get(i).args } else { no_run() }
+    }
+
+    pub fn arg_at(&self, i: usize) -> usize = getu(&self.arg_pool, i)
 
     /// t with the current instance's type arguments in place of its parameters.
     fn subst(&mut self, a: &mut SysAlloc, t: usize) -> usize {
@@ -1756,14 +1776,18 @@ impl Lowerer {
         let n = at(s, e)
         let h = self.node(a, E_ASM, e)
         var ks: Vec<usize> = Vec.new()
+        var ds: Vec<u8> = Vec.new()
         for i in 0..n.kids_n {
             let op = at(s, kid(s, &n, i))
             if op.tag != Tag.AsmClobber && op.kids_n > 0 {
                 let k = self.expr(a, p, s, kid(s, &op, 0), dp - 1)
                 let _ = ks.push(a, k)
+                let d = if op.tag == Tag.AsmOut { A_OUT } else if op.tag == Tag.AsmInOut { A_INOUT } else { A_IN }
+                let _ = ds.push(a, d)
             }
         }
         self.h.set_kids(a, h, &ks)
+        self.h.set_dirs(a, h, &ds)
         h
     }
 

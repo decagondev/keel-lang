@@ -126,7 +126,7 @@ if(KEEL_SANITIZE OR KEEL_COVERAGE)
 endif()
 list(APPEND KEEL_KTEST_DEFS -D keelc=${KEEL_SELFHOST_DIR}/.keel/build/keelc)
 keel_add_ktests(${CMAKE_CURRENT_SOURCE_DIR}/selfhost selfhost TIMEOUT ${KEEL_PROOFS_TIMEOUT})
-foreach(t lex-diff parse-diff resolve-diff check-diff hir-diff)
+foreach(t lex-diff parse-diff resolve-diff check-diff hir-diff kir-diff)
     set_tests_properties(selfhost/${t}.ktest PROPERTIES FIXTURES_REQUIRED keelc)
 endforeach()
 

@@ -1,0 +1,11 @@
+# KEEL-137 (docs/architecture/13-bootstrap.md section 12): keelc/'s lowering to the KIR, written in
+# Keel and proven, makes every exec function's control-flow graph as compiler/own does (`keel check
+# --dump-kir`): each .kl in the repository and each lex and parse fuzz seed as the root of a
+# program, its std modules read from std/; the fixed inputs of every earlier stage, fixed inputs for
+# the KIR (lexdiff.py KIR_EDGES: every operand, rvalue and terminator, compound assignment through
+# projections, loops with break and continue in nested scopes, patterns and guards, inline asm),
+# and 2000 seeded random edits: every local, block, statement and jump, in order. A program with
+# errors has no KIR on either side.
+# RUN: %{python} %S/../../tools/selfhost/lexdiff.py --ref %{keel} --new %{keelc} --stage kir diff --mutations 2000 --seed 137 > %t/out; s=$?; sed 's/^[0-9]* files/N files/' %t/out; echo "exit $s"
+# EXPECT-OUT: N files, 74 edges and 2000 mutations (seed 137): 0 differ
+# EXPECT-OUT: exit 0

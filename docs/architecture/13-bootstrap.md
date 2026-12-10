@@ -286,3 +286,28 @@ The Checker's fields and methods are now public, so lowering calls the same quer
 **Proof.** As for the checker: every walk over the tree takes a depth budget. Each instance carries its nesting depth, cut at 32 as C++ does. Each vector read is guarded, because a call on `self` may change any length as far as the prover knows. Nothing is trusted.
 
 **Outcome.** About 3,000 lines (hir.kl and lower.kl). `keelc hir` agrees with `keel check --dump-hir` on every repository and fuzz-seed program (2,349), 71 fixed inputs (10 of them for lowering) and 2,000 seeded edits. It runs at 0.75x the time of `keel check --dump-hir`, which also checks ownership. The fixed inputs found two bugs in the C++ dump, both fixed: BUG-0082 (inline asm threw) and BUG-0083 (a test block or static assertion stopped the dump). The resolver's diff, over the grown fuzz seeds, found one in keelc: BUG-0084, a `use` repeated in a trait or impl reported as defined twice.
+
+## 12. The ownership checks in Keel (KEEL-137)
+
+**Scope.** compiler/own, about 4,800 lines of C++, in four parts, each diffed before the next is ported:
+
+1. **The KIR:** own.cpp's lowering of each exec function to a control-flow graph, and its dump.
+2. **Moves:** moves.cpp (O0001, O0007).
+3. **Borrows and aliasing:** borrows.cpp (O0002 to O0006), and aliasing.cpp, the independent second check.
+4. **Drops:** drops.cpp and dropcheck.cpp, which run on the program after erasure.
+
+This section grows with each part. The first part is the KIR.
+
+**The reference.** `keel check --dump-kir FILE` as it is: each exec function's KIR, in the HIR's order, then the ownership diagnostics. lexdiff's `kir` stage cuts that output at the first diagnostic, as the `hir` stage does, so the diff compares the graph alone. The ownership diagnostics are what the later parts compare.
+
+**From the HIR.** The KIR reads three things the HIR dump never printed, so keelc's HIR did not have them:
+
+- **An asm operand's direction** (in, out or inout), one per kid in a pool of its own: an `out` place is written, an `inout` place is read and written.
+- **A function's module**, for its title (`std.vec.push`): the module of its definition, or of its generic for an instance.
+- **An instance's type arguments**, for its title (`id<i32>`): `Lowerer` now answers `source_of` and `instance_args` from the instances it made.
+
+**The pieces.** `keelc/src/kir.kl` is the KIR, `Kir` (own.cpp's Lowerer, function for function), and `KDump` (its Dumper). A body keeps its lists as runs of its pools: a place's projections, an rvalue's operands, a call's arguments. Each run is committed whole, so a nested expression never splits one. Statements are kept in the order they were made, each with its block, and grouped by block when the body is finished. Then the blocks no jump reaches are dropped and the rest renumbered, as C++ prunes them. Scopes are one stack of locals with each scope's start, which gives the same `dead` order as C++'s vector of vectors.
+
+**Proof.** As for lowering: every walk takes a depth budget, and every vector read is guarded. Nothing is trusted.
+
+**Outcome of the KIR.** About 1,500 lines (kir.kl). `keelc kir` agrees with `keel check --dump-kir` on every repository and fuzz-seed program (2,350), 74 fixed inputs (3 of them for the KIR) and 2,000 seeded edits. Each of five mutants (an inout not read, scopes ended in written order, a block's value left in its local, unreachable blocks kept, `||` branching like `&&`) makes the diff fail. The bench lane gates it at 2x the time of `keel check --dump-kir`, which has not been measured yet: that needs a release build.
