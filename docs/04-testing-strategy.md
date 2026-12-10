@@ -131,43 +131,49 @@ Every bug in `living/BUGS_AND_MITIGATIONS.md` must end with:
 
 **Every CI step is one call to `tools/ci/lane.sh`.** The workflow only provisions machines, so any lane can be reproduced locally with the same command (ADR-0013).
 
-### 6.1 Pull-request jobs (W0, implemented in KEEL-002)
+### 6.1 Pull-request and on-demand jobs (KEEL-002, ADR-0014)
+
+CI is split by trigger ([ADR-0014](adr/0014-heavy-ci-on-demand.md)). Pushes and PRs run only the quick checks. The full suite already runs locally before every push, so the heavy jobs run when a person starts them.
 
 ```mermaid
 flowchart LR
-    pr["push / pull request"] --> gcc["linux-gcc: dev"]
-    pr --> clang["linux-clang: dev"]
-    pr --> rel["linux-gcc: release"]
-    pr --> asan["linux-clang: asan-ubsan"]
-    pr --> mac["macos-clang: dev, newest Z3"]
-    pr --> fmt["format"]
-    pr --> site["site"]
-    gcc --> ok{"ci-ok"}
-    clang --> ok
-    rel --> ok
-    asan --> ok
-    mac --> ok
-    fmt --> ok
-    site --> ok
+    pr["push / pull request"] --> fmt["format"]
+    pr --> liv["living"]
+    fmt --> ok{"ci-ok"}
+    liv --> ok
     ok --> merge["merge allowed"]
+    hand["Run workflow (by hand)"] --> gcc["linux-gcc: dev"]
+    hand --> clang["linux-clang: dev"]
+    hand --> rel["linux-gcc: release"]
+    hand --> asan["linux-clang: asan-ubsan"]
+    hand --> mut["proofs: mutation testing"]
+    hand --> site["site"]
 ```
 
-| Job | Runner | Lanes | Z3 | Labels run |
-|---|---|---|---|---|
-| linux-gcc-dev | ubuntu-24.04 | build + test, `dev` | pip 4.13.4, **strict** | all (`smoke`, `regress`, `unit`, `prop`) |
-| linux-clang-dev | ubuntu-24.04 | build + test, `dev` with `CXX=clang++` | pip 4.13.4, strict | all |
-| linux-gcc-release | ubuntu-24.04 | build + test, `release` | pip 4.13.4, strict | all |
-| linux-asan-ubsan | ubuntu-24.04 | build + test, `asan-ubsan` | pip 4.13.4, strict | all |
-| macos-clang-dev | macos-14 | build + test, `dev` | Homebrew (newest), **non-strict** | all |
-| format | ubuntu-24.04 | `clang-format --dry-run --Werror` on C++ sources | — | — |
-| site | ubuntu-24.04 | `tools/site/build.py` | — | — |
-| **ci-ok** | ubuntu-24.04 | fails unless every job above succeeded | — | — |
+**`ci.yml`: every push to `main` and every PR**
 
-- **`ci-ok` is the only required status check.** Adding or renaming jobs never needs a branch-protection change, and a failed, cancelled or skipped job blocks the merge.
-- Unit, property, smoke and regression tests run in **one ctest invocation per build**, selected by label locally (`ctest -L smoke`). Separate jobs per label would rebuild the same tree four times and break the 10-minute budget.
-- The macOS job doubles as the **newest-Z3 canary** (resolves Q-10). It must build and pass the tests. From W1, proof corpora run there as non-blocking, because verdicts are authoritative only on the pinned Linux jobs (ADR-0012).
-- Each job has `timeout-minutes: 10`, which enforces the budget.
-- Later tickets add jobs to this table: proofs (KEEL-044), codegen differential (KEEL-058), link check and manual examples (KEEL-007).
+| Job | Runner | Lanes | Time limit |
+|---|---|---|---|
+| format | ubuntu-24.04 | `clang-format --dry-run --Werror` on C++ sources | 5 min |
+| living | ubuntu-24.04 | DEVLOG entry present for code and doc changes (LIVING-001) | 3 min |
+| **ci-ok** | ubuntu-24.04 | fails unless every job above succeeded | 2 min |
+
+**`full.yml`: started by hand only** (`workflow_dispatch`: "Run workflow" on the Actions tab, or `gh workflow run full --ref <branch>`)
+
+| Job | Runner | Lanes | Z3 | Time limit |
+|---|---|---|---|---|
+| linux-gcc-dev | ubuntu-24.04 | build + test + codegen + boot, `dev` | pip 4.13.4, **strict** | 180 min |
+| linux-clang-dev | ubuntu-24.04 | the same, `dev` with `CXX=clang++` | pip 4.13.4, strict | 180 min |
+| linux-gcc-release | ubuntu-24.04 | the same, `release` | pip 4.13.4, strict | 180 min |
+| linux-asan-ubsan | ubuntu-24.04 | the same, `asan-ubsan` | pip 4.13.4, strict | 180 min |
+| proofs | ubuntu-24.04 | `release` build, then mutation testing (§6.4) | pip 4.13.4, strict | 30 min |
+| site | ubuntu-24.04 | `release` build, then `tools/site/build.py` | pip 4.13.4, strict | 30 min |
+
+- **`ci-ok` is the only required status check.** It needs every job in `ci.yml`, and a failed, cancelled or skipped job blocks the merge (CI-001, CI-006). Adding or renaming jobs never needs a branch-protection change.
+- **A green `ci-ok` does not mean CI built and tested the change.** The local run before each push is that check (§6.3). Start `full.yml` before a release, after toolchain changes, or whenever a second opinion is worth the runner time.
+- **`full.yml` must stay manual-only.** CI-003 allows it up to 360 minutes only while `workflow_dispatch` is its sole trigger. A push or PR trigger would hold its jobs to the 10-minute budget, and they would fail it.
+- **One ctest invocation per build.** Unit, property, smoke and regression tests run together, selected by label locally (`ctest -L smoke`). Separate jobs per label would rebuild the same tree four times.
+- **No newest-Z3 canary.** The macOS job that was the canary (Q-10) is gone: nobody runs macOS here, and its runner image is no longer offered (ADR-0014).
 
 ### 6.2 Target topology (all waves)
 
@@ -188,7 +194,7 @@ flowchart TD
     nightly --> bench["benchmarks vs C"]
 ```
 
-The PR budget is 10 minutes. Anything slower moves to nightly.
+This is the target, not what each PR runs: pushes and PRs run only the quick checks of §6.1, and the build and proof lanes above run on demand (ADR-0014). The PR budget is 10 minutes; anything slower runs on demand or nightly.
 
 ### 6.3 Reproducing CI locally
 
