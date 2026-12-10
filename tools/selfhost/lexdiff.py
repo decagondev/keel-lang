@@ -126,6 +126,18 @@ HIR_EDGES = [b"fn f(x: u8) -> bool = 0 < x < 5 <= 9\nfn main() -> i32 {\n    var
              instance_chain(31), instance_chain(32),
             ]
 
+# The KIR (KEEL-137): what lowering to it does that the repository's programs do not reach.
+KIR_EDGES = [
+    # every operand kind, rvalue and terminator: casts, unary and binary operators, slices with
+    # each range, lengths, arrays repeated, `&&` and `||` that branch, a call that never returns
+    b"fn f(a: &[u8], b: [u8; 4], n: usize) -> u8 {\n    let x = -(n as i64)\n    let s = &a[0..2]\n    let t = &b[1..=2]\n    let r = [0u8; 3]\n    let z = !(x < 0 || n > 3 && a.len > 1)\n    if z { panic(\"no\") }\n    s[0] + t[1] + r[2] + b[n % 4]\n}",
+    # compound assignment through projections, `for` with break and continue in nested scopes,
+    # a `while` whose body returns, matches on variants, struct patterns and guards
+    b"struct P { x: u8, y: u8 }\nenum E { A(P), B(u8, u8), C }\nfn f(e: &E, p: &mut P, v: [u8; 4]) -> u8 {\n    var a = v\n    a[1] += 2\n    p.x *= 3\n    for i in 0u8..4 {\n        let k = i\n        if k == 1 { continue }\n        if k == 3 { break }\n        p.y = k\n    }\n    while true {\n        let q = 1u8\n        return match *e { E.A(P { x, y: 0 }) => x, E.A(r) if r.y > 1 => r.x + q, E.B(m, n) => m + n, _ => q }\n    }\n    0\n}",
+    # inline asm in, out and inout; a block's value from a named local; a unit-valued if
+    b"trusted fn f(x: u64) -> u64 {\n    var y: u64 = 0\n    var z: u64 = x\n    asm(\"mov {}, {}\", out(reg) y, in(reg) x)\n    asm(\"add {}, 1\", inout(reg) z)\n    let w = { let t = y + z\n t }\n    if w > 0 { y = 1 } else { }\n    w\n}",
+]
+
 # The checker's diagnostics and rules (KEEL-136), beyond what the repository's programs reach.
 CHECK_EDGES = [b"fn f(x: u32) -> u32 = *x\nfn g(x: &u32) -> u32 = *x",
                b"trusted fn f(p: *u8) -> *u8 = p.add(1, 2)\ntrusted fn g(p: *u8) -> *u8 = p.add(true)",
@@ -192,15 +204,16 @@ def corpus():
 
 def run(cmd, path, *flags):
     r = subprocess.run([*cmd, *flags, path], capture_output=True, check=False)
-    if cmd and cmd[-1] == "--dump-hir":
+    if cmd and cmd[-1] in ("--dump-hir", "--dump-kir"):
         return 0, hir_part(r.stdout)
-    if len(cmd) > 1 and cmd[1] == "hir":
+    if len(cmd) > 1 and cmd[1] in ("hir", "kir"):
         return 0, r.stdout
     return r.returncode, r.stdout
 
 
 # `keel check --dump-hir` prints the HIR, then the diagnostics of the stages after lowering
 # (ownership): what `keelc hir` prints is the HIR alone, nothing for a program with errors.
+# `--dump-kir` and `keelc kir` the same, for the KIR (KEEL-137).
 DIAG_LINE = re.compile(rb"^(error|warning)\[", re.M)
 
 
@@ -241,8 +254,9 @@ def diff(a):
 
     for f in files:
         compare(f, os.path.relpath(f, ROOT))
-    edges = EDGES + (RESOLVE_EDGES if a.stage in ("resolve", "check", "hir") else []) + \
-        (CHECK_EDGES if a.stage in ("check", "hir") else []) + (HIR_EDGES if a.stage == "hir" else [])
+    edges = EDGES + (RESOLVE_EDGES if a.stage in ("resolve", "check", "hir", "kir") else []) + \
+        (CHECK_EDGES if a.stage in ("check", "hir", "kir") else []) + \
+        (HIR_EDGES if a.stage in ("hir", "kir") else []) + (KIR_EDGES if a.stage == "kir" else [])
     for n, src in enumerate(edges):
         path = os.path.join(kept, f"edge{n}.kl")
         with open(path, "wb") as fh:
@@ -307,9 +321,9 @@ def bench(a):
             for f in files:
                 lines += run(exe, f)[1].count(b"\n")
             times.append(time.perf_counter() - t)
-        return min(times), f"{lines} HIR lines"
+        return min(times), f"{lines} {a.stage.upper()} lines"
 
-    if a.stage == "hir":
+    if a.stage in ("hir", "kir"):
         best = best_each
 
     (ref, ref_out), (new, new_out) = best(a.ref_cmd), best(a.new_cmd)
@@ -322,7 +336,7 @@ def bench(a):
     if ratio > a.max_ratio:
         what = {"lex": "lexer", "parse": "front end", "resolve": "front end and resolver",
                 "check": "front end, resolver and checker",
-                "hir": "keel check --dump-hir"}[a.stage]
+                "hir": "keel check --dump-hir", "kir": "keel check --dump-kir"}[a.stage]
         print(f"keelc {a.stage} is {ratio:.2f}x the C++ {what}, over the {a.max_ratio}x gate", file=sys.stderr)
         return 1
     if a.record:
@@ -393,10 +407,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--ref", help="tests/tools/keel_lexdump")
     p.add_argument("--new", help="keelc, as keel build makes it in keelc/")
-    p.add_argument("--stage", choices=("lex", "parse", "resolve", "check", "hir"), default="lex",
+    p.add_argument("--stage", choices=("lex", "parse", "resolve", "check", "hir", "kir"), default="lex",
                    help="what to compare: `keelc lex` against lexdump, `keelc parse` against frontdump, "
-                        "`keelc resolve` against namedump, `keelc check` against typedump, or "
-                        "`keelc hir` against `keel check --dump-hir` (--ref: keel)")
+                        "`keelc resolve` against namedump, `keelc check` against typedump, "
+                        "`keelc hir` against `keel check --dump-hir`, or `keelc kir` against "
+                        "`keel check --dump-kir` (--ref: keel)")
     p.add_argument("--std", default=os.path.join(ROOT, "std"), help="the std directory, for --stage resolve")
     sub = p.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("diff")
@@ -420,8 +435,8 @@ def main():
     a.ref_cmd, a.new_cmd = [a.ref], [a.new, a.stage]
     if a.stage in ("resolve", "check"):
         a.ref_cmd, a.new_cmd = [a.ref, "--std", a.std], [a.new, a.stage, "--std", a.std]
-    if a.stage == "hir":  # keel's std is its own, embedded: the same std/ keelc reads
-        a.ref_cmd, a.new_cmd = [a.ref, "check", "--dump-hir"], [a.new, "hir", "--std", a.std]
+    if a.stage in ("hir", "kir"):  # keel's std is its own, embedded: the same std/ keelc reads
+        a.ref_cmd, a.new_cmd = [a.ref, "check", f"--dump-{a.stage}"], [a.new, a.stage, "--std", a.std]
     return diff(a) if a.cmd == "diff" else bench(a)
 
 

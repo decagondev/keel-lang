@@ -8,6 +8,21 @@ summary: The running story of Keel's design and development. Newest first.
 
 Newest entries first. The format is described in [Living Documents](../docs/05-living-documents.md#devlog-entry-format). **Every PR touching compiler/, std/, manual/ or docs/ adds an entry.**
 
+## 2026-12-10: KEEL-137 the KIR in Keel
+**Wave/slice:** W7 S7.2 · **Author:** Tom Tarpey · **PR:** KEEL-137-kir
+
+**What:**
+- **KEEL-137 in four parts** (docs/architecture/13-bootstrap.md section 12): the KIR, moves, borrows with the aliasing check, then drops. Each part is diffed against the C++ before the next. This is the first part.
+- **keelc's KIR** (`keelc/src/kir.kl`): own.cpp's lowering of each exec function to a control-flow graph, function for function, and its dump. `keelc kir --std DIR FILE` prints what `keel check --dump-kir` prints. About 1,500 lines, all proven, nothing trusted.
+- **The HIR grew three things the KIR reads:** each asm operand's direction, and, through `Lowerer`, a function's module and an instance's type arguments for its title. The HIR dump never printed them.
+- **The differential** (`selfhost/kir-diff.ktest`): 0 differences on 2,350 programs, 74 fixed inputs (3 new for the KIR: every rvalue and terminator, compound assignment through projections, loops and scopes, patterns and guards, asm in, out and inout) and 2,000 seeded edits. The first full diff found nothing.
+- **lexdiff's `kir` stage** cuts the reference at its first diagnostic, as the `hir` stage does. A control test of its own (`selfhost/kir-diff-control.ktest`) shows the stage is not vacuous. The bench lane now gates `keelc kir` at 2x, but it has not run yet: it needs a release build.
+- **Mutations:** K1 to K5, all caught by the diff: an inout operand not read, scopes ended in the order written, a block's value left in its local, unreachable blocks kept, and `||` branching like `&&`.
+
+**Learned:**
+- **The prover catches some mutants before the diff can.** Two first-draft mutants (scopes ended in order, pruning skipped) no longer proved, an overflow and an unguarded index, so they never reached the diff. A mutant has to build to test the diff, so each was rewritten in a provable form.
+- **A dump decides what a port must carry.** The HIR dump never printed a function's module or an instance's arguments, so keelc's HIR never kept them, and the KIR's titles needed both.
+
 ## 2026-12-10: site/ is build output, not committed
 **Wave/slice:** none (repository hygiene) · **Author:** Tom Tarpey · **PR:** untrack-site
 

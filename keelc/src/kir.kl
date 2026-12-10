@@ -1,0 +1,1515 @@
+// keelc's KIR (KEEL-137): compiler/own's control-flow graph of each exec function, lowered from the
+// HIR as own::lower lowers it (own.cpp's Lowerer, function for function), and its dump in
+// own::dump's format (`keel check --dump-kir`). An expression is computed into operands, left to
+// right, each part that is not already a place going into a temporary first, so every statement
+// reads places and constants only. Control flow becomes jumps, and every way out of a scope ends
+// the storage of the named locals it declared.
+//
+// A body's lists are runs of its pools: a place's projections in projs, an rvalue's operands and a
+// call's arguments in ops. A run is committed whole, so the runs a nested expression commits on
+// the way never split one. Statements are kept in the order they were made, each with its block,
+// and grouped by block when the body is finished.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use std.mem
+use out.{Out}
+use resolve.{Resolver, Prog, getu, load_program, resolved}
+use check.{Checker, module_name}
+use types.{TypeTable, T_UNIT, T_NEVER, T_REF, T_RANGE, T_ADT, T_BOOL}
+use hir.{
+    Hir,
+    HFunction,
+    Span2,
+    no_run,
+    put_type,
+    bin_word,
+    un_spelling,
+    NONE,
+    NOSYM,
+    E_INT,
+    E_BOOL,
+    E_STR,
+    E_LOCAL,
+    E_ITEM,
+    E_UNARY,
+    E_BINARY,
+    E_CAST,
+    E_CALL,
+    E_IF,
+    E_BLOCK,
+    E_INDEX,
+    E_ARRAY,
+    E_REPEAT,
+    E_LEN,
+    E_BUILTIN,
+    E_STRUCT,
+    E_FIELD,
+    E_VARIANT,
+    E_MATCH,
+    E_OPAQUE,
+    E_TEMP,
+    E_ASM,
+    S_LET,
+    S_ASSIGN,
+    S_EXPR,
+    S_RETURN,
+    S_WHILE,
+    S_BREAK,
+    S_CONTINUE,
+    S_DROP,
+    P_WILDCARD,
+    P_BINDING,
+    P_LITERAL,
+    P_RANGE,
+    P_VARIANT,
+    P_STRUCT,
+    M_EXEC,
+    A_IN,
+    A_INOUT
+}
+use lower.{Lowerer}
+
+// own::ProjKind
+pub const PK_DEREF: u8 = 0
+
+pub const PK_FIELD: u8 = 1
+
+pub const PK_INDEX: u8 = 2
+
+pub const PK_VARIANT_FIELD: u8 = 3
+
+// own::OperandKind
+pub const OK_PLACE: u8 = 0
+
+pub const OK_CONST: u8 = 1
+
+pub const OK_FN: u8 = 2
+
+// own::RvalueKind
+pub const RK_USE: u8 = 0
+
+pub const RK_UNARY: u8 = 1
+
+pub const RK_BINARY: u8 = 2
+
+pub const RK_CAST: u8 = 3
+
+pub const RK_REF: u8 = 4
+
+pub const RK_SLICE: u8 = 5
+
+pub const RK_LEN: u8 = 6
+
+pub const RK_AGGREGATE: u8 = 7
+
+pub const RK_REPEAT: u8 = 8
+
+pub const RK_MATCHES: u8 = 9
+
+pub const RK_OPAQUE: u8 = 10
+
+pub const RK_ASM: u8 = 11
+
+// own::StmtKind
+pub const SK_ASSIGN: u8 = 0
+
+pub const SK_CALL: u8 = 1
+
+pub const SK_LIVE: u8 = 2
+
+pub const SK_DEAD: u8 = 3
+
+pub const SK_DROP: u8 = 4
+
+// own::TermKind
+pub const TK_NONE: u8 = 0
+
+pub const TK_GOTO: u8 = 1
+
+pub const TK_BRANCH: u8 = 2
+
+pub const TK_RETURN: u8 = 3
+
+pub const TK_UNREACHABLE: u8 = 4
+
+const DEPTH: usize = 1000000
+
+const FUEL: usize = 4096
+
+pub struct KLocal {
+    pub name: u32 // NOSYM: the return value or a temporary
+    pub ty: usize
+    pub hir: usize // the HIR local it stands for; NONE
+    pub is_mut: bool
+    pub temp: bool
+}
+
+pub struct Proj {
+    pub kind: u8
+    pub index: u64 // Field, VariantField
+    pub variant: u64 // VariantField
+    pub index_local: usize // Index
+    pub ty: usize // the place's type after it
+}
+
+/// A local and a path into it: projs, into Body.projs.
+pub struct Place {
+    pub local: usize
+    pub projs: Span2
+}
+
+pub struct Operand {
+    pub kind: u8
+    pub place: Place
+    pub constant: usize // Const, Fn: the HIR expression; NONE: `()`
+}
+
+pub struct Rvalue {
+    pub kind: u8
+    pub ty: usize
+    pub ops: Span2 // into Body.ops
+    pub place: Place // Ref, Slice, Len, Matches
+    pub op: u8 // Unary's or Binary's operator
+    pub is_mut: bool
+    pub inclusive: bool
+    pub def: usize // Aggregate: the struct or the variant; NONE for an array
+    pub variant: u64
+    pub pattern: usize // Matches: a HIR pattern
+}
+
+pub struct KStmt {
+    pub kind: u8
+    pub block: usize // made in
+    pub dest: Place
+    pub has_dest: bool
+    pub rv: Rvalue // Assign
+    pub callee: Operand // Call
+    pub args: Span2 // Call: into Body.ops
+    pub local: usize // StorageLive, StorageDead
+}
+
+pub struct Term {
+    pub kind: u8
+    pub cond: Operand
+    pub target: usize
+    pub other: usize
+}
+
+pub struct KBlock {
+    pub term: Term
+    pub stmts: Span2 // into Body.order, once finished
+}
+
+pub struct Body {
+    pub fn_: usize // into Hir.functions
+    pub locals: Vec<KLocal> // _0 the return value, then the parameters, then the rest
+    pub params: Vec<usize>
+    pub blocks: Vec<KBlock> // bb0 the entry
+    pub stmts: Vec<KStmt> // as made
+    pub order: Vec<usize> // stmts, block by block
+    pub projs: Vec<Proj>
+    pub ops: Vec<Operand>
+}
+
+struct Loop {
+    next: usize // continue
+    exit: usize // break
+    depth: usize // scopes open outside the loop
+}
+
+/// An assignment's place, computed once: `p op= v` reads it again.
+struct Saved {
+    e: usize
+    p: Place
+}
+
+fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usize.MAX }
+
+pub fn at_local(l: usize) -> Place = Place { local: l, projs: no_run() }
+
+pub fn of(p: Place) -> Operand = Operand { kind: OK_PLACE, place: p, constant: NONE }
+
+/// `()`: what a unit expression gives.
+pub fn unit_value() -> Operand = Operand { kind: OK_CONST, place: at_local(0), constant: NONE }
+
+fn constant(e: usize, kind: u8) -> Operand = Operand { kind: kind, place: at_local(0), constant: e }
+
+pub fn blank_rvalue(kind: u8, ty: usize) -> Rvalue = Rvalue {
+    kind: kind,
+    ty: ty,
+    ops: no_run(),
+    place: at_local(0),
+    op: 0,
+    is_mut: false,
+    inclusive: false,
+    def: NONE,
+    variant: 0,
+    pattern: NONE
+}
+
+fn term(kind: u8, cond: Operand, target: usize, other: usize) -> Term =
+    Term { kind: kind, cond: cond, target: target, other: other }
+
+fn blank_stmt(kind: u8) -> KStmt = KStmt {
+    kind: kind,
+    block: 0,
+    dest: at_local(0),
+    has_dest: true,
+    rv: blank_rvalue(RK_USE, NONE),
+    callee: unit_value(),
+    args: no_run(),
+    local: 0
+}
+
+fn blank_local(ty: usize) -> KLocal =
+    KLocal { name: NOSYM, ty: ty, hir: NONE, is_mut: false, temp: false }
+
+impl Body {
+    pub fn new(f: usize) -> Body = Body {
+        fn_: f,
+        locals: Vec.new(),
+        params: Vec.new(),
+        blocks: Vec.new(),
+        stmts: Vec.new(),
+        order: Vec.new(),
+        projs: Vec.new(),
+        ops: Vec.new()
+    }
+
+    pub fn local(&self, i: usize) -> KLocal =
+        if i < self.locals.len() { *self.locals.get(i) } else { blank_local(NONE) }
+
+    pub fn proj(
+        &self,
+        i: usize
+    ) -> Proj = if i < self.projs.len() { *self.projs.get(i) } else { Proj { kind: PK_DEREF, index: 0, variant: 0, index_local: 0, ty: NONE } }
+
+    pub fn op(&self, i: usize) -> Operand =
+        if i < self.ops.len() { *self.ops.get(i) } else { unit_value() }
+
+    pub fn stmt(&self, i: usize) -> KStmt =
+        if i < self.stmts.len() { *self.stmts.get(i) } else { blank_stmt(SK_DEAD) }
+
+    pub fn block(
+        &self,
+        i: usize
+    ) -> KBlock = if i < self.blocks.len() { *self.blocks.get(i) } else { KBlock { term: term(TK_NONE, unit_value(), 0, 0), stmts: no_run() } }
+
+    /// The statement at position i of a finished block's run.
+    pub fn stmt_of(&self, b: KBlock, i: usize) -> KStmt =
+        self.stmt(getu(&self.order, add(b.stmts.lo, i)))
+}
+
+/// The lowering of one function (own.cpp's Lowerer).
+pub struct Kir {
+    pub b: Body
+    f: HFunction
+    cur: usize
+    dead: bool // the current block is reached by no jump yet (after a return, ...)
+    local_of: Vec<usize> // by HIR local: its KIR local; NONE
+    touched: Vec<usize> // the HIR locals local_of maps
+    scope_locals: Vec<usize> // the named locals of each enclosing block, innermost last
+    scope_starts: Vec<usize> // each scope's first in scope_locals
+    loops: Vec<Loop>
+    saved: Vec<Saved>
+    spare: Vec<usize> // begun by terminate(): unterminated ones are unreachable
+}
+
+fn is_unit(t: &TypeTable, ty: usize) -> bool {
+    let k = t.kind(ty)
+    k == T_UNIT || k == T_NEVER
+}
+
+impl Kir {
+    pub fn new() -> Kir = Kir {
+        b: Body.new(NONE),
+        f: HFunction {
+            def: NONE,
+            name: NOSYM,
+            test_name: NOSYM,
+            mode: M_EXEC,
+            params: no_run(),
+            ret: 0,
+            reqs: no_run(),
+            enss: no_run(),
+            decs: no_run(),
+            body: NONE
+        },
+        cur: 0,
+        dead: false,
+        local_of: Vec.new(),
+        touched: Vec.new(),
+        scope_locals: Vec.new(),
+        scope_starts: Vec.new(),
+        loops: Vec.new(),
+        saved: Vec.new(),
+        spare: Vec.new()
+    }
+
+    /// The KIR of function fi: lowered, unreachable blocks dropped, the rest renumbered (run()).
+    pub fn lower(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, fi: usize) -> Body {
+        self.b = Body.new(fi)
+        self.f = if fi < h.functions.len() { *h.functions.get(fi) } else { self.f }
+        self.cur = 0
+        self.dead = false
+        self.loops = Vec.new()
+        self.saved = Vec.new()
+        self.spare = Vec.new()
+        self.scope_locals = Vec.new()
+        self.scope_starts = Vec.new()
+        self.grow_locals(a, h.locals.len())
+        let _ = self.b.locals.push(a, blank_local(self.f.ret))
+        for i in 0..self.f.params.n {
+            let p = getu(&h.binder_ids, add(self.f.params.lo, i))
+            let k = self.named(a, h, p)
+            let _ = self.b.params.push(a, k)
+        }
+        self.cur = self.new_block(a)
+        self.open(a)
+        if self.f.body != NONE {
+            let v = self.value(a, h, t, self.f.body, DEPTH)
+            if !is_unit(t, self.f.ret) && !self.dead { self.assign_use(a, at_local(0), v) }
+        }
+        self.exit_scopes(a, 0)
+        self.terminate(a, term(TK_RETURN, unit_value(), 0, 0))
+        let _ = self.b.blocks.pop() // the one terminate() began: nothing follows the last return
+        let _ = self.spare.pop()
+        self.unreachable_spares()
+        self.forget_locals()
+        self.finish(a)
+        mem.replace(&mut self.b, Body.new(NONE))
+    }
+
+    /// local_of covers every HIR local: n of them.
+    fn grow_locals(&mut self, a: &mut SysAlloc, n: usize) {
+        var budget = n
+        while self.local_of.len() < n && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            if !self.local_of.push(a, NONE).is_ok() { return }
+        }
+    }
+
+    /// The blocks begun after a return, a break or a call that never returns, which no jump
+    /// reached: nothing runs there.
+    fn unreachable_spares(&mut self) {
+        let n = self.spare.len()
+        for i in 0..n {
+            let s = getu(&self.spare, i)
+            if s < self.b.blocks.len() {
+                var k = *self.b.blocks.get(s)
+                if k.term.kind == TK_NONE {
+                    k.term.kind = TK_UNREACHABLE
+                    self.b.blocks.set(s, k)
+                }
+            }
+        }
+    }
+
+    /// local_of back to NONE everywhere, for the next body.
+    fn forget_locals(&mut self) {
+        let n = self.touched.len()
+        for i in 0..n {
+            let l = getu(&self.touched, i)
+            if l < self.local_of.len() { self.local_of.set(l, NONE) }
+        }
+        self.touched = Vec.new()
+    }
+
+    /// Groups the statements by block, then keeps only the blocks reachable from bb0, in their
+    /// order, renumbered (prune()): dead code is not checked, and the dump stays readable.
+    fn finish(&mut self, a: &mut SysAlloc) {
+        let nb = self.b.blocks.len()
+        var count: Vec<usize> = Vec.new()
+        var seen: Vec<bool> = Vec.new()
+        for _i in 0..nb {
+            let _ = count.push(a, 0)
+            let _ = seen.push(a, false)
+        }
+        for i in 0..self.b.stmts.len() {
+            let k = self.b.stmts.get(i).block
+            if k < count.len() {
+                let c = *count.get(k)
+                count.set(k, add(c, 1))
+            }
+        }
+        var start: Vec<usize> = Vec.new()
+        var next: Vec<usize> = Vec.new()
+        var at: usize = 0
+        for i in 0..count.len() {
+            let _ = start.push(a, at)
+            let _ = next.push(a, at)
+            at = add(at, *count.get(i))
+        }
+        var order: Vec<usize> = Vec.new()
+        for _i in 0..self.b.stmts.len() { let _ = order.push(a, 0) }
+        for i in 0..self.b.stmts.len() {
+            let k = self.b.stmts.get(i).block
+            if k < next.len() {
+                let j = *next.get(k)
+                if j < order.len() { order.set(j, i) }
+                next.set(k, add(j, 1))
+            }
+        }
+        self.b.order = order
+        // reachable from bb0
+        var work: Vec<usize> = Vec.new()
+        if nb > 0 && seen.len() > 0 {
+            seen.set(0, true)
+            let _ = work.push(a, 0)
+        }
+        var budget = add(nb, 1)
+        while work.len() > 0 && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            let w = match work.pop() {
+                Some(x) => x
+                None => 0
+            }
+            let tm = self.b.block(w).term
+            if tm.kind == TK_GOTO || tm.kind == TK_BRANCH {
+                if tm.target < seen.len() && ! *seen.get(tm.target) {
+                    seen.set(tm.target, true)
+                    let _ = work.push(a, tm.target)
+                }
+            }
+            if tm.kind == TK_BRANCH {
+                if tm.other < seen.len() && ! *seen.get(tm.other) {
+                    seen.set(tm.other, true)
+                    let _ = work.push(a, tm.other)
+                }
+            }
+        }
+        var renumber: Vec<usize> = Vec.new()
+        var n: usize = 0
+        for i in 0..seen.len() {
+            let _ = renumber.push(a, n)
+            if *seen.get(i) { n = add(n, 1) }
+        }
+        var kept: Vec<KBlock> = Vec.new()
+        for i in 0..seen.len() {
+            if *seen.get(i) {
+                var k = self.b.block(i)
+                k.term.target = getu(&renumber, k.term.target)
+                k.term.other = getu(&renumber, k.term.other)
+                k.stmts = Span2 { lo: getu(&start, i), n: getu(&count, i) }
+                let _ = kept.push(a, k)
+            }
+        }
+        self.b.blocks = kept
+    }
+
+    // ---- Locals, blocks, statements
+
+    /// The KIR local of a HIR local, made on first sight.
+    fn named(&mut self, a: &mut SysAlloc, h: &Hir, id: usize) -> usize {
+        let known = getu(&self.local_of, id)
+        if known != NONE { return known }
+        let l = h.local(id)
+        let n = self.b.locals.len()
+        let _ = self.b.locals.push(
+            a,
+            KLocal { name: l.name, ty: l.ty, hir: id, is_mut: l.is_mut, temp: false }
+        )
+        if id < self.local_of.len() {
+            self.local_of.set(id, n)
+            let _ = self.touched.push(a, id)
+        }
+        n
+    }
+
+    fn temp(&mut self, a: &mut SysAlloc, ty: usize) -> usize {
+        let n = self.b.locals.len()
+        let _ = self.b.locals.push(
+            a,
+            KLocal { name: NOSYM, ty: ty, hir: NONE, is_mut: false, temp: true }
+        )
+        n
+    }
+
+    fn new_block(&mut self, a: &mut SysAlloc) -> usize {
+        let n = self.b.blocks.len()
+        let _ = self.b.blocks.push(
+            a,
+            KBlock { term: term(TK_NONE, unit_value(), 0, 0), stmts: no_run() }
+        )
+        n
+    }
+
+    fn push(&mut self, a: &mut SysAlloc, s0: KStmt) {
+        var s = s0
+        s.block = self.cur
+        let _ = self.b.stmts.push(a, s)
+    }
+
+    fn assign(&mut self, a: &mut SysAlloc, dest: Place, rv: Rvalue) {
+        var s = blank_stmt(SK_ASSIGN)
+        s.dest = dest
+        s.rv = rv
+        self.push(a, s)
+    }
+
+    /// dest = v.
+    fn assign_use(&mut self, a: &mut SysAlloc, dest: Place, v: Operand) {
+        var r = blank_rvalue(RK_USE, NONE)
+        let lo = self.b.ops.len()
+        let _ = self.b.ops.push(a, v)
+        r.ops = Span2 { lo: lo, n: 1 }
+        self.assign(a, dest, r)
+    }
+
+    fn storage(&mut self, a: &mut SysAlloc, kind: u8, l: usize) {
+        var s = blank_stmt(kind)
+        s.local = l
+        s.has_dest = false
+        self.push(a, s)
+    }
+
+    /// Ends the current block; what follows goes into a new one, unreachable until a jump names
+    /// it.
+    fn terminate(&mut self, a: &mut SysAlloc, tm: Term) {
+        if self.cur < self.b.blocks.len() {
+            var k = *self.b.blocks.get(self.cur)
+            k.term = tm
+            self.b.blocks.set(self.cur, k)
+        }
+        self.cur = self.new_block(a)
+        let _ = self.spare.push(a, self.cur)
+        self.dead = true
+    }
+
+    fn go(&mut self, a: &mut SysAlloc, to: usize) {
+        self.terminate(a, term(TK_GOTO, unit_value(), to, 0))
+    }
+
+    fn enter(&mut self, b: usize) {
+        self.cur = b
+        self.dead = false
+    }
+
+    /// A jump from the current block, then carry on in b.
+    fn flow_into(&mut self, a: &mut SysAlloc, b: usize) {
+        self.go(a, b)
+        self.enter(b)
+    }
+
+    fn open(&mut self, a: &mut SysAlloc) {
+        let _ = self.scope_starts.push(a, self.scope_locals.len())
+    }
+
+    fn close(&mut self) {
+        let s = match self.scope_starts.pop() {
+            Some(x) => x
+            None => 0
+        }
+        var budget = self.scope_locals.len()
+        while self.scope_locals.len() > s && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            let _ = self.scope_locals.pop()
+        }
+    }
+
+    /// The scopes open now, less one: the current scope's number.
+    fn depth(&self) -> usize =
+        if self.scope_starts.len() > 0 { self.scope_starts.len() - 1 } else { 0 }
+
+    /// StorageDead, innermost first, for every scope from number depth in: a way out of them.
+    fn exit_scopes(&mut self, a: &mut SysAlloc, depth: usize) {
+        let from = getu(&self.scope_starts, depth)
+        if from == NONE { return }
+        var i = self.scope_locals.len()
+        while i > from
+            decreases i
+        {
+            i = i - 1
+            let l = getu(&self.scope_locals, i)
+            self.storage(a, SK_DEAD, l)
+        }
+    }
+
+    /// p with one more projection: a run of its own at the end of the pool.
+    fn extend(&mut self, a: &mut SysAlloc, p: Place, x: Proj) -> Place {
+        let lo = self.b.projs.len()
+        for i in 0..p.projs.n {
+            let q = self.b.proj(add(p.projs.lo, i))
+            let _ = self.b.projs.push(a, q)
+        }
+        let _ = self.b.projs.push(a, x)
+        Place { local: p.local, projs: Span2 { lo: lo, n: add(p.projs.n, 1) } }
+    }
+
+    fn commit(&mut self, a: &mut SysAlloc, v: &Vec<Operand>) -> Span2 {
+        let lo = self.b.ops.len()
+        for i in 0..v.len() { let _ = self.b.ops.push(a, *v.get(i)) }
+        Span2 { lo: lo, n: v.len() }
+    }
+
+    // ---- Operands
+
+    fn is_const(h: &Hir, d: usize) -> bool {
+        for i in 0..h.consts.len() { if h.consts.get(i).def == d { return true } }
+        false
+    }
+
+    /// Is e a place expression (it names memory rather than computing a value)?
+    fn is_place(h: &Hir, t: &TypeTable, e: usize) -> bool {
+        let x = h.expr(e)
+        let k = x.kind
+        if k == E_LOCAL || k == E_FIELD || k == E_TEMP { return true }
+        if k == E_INDEX { return t.kind(h.expr(h.kid(e, 1)).ty) != T_RANGE }
+        k == E_UNARY && x.op == 2
+    }
+
+    /// The place an expression names, computing what it needs (an index, a base that is a value)
+    /// first.
+    fn place(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Place
+        decreases dp
+    {
+        if dp == 0 { return at_local(0) }
+        for i in 0..self.saved.len() {
+            let s = *self.saved.get(i)
+            if s.e == e { return s.p } // `p op= v` reads the place its assignment computed
+        }
+        let x = h.expr(e)
+        let k = x.kind
+        if k == E_LOCAL { return at_local(self.named(a, h, x.local)) }
+        if k == E_TEMP { // drop elaboration's temporary: a local it is stored in
+            let v = self.value(a, h, t, h.kid(e, 0), dp - 1)
+            let tl = self.named(a, h, x.local)
+            if !self.dead { self.assign_use(a, at_local(tl), v) }
+            return at_local(tl)
+        }
+        if k == E_FIELD {
+            let p = self.through_refs(a, h, t, h.kid(e, 0), dp - 1)
+            return self.extend(
+                a,
+                p,
+                Proj { kind: PK_FIELD, index: x.value, variant: 0, index_local: 0, ty: x.ty }
+            )
+        }
+        if k == E_INDEX {
+            let p = self.through_refs(a, h, t, h.kid(e, 0), dp - 1)
+            let i = self.into_local(a, h, t, h.kid(e, 1), dp - 1)
+            return self.extend(
+                a,
+                p,
+                Proj { kind: PK_INDEX, index: 0, variant: 0, index_local: i, ty: x.ty }
+            )
+        }
+        if k == E_UNARY && x.op == 2 { // *p
+            let p = self.base(a, h, t, h.kid(e, 0), dp - 1)
+            return self.extend(
+                a,
+                p,
+                Proj { kind: PK_DEREF, index: 0, variant: 0, index_local: 0, ty: x.ty }
+            )
+        }
+        at_local(self.into_local(a, h, t, e, dp - 1)) // a value, as a place: its temporary
+    }
+
+    /// The base of a projection: a place, or a value put in a temporary.
+    fn base(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Place
+        decreases dp
+    {
+        if dp == 0 { return at_local(0) }
+        if Kir.is_place(
+            h,
+            t,
+            e
+        ) { self.place(a, h, t, e, dp - 1) } else { at_local(self.into_local(a, h, t, e, dp - 1)) }
+    }
+
+    /// A base read through as many references as its type has (`self.len` with `self: &Ring`).
+    fn through_refs(
+        &mut self,
+        a: &mut SysAlloc,
+        h: &Hir,
+        t: &TypeTable,
+        e: usize,
+        dp: usize
+    ) -> Place
+        decreases dp
+    {
+        if dp == 0 { return at_local(0) }
+        var p = self.base(a, h, t, e, dp - 1)
+        var ty = h.expr(e).ty
+        var budget = t.len()
+        while t.kind(ty) == T_REF && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            ty = t.part(ty, 0)
+            p = self.extend(
+                a,
+                p,
+                Proj { kind: PK_DEREF, index: 0, variant: 0, index_local: 0, ty: ty }
+            )
+        }
+        p
+    }
+
+    /// e's value in a local of its own (an index must be a local), unless it already is one.
+    fn into_local(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> usize
+        decreases dp
+    {
+        if dp == 0 { return 0 }
+        let x = h.expr(e)
+        if x.kind == E_LOCAL { return self.named(a, h, x.local) }
+        let v = self.value(a, h, t, e, dp - 1)
+        if v.kind == OK_PLACE && v.place.projs.n == 0 { return v.place.local }
+        let tl = self.temp(a, x.ty)
+        self.assign_use(a, at_local(tl), v)
+        tl
+    }
+
+    /// e as an operand: a place read, a constant, or a temporary holding what it computes. A
+    /// unit value is a constant of nothing (its parts still run).
+    fn value(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
+        decreases dp
+    {
+        if dp == 0 { return unit_value() }
+        if Kir.is_place(h, t, e) { return of(self.place(a, h, t, e, dp - 1)) }
+        let x = h.expr(e)
+        let k = x.kind
+        if k == E_INT || k == E_BOOL || k == E_STR { return constant(e, OK_CONST) }
+        if k == E_ITEM { return constant(e, if Kir.is_const(h, x.def) { OK_CONST } else { OK_FN }) }
+        if k == E_BUILTIN { return constant(e, OK_FN) }
+        if k == E_CALL { return self.call(a, h, t, e, dp - 1) }
+        if k == E_IF { return self.if_expr(a, h, t, e, dp - 1) }
+        if k == E_BLOCK { return self.block(a, h, t, e, dp - 1) }
+        if k == E_MATCH { return self.match_(a, h, t, e, dp - 1) }
+        if k == E_ASM { return self.asm_expr(a, h, t, e, dp - 1) }
+        if k == E_BINARY && (x.op == 3 || x.op == 2) { return self.junction(a, h, t, e, dp - 1) }
+        let rv = self.rvalue(a, h, t, e, dp - 1)
+        let tl = self.temp(a, x.ty)
+        self.assign(a, at_local(tl), rv)
+        of(at_local(tl))
+    }
+
+    /// keel-trusted(7) INLINE ASSEMBLY: the asm reads its ins (and its inouts' places), then
+    /// each out or inout place is assigned what it computed.
+    fn asm_expr(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
+        decreases dp
+    {
+        if dp == 0 { return unit_value() }
+        let x = h.expr(e)
+        var ops: Vec<Operand> = Vec.new()
+        var outs: Vec<Place> = Vec.new()
+        var out_types: Vec<usize> = Vec.new()
+        for i in 0..x.kids.n {
+            let v = h.kid(e, i)
+            let d = h.dir(e, i)
+            if d == A_IN {
+                let o = self.value(a, h, t, v, dp - 1)
+                let _ = ops.push(a, o)
+                continue
+            }
+            let p = self.place(a, h, t, v, dp - 1)
+            if d == A_INOUT { let _ = ops.push(a, of(p)) }
+            let _ = outs.push(a, p)
+            let _ = out_types.push(a, h.expr(v).ty)
+        }
+        var run = blank_rvalue(RK_ASM, x.ty)
+        run.ops = self.commit(a, &ops)
+        let tl = self.temp(a, x.ty)
+        self.assign(a, at_local(tl), run)
+        for i in 0..outs.len() {
+            let p = *outs.get(i)
+            self.assign(a, p, blank_rvalue(RK_ASM, getu(&out_types, i)))
+        }
+        of(at_local(tl))
+    }
+
+    /// An expression that computes a value without control flow.
+    fn rvalue(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Rvalue
+        decreases dp
+    {
+        let x = h.expr(e)
+        var r = blank_rvalue(RK_USE, x.ty)
+        if dp == 0 { return r }
+        let k = x.kind
+        var ops: Vec<Operand> = Vec.new()
+        if k == E_UNARY {
+            if x.op == 3 || x.op == 4 { return self.reference(a, h, t, e, dp - 1) }
+            r.kind = RK_UNARY
+            r.op = x.op
+            let o = self.value(a, h, t, h.kid(e, 0), dp - 1)
+            let _ = ops.push(a, o)
+        } else if k == E_BINARY {
+            r.kind = RK_BINARY
+            r.op = x.op
+            let o0 = self.value(a, h, t, h.kid(e, 0), dp - 1)
+            let _ = ops.push(a, o0)
+            let o1 = self.value(a, h, t, h.kid(e, 1), dp - 1)
+            let _ = ops.push(a, o1)
+        } else if k == E_CAST {
+            r.kind = RK_CAST
+            let o = self.value(a, h, t, h.kid(e, 0), dp - 1)
+            let _ = ops.push(a, o)
+        } else if k == E_LEN {
+            r.kind = RK_LEN
+            r.place = self.through_refs(a, h, t, h.kid(e, 0), dp - 1)
+        } else if k == E_INDEX { // a slicing without a `&` (its type is a reference)
+            return self.slice(a, h, t, e, false, dp - 1)
+        } else if k == E_STRUCT || k == E_VARIANT || k == E_ARRAY {
+            r.kind = RK_AGGREGATE
+            r.def = x.def
+            r.variant = x.value
+            for i in 0..x.kids.n {
+                let o = self.value(a, h, t, h.kid(e, i), dp - 1)
+                let _ = ops.push(a, o)
+            }
+        } else if k == E_REPEAT {
+            r.kind = RK_REPEAT
+            let o = self.value(a, h, t, h.kid(e, 0), dp - 1)
+            let _ = ops.push(a, o)
+        } else if k == E_OPAQUE { r.kind = RK_OPAQUE }
+        r.ops = self.commit(a, &ops)
+        r
+    }
+
+    /// `&x`, `&mut x`; `&a[i..j]` is a slicing.
+    fn reference(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Rvalue
+        decreases dp
+    {
+        let x = h.expr(e)
+        var r = blank_rvalue(RK_REF, x.ty)
+        if dp == 0 { return r }
+        let kid = h.kid(e, 0)
+        let is_mut = x.op == 4
+        if h.expr(kid).kind == E_INDEX && t.kind(h.expr(h.kid(kid, 1)).ty) == T_RANGE {
+            var s = self.slice(a, h, t, kid, is_mut, dp - 1)
+            s.ty = x.ty
+            return s
+        }
+        r.is_mut = is_mut
+        r.place = self.base(a, h, t, kid, dp - 1)
+        r
+    }
+
+    fn slice(
+        &mut self,
+        a: &mut SysAlloc,
+        h: &Hir,
+        t: &TypeTable,
+        e: usize,
+        is_mut: bool,
+        dp: usize
+    ) -> Rvalue
+        decreases dp
+    {
+        var r = blank_rvalue(RK_SLICE, h.expr(e).ty)
+        if dp == 0 { return r }
+        r.is_mut = is_mut
+        r.place = self.through_refs(a, h, t, h.kid(e, 0), dp - 1)
+        let range = h.kid(e, 1)
+        let rx = h.expr(range)
+        if rx.kind == E_BINARY {
+            r.inclusive = rx.op == 16
+            var ops: Vec<Operand> = Vec.new()
+            let lo = self.value(a, h, t, h.kid(range, 0), dp - 1)
+            let _ = ops.push(a, lo)
+            let hi = self.value(a, h, t, h.kid(range, 1), dp - 1)
+            let _ = ops.push(a, hi)
+            r.ops = self.commit(a, &ops)
+        }
+        r
+    }
+
+    fn call(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
+        decreases dp
+    {
+        if dp == 0 { return unit_value() }
+        let x = h.expr(e)
+        var s = blank_stmt(SK_CALL)
+        s.callee = self.value(a, h, t, h.kid(e, 0), dp - 1)
+        var args: Vec<Operand> = Vec.new()
+        for i in 1..x.kids.n {
+            let o = self.value(a, h, t, h.kid(e, i), dp - 1)
+            let _ = args.push(a, o)
+        }
+        s.args = self.commit(a, &args)
+        var res = unit_value()
+        if is_unit(t, x.ty) { s.has_dest = false } else {
+            let tl = self.temp(a, x.ty)
+            s.dest = at_local(tl)
+            res = of(at_local(tl))
+        }
+        self.push(a, s)
+        if t.kind(x.ty) == T_NEVER { self.terminate(a, term(TK_UNREACHABLE, unit_value(), 0, 0)) } // panic(), a fn -> never
+        res
+    }
+
+    /// A value made on more than one path goes into one temporary (none for unit).
+    fn result_place(&mut self, a: &mut SysAlloc, t: &TypeTable, ty: usize) -> Place =
+        if is_unit(t, ty) { at_local(0) } else { at_local(self.temp(a, ty)) }
+
+    fn into(
+        &mut self,
+        a: &mut SysAlloc,
+        h: &Hir,
+        t: &TypeTable,
+        dest: Place,
+        ty: usize,
+        e: usize,
+        dp: usize
+    )
+        decreases dp
+    {
+        if dp == 0 { return }
+        let v = self.value(a, h, t, e, dp - 1)
+        if !is_unit(t, ty) && !self.dead { self.assign_use(a, dest, v) }
+    }
+
+    fn if_expr(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
+        decreases dp
+    {
+        if dp == 0 { return unit_value() }
+        let x = h.expr(e)
+        let dest = self.result_place(a, t, x.ty)
+        let c = self.value(a, h, t, h.kid(e, 0), dp - 1)
+        let then = self.new_block(a)
+        let other = self.new_block(a)
+        let join = self.new_block(a)
+        self.terminate(a, term(TK_BRANCH, c, then, other))
+        self.enter(then)
+        self.into(a, h, t, dest, x.ty, h.kid(e, 1), dp - 1)
+        self.go(a, join)
+        self.enter(other)
+        if x.kids.n > 2 { self.into(a, h, t, dest, x.ty, h.kid(e, 2), dp - 1) }
+        self.flow_into(a, join)
+        if is_unit(t, x.ty) { unit_value() } else { of(dest) }
+    }
+
+    /// a && b, a || b: b only when it decides.
+    fn junction(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
+        decreases dp
+    {
+        if dp == 0 { return unit_value() }
+        let x = h.expr(e)
+        let is_and = x.op == 3
+        let dest = at_local(self.temp(a, x.ty))
+        let v = self.value(a, h, t, h.kid(e, 0), dp - 1)
+        self.assign_use(a, dest, v)
+        let rhs = self.new_block(a)
+        let join = self.new_block(a)
+        self.terminate(
+            a,
+            term(
+                TK_BRANCH,
+                of(dest),
+                if is_and { rhs } else { join },
+                if is_and { join } else { rhs }
+            )
+        )
+        self.enter(rhs)
+        self.into(a, h, t, dest, x.ty, h.kid(e, 1), dp - 1)
+        self.flow_into(a, join)
+        of(dest)
+    }
+
+    fn block(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
+        decreases dp
+    {
+        if dp == 0 { return unit_value() }
+        let x = h.expr(e)
+        self.open(a)
+        let depth = self.depth()
+        for i in 0..x.stmts.n { self.stmt(a, h, t, getu(&h.stmt_ids, add(x.stmts.lo, i)), dp - 1) }
+        var v = unit_value()
+        if x.kids.n > 0 {
+            v = self.value(a, h, t, h.kid(e, 0), dp - 1)
+            // the value outlives the block's locals: keep it in a temporary first
+            if v.kind == OK_PLACE && !is_unit(t, x.ty) && !self.b.local(v.place.local).temp {
+                let tl = self.temp(a, x.ty)
+                self.assign_use(a, at_local(tl), v)
+                v = of(at_local(tl))
+            }
+        }
+        self.exit_scopes(a, depth)
+        self.close()
+        v
+    }
+
+    /// match: the subject's place, then each arm in turn: test the pattern, bind, test the
+    /// guard, run the body. Past the last arm is unreachable (the arms are exhaustive, T0005).
+    fn match_(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, e: usize, dp: usize) -> Operand
+        decreases dp
+    {
+        if dp == 0 { return unit_value() }
+        let x = h.expr(e)
+        let dest = self.result_place(a, t, x.ty)
+        let subject = self.through_refs(a, h, t, h.kid(e, 0), dp - 1)
+        let join = self.new_block(a)
+        for i in 0..x.arms.n {
+            let arm = h.arm(add(x.arms.lo, i))
+            let tl = self.temp(a, t.boolean)
+            var probe = blank_rvalue(RK_MATCHES, t.boolean)
+            probe.place = subject
+            probe.pattern = arm.pattern
+            self.assign(a, at_local(tl), probe)
+            let hit = self.new_block(a)
+            let next = self.new_block(a)
+            self.terminate(a, term(TK_BRANCH, of(at_local(tl)), hit, next))
+            self.enter(hit)
+            self.open(a)
+            let depth = self.depth()
+            self.bind(a, h, arm.pattern, subject, dp - 1)
+            if arm.guard != NONE {
+                let g = self.value(a, h, t, arm.guard, dp - 1)
+                let body = self.new_block(a)
+                let miss = self.new_block(a)
+                self.terminate(a, term(TK_BRANCH, g, body, miss))
+                self.enter(miss) // the guard failed: leave the arm's bindings, try the next arm
+                self.exit_scopes(a, depth)
+                self.go(a, next)
+                self.enter(body)
+            }
+            self.into(a, h, t, dest, x.ty, arm.body, dp - 1)
+            self.exit_scopes(a, depth)
+            self.close()
+            self.go(a, join)
+            self.enter(next)
+        }
+        self.terminate(a, term(TK_UNREACHABLE, unit_value(), 0, 0))
+        self.enter(join)
+        if is_unit(t, x.ty) { unit_value() } else { of(dest) }
+    }
+
+    /// A pattern's bindings, each read from its part of at (the pattern matched: Matches).
+    fn bind(&mut self, a: &mut SysAlloc, h: &Hir, p: usize, at: Place, dp: usize)
+        decreases dp
+    {
+        if dp == 0 { return }
+        let x = h.pattern(p)
+        if x.kind == P_BINDING {
+            let l = self.named(a, h, x.local)
+            self.storage(a, SK_LIVE, l)
+            let _ = self.scope_locals.push(a, l)
+            self.assign_use(a, at_local(l), of(at))
+        } else if x.kind == P_VARIANT || x.kind == P_STRUCT {
+            for i in 0..x.kids.n {
+                let kp = getu(&h.pattern_ids, add(x.kids.lo, i))
+                let pj = if x.kind == P_VARIANT { Proj { kind: PK_VARIANT_FIELD, index: i as u64, variant: x.index as u64, index_local: 0, ty: h.pattern(kp).ty } } else { Proj { kind: PK_FIELD, index: i as u64, variant: 0, index_local: 0, ty: h.pattern(kp).ty } }
+                let sub = self.extend(a, at, pj)
+                self.bind(a, h, kp, sub, dp - 1)
+            }
+        }
+    }
+
+    // ---- Statements
+
+    fn stmt(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, si: usize, dp: usize)
+        decreases dp
+    {
+        if dp == 0 { return }
+        let s = h.stmt(si)
+        if s.mode != M_EXEC { return } // a lemma called as a statement: proof only
+        let k = s.kind
+        if k == S_LET {
+            let l = h.local(s.local)
+            if l.mode != M_EXEC { return } // a ghost let
+            var v = unit_value()
+            if s.value != NONE { v = self.value(a, h, t, s.value, dp - 1) } // before the local's scope: `let x = x + 1`
+            let kl = self.named(a, h, s.local)
+            self.storage(a, SK_LIVE, kl)
+            let _ = self.scope_locals.push(a, kl)
+            if s.value != NONE &&
+                !is_unit(t, l.ty) &&
+                !self.dead { self.assign_use(a, at_local(kl), v) }
+        } else if k == S_ASSIGN {
+            // The place first, once; the value's left kid for `op=` is the same node.
+            let p = self.place(a, h, t, s.place, dp - 1)
+            let _ = self.saved.push(a, Saved { e: s.place, p: p })
+            let v = self.value(a, h, t, s.value, dp - 1)
+            let _ = self.saved.pop()
+            if !self.dead { self.assign_use(a, p, v) }
+        } else if k == S_EXPR { if s.value != NONE { let _ = self.value(a, h, t, s.value, dp - 1) } } else if k == S_RETURN {
+            if s.value != NONE {
+                let v = self.value(a, h, t, s.value, dp - 1)
+                if !is_unit(t, self.f.ret) && !self.dead { self.assign_use(a, at_local(0), v) }
+            }
+            self.exit_scopes(a, 0)
+            self.terminate(a, term(TK_RETURN, unit_value(), 0, 0))
+        } else if k == S_WHILE { self.loop_(a, h, t, si, dp - 1) } else if k == S_BREAK ||
+            k == S_CONTINUE {
+            let n = self.loops.len()
+            if n == 0 { return } // the type checker reports it
+            let l = *self.loops.get(n - 1)
+            self.exit_scopes(a, l.depth)
+            self.go(a, if k == S_BREAK { l.exit } else { l.next })
+        } else if k == S_DROP { self.drop_(a, h, t, si, dp - 1) }
+    }
+
+    /// A drop (KEEL-073); one with a flag runs only when the flag is true.
+    fn drop_(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, si: usize, dp: usize)
+        decreases dp
+    {
+        if dp == 0 { return }
+        let s = h.stmt(si)
+        let p = self.place(a, h, t, s.place, dp - 1)
+        if self.dead { return }
+        var d = blank_stmt(SK_DROP)
+        d.dest = p
+        if s.local == NONE {
+            self.push(a, d)
+            return
+        }
+        let run = self.new_block(a)
+        let after = self.new_block(a)
+        let flag = of(at_local(self.named(a, h, s.local)))
+        self.terminate(a, term(TK_BRANCH, flag, run, after))
+        self.enter(run)
+        self.push(a, d)
+        self.flow_into(a, after)
+    }
+
+    /// while c { body } (a `for`, with its step): head tests c, the body runs, the step runs
+    /// after it and after each `continue`, then back to head.
+    fn loop_(&mut self, a: &mut SysAlloc, h: &Hir, t: &TypeTable, si: usize, dp: usize)
+        decreases dp
+    {
+        if dp == 0 { return }
+        let s = h.stmt(si)
+        let head = self.new_block(a)
+        let body = self.new_block(a)
+        let step = self.new_block(a)
+        let exit = self.new_block(a)
+        self.flow_into(a, head)
+        let c = self.value(a, h, t, s.value, dp - 1)
+        self.terminate(a, term(TK_BRANCH, c, body, exit))
+        self.enter(body)
+        let _ = self.loops.push(a, Loop { next: step, exit: exit, depth: self.scope_starts.len() })
+        if s.body != NONE { let _ = self.value(a, h, t, s.body, dp - 1) }
+        let _ = self.loops.pop()
+        self.flow_into(a, step)
+        if s.step != NONE { self.stmt(a, h, t, s.step, dp - 1) }
+        self.go(a, head)
+        self.enter(exit)
+    }
+}
+
+// ---- The dump (own::dump)
+
+/// The dumper: what titles, constants and types are printed from.
+pub struct KDump {
+    pub o: Out
+}
+
+fn put_number(a: &mut SysAlloc, o: &mut Out, v: u64, negative: bool) {
+    if negative { o.text(a, "-") }
+    o.number(a, v)
+}
+
+impl KDump {
+    /// One body: its title and signature, its locals, its blocks (Dumper::body).
+    pub fn body(a: &mut SysAlloc, o: &mut Out, b: &Body, l: &Lowerer, p: &Prog) {
+        let h = &l.h
+        let f = if b.fn_ < h.functions.len() { *h.functions.get(b.fn_) } else { return }
+        o.text(a, "fn ")
+        KDump.title(a, o, f, l, p)
+        o.text(a, "(")
+        for i in 0..b.params.len() {
+            o.text(a, if i == 0 { "_" } else { ", _" })
+            o.number(a, *b.params.get(i) as u64)
+        }
+        o.text(a, ") -> ")
+        put_type(a, o, &l.c.t, &l.c.r, b.local(0).ty, FUEL)
+        o.text(a, " {\n")
+        for i in 0..b.locals.len() {
+            let k = *b.locals.get(i)
+            o.text(a, if k.is_mut { "    let mut _" } else { "    let _" })
+            o.number(a, i as u64)
+            o.text(a, ": ")
+            put_type(a, o, &l.c.t, &l.c.r, k.ty, FUEL)
+            if i == 0 { o.text(a, " // return") } else if i <= b.params.len() {
+                o.text(a, " // param ")
+                if k.name != NOSYM { o.text(a, l.c.r.text(k.name)) }
+            } else if k.name != NOSYM {
+                o.text(a, " // ")
+                o.text(a, l.c.r.text(k.name))
+            }
+            o.text(a, "\n")
+        }
+        for i in 0..b.blocks.len() {
+            let k = *b.blocks.get(i)
+            o.text(a, "    bb")
+            o.number(a, i as u64)
+            o.text(a, ": {\n")
+            for j in 0..k.stmts.n {
+                o.text(a, "        ")
+                KDump.stmt(a, o, b, l, b.stmt_of(k, j))
+                o.text(a, "\n")
+            }
+            o.text(a, "        ")
+            KDump.term(a, o, b, l, k.term)
+            o.text(a, "\n    }\n")
+        }
+        o.text(a, "}\n")
+    }
+
+    /// `test name`, or `module.name<instance>` (Dumper::title).
+    fn title(a: &mut SysAlloc, o: &mut Out, f: HFunction, l: &Lowerer, p: &Prog) {
+        if f.test_name != NOSYM {
+            o.text(a, "test ")
+            o.text(a, l.c.r.text(f.test_name))
+            return
+        }
+        let source = l.source_of(f.def)
+        let m = module_name(p, l.c.r.def(source).module)
+        if m.len > 0 {
+            o.slice(a, m)
+            o.text(a, ".")
+        }
+        if f.name != NOSYM { o.text(a, l.c.r.text(f.name)) } else { o.text(a, "?") }
+        if source != f.def {
+            let args = l.instance_args(f.def)
+            o.text(a, "<")
+            for i in 0..args.n {
+                if i > 0 { o.text(a, ", ") }
+                put_type(a, o, &l.c.t, &l.c.r, l.arg_at(add(args.lo, i)), FUEL)
+            }
+            o.text(a, ">")
+        }
+    }
+
+    /// `_3.1[_5]`, `(*_1).0`, `(_2 as #0.1)`: the first k projections of p.
+    fn place(a: &mut SysAlloc, o: &mut Out, b: &Body, p: Place, k: usize)
+        decreases k
+    {
+        if k == 0 || k > p.projs.n {
+            o.text(a, "_")
+            o.number(a, p.local as u64)
+            return
+        }
+        let pr = b.proj(add(p.projs.lo, k - 1))
+        if pr.kind == PK_DEREF {
+            o.text(a, "(*")
+            KDump.place(a, o, b, p, k - 1)
+            o.text(a, ")")
+        } else if pr.kind == PK_FIELD {
+            KDump.place(a, o, b, p, k - 1)
+            o.text(a, ".")
+            o.number(a, pr.index)
+        } else if pr.kind == PK_VARIANT_FIELD {
+            o.text(a, "(")
+            KDump.place(a, o, b, p, k - 1)
+            o.text(a, " as #")
+            o.number(a, pr.variant)
+            o.text(a, ".")
+            o.number(a, pr.index)
+            o.text(a, ")")
+        } else {
+            KDump.place(a, o, b, p, k - 1)
+            o.text(a, "[_")
+            o.number(a, pr.index_local as u64)
+            o.text(a, "]")
+        }
+    }
+
+    fn whole(a: &mut SysAlloc, o: &mut Out, b: &Body, p: Place) {
+        KDump.place(a, o, b, p, p.projs.n)
+    }
+
+    fn constant(a: &mut SysAlloc, o: &mut Out, l: &Lowerer, e: usize) {
+        let x = l.h.expr(e)
+        if x.kind == E_INT {
+            put_number(a, o, x.value, x.negative)
+            o.text(a, "_")
+            put_type(a, o, &l.c.t, &l.c.r, x.ty, FUEL)
+        } else if x.kind == E_BOOL { o.text(a, if x.value != 0 { "true" } else { "false" }) } else if x.kind == E_STR ||
+            x.kind == E_ITEM ||
+            x.kind == E_BUILTIN { o.text(a, if x.text != NOSYM { l.c.r.text(x.text) } else { "item" }) } else { o.text(a, "?") }
+    }
+
+    fn operand(a: &mut SysAlloc, o: &mut Out, b: &Body, l: &Lowerer, v: Operand) {
+        if v.kind == OK_PLACE { KDump.whole(a, o, b, v.place) } else if v.constant == NONE { o.text(a, if v.kind == OK_CONST { "()" } else { "?" }) } else { KDump.constant(a, o, l, v.constant) }
+    }
+
+    fn ops(a: &mut SysAlloc, o: &mut Out, b: &Body, l: &Lowerer, run: Span2) {
+        for i in 0..run.n {
+            if i > 0 { o.text(a, ", ") }
+            KDump.operand(a, o, b, l, b.op(add(run.lo, i)))
+        }
+    }
+
+    fn rvalue(a: &mut SysAlloc, o: &mut Out, b: &Body, l: &Lowerer, r: Rvalue) {
+        let k = r.kind
+        let t = &l.c.t
+        if k == RK_USE { if r.ops.n == 0 { o.text(a, "?") } else { KDump.operand(a, o, b, l, b.op(r.ops.lo)) } } else if k == RK_UNARY {
+            o.text(a, un_spelling(r.op))
+            o.text(a, " ")
+            KDump.operand(a, o, b, l, b.op(r.ops.lo))
+        } else if k == RK_BINARY {
+            KDump.operand(a, o, b, l, b.op(r.ops.lo))
+            o.text(a, " ")
+            o.text(a, bin_word(r.op))
+            o.text(a, " ")
+            KDump.operand(a, o, b, l, b.op(add(r.ops.lo, 1)))
+        } else if k == RK_CAST {
+            KDump.operand(a, o, b, l, b.op(r.ops.lo))
+            o.text(a, " as ")
+            put_type(a, o, t, &l.c.r, r.ty, FUEL)
+        } else if k == RK_REF {
+            o.text(a, if r.is_mut { "&mut " } else { "&" })
+            KDump.whole(a, o, b, r.place)
+        } else if k == RK_SLICE {
+            o.text(a, if r.is_mut { "&mut " } else { "&" })
+            KDump.whole(a, o, b, r.place)
+            o.text(a, "[")
+            if r.ops.n == 2 {
+                KDump.operand(a, o, b, l, b.op(r.ops.lo))
+                o.text(a, if r.inclusive { "..=" } else { ".." })
+                KDump.operand(a, o, b, l, b.op(add(r.ops.lo, 1)))
+            } else { o.text(a, "?") }
+            o.text(a, "]")
+        } else if k == RK_LEN {
+            KDump.whole(a, o, b, r.place)
+            o.text(a, ".len")
+        } else if k == RK_AGGREGATE {
+            put_type(a, o, t, &l.c.r, r.ty, FUEL)
+            let bt = t.get(t.base(r.ty))
+            if r.def != NONE && bt.kind == T_ADT && l.c.is_adt(bt.def) && l.c.adt(bt.def).is_enum {
+                o.text(a, "#")
+                o.number(a, r.variant)
+            }
+            o.text(a, " {")
+            KDump.ops(a, o, b, l, r.ops)
+            o.text(a, "}")
+        } else if k == RK_REPEAT {
+            o.text(a, "[")
+            KDump.operand(a, o, b, l, b.op(r.ops.lo))
+            o.text(a, "; ")
+            o.number(a, t.get(t.base(r.ty)).len)
+            o.text(a, "]")
+        } else if k == RK_MATCHES {
+            o.text(a, "matches(")
+            KDump.whole(a, o, b, r.place)
+            o.text(a, ", ")
+            if r.pattern == NONE { o.text(a, "?") } else { KDump.pattern(a, o, l, r.pattern, DEPTH) }
+            o.text(a, ")")
+        } else if k == RK_OPAQUE { o.text(a, "opaque") } else {
+            o.text(a, "asm(")
+            KDump.ops(a, o, b, l, r.ops)
+            o.text(a, ")")
+        }
+    }
+
+    /// A pattern as written, variants by number: `#0(_)`, `{1, _}`, `3..=5`.
+    fn pattern(a: &mut SysAlloc, o: &mut Out, l: &Lowerer, p: usize, dp: usize)
+        decreases dp
+    {
+        if dp == 0 { return }
+        let x = l.h.pattern(p)
+        let k = x.kind
+        if k == P_WILDCARD { o.text(a, "_") } else if k == P_BINDING {
+            let n = l.h.local(x.local).name
+            if n != NOSYM { o.text(a, l.c.r.text(n)) } else {
+                o.text(a, "%")
+                o.number(a, x.local as u64)
+            }
+        } else if k == P_LITERAL { if l.c.t.kind(l.c.t.base(x.ty)) == T_BOOL { o.text(a, if x.value != 0 { "true" } else { "false" }) } else { put_number(a, o, x.value, x.negative) } } else if k == P_RANGE {
+            put_number(a, o, x.value, x.negative)
+            o.text(a, if x.inclusive { "..=" } else { ".." })
+            put_number(a, o, x.hi, x.hi_negative)
+        } else {
+            if k == P_VARIANT {
+                o.text(a, "#")
+                o.number(a, x.index as u64)
+                if x.kids.n > 0 { o.text(a, "(") }
+            } else { o.text(a, "{") }
+            for i in 0..x.kids.n {
+                if i > 0 { o.text(a, ", ") }
+                KDump.pattern(a, o, l, getu(&l.h.pattern_ids, add(x.kids.lo, i)), dp - 1)
+            }
+            if k == P_VARIANT { if x.kids.n > 0 { o.text(a, ")") } } else { o.text(a, "}") }
+        }
+    }
+
+    fn stmt(a: &mut SysAlloc, o: &mut Out, b: &Body, l: &Lowerer, s: KStmt) {
+        let k = s.kind
+        if k == SK_ASSIGN {
+            KDump.whole(a, o, b, s.dest)
+            o.text(a, " = ")
+            KDump.rvalue(a, o, b, l, s.rv)
+        } else if k == SK_CALL {
+            if s.has_dest {
+                KDump.whole(a, o, b, s.dest)
+                o.text(a, " = ")
+            }
+            o.text(a, "call ")
+            KDump.operand(a, o, b, l, s.callee)
+            o.text(a, "(")
+            KDump.ops(a, o, b, l, s.args)
+            o.text(a, ")")
+        } else if k == SK_LIVE || k == SK_DEAD {
+            o.text(a, if k == SK_LIVE { "live _" } else { "dead _" })
+            o.number(a, s.local as u64)
+        } else {
+            o.text(a, "drop ")
+            KDump.whole(a, o, b, s.dest)
+        }
+    }
+
+    fn term(a: &mut SysAlloc, o: &mut Out, b: &Body, l: &Lowerer, t: Term) {
+        let k = t.kind
+        if k == TK_NONE { o.text(a, "<not terminated>") } else if k == TK_GOTO {
+            o.text(a, "goto bb")
+            o.number(a, t.target as u64)
+        } else if k == TK_BRANCH {
+            o.text(a, "if ")
+            KDump.operand(a, o, b, l, t.cond)
+            o.text(a, " goto bb")
+            o.number(a, t.target as u64)
+            o.text(a, " else bb")
+            o.number(a, t.other as u64)
+        } else if k == TK_RETURN { o.text(a, "return") } else { o.text(a, "unreachable") }
+    }
+}
+
+/// `keelc kir`: load, resolve, check and lower a program, then the KIR of each exec function as
+/// `keel check --dump-kir` prints it; nothing for a program with errors, which keel does not lower.
+/// With quiet, nothing: count gains the KIR statements.
+pub fn kir_file(
+    a: &mut SysAlloc,
+    o: &mut Out,
+    path: str,
+    bytes: Vec<u8>,
+    dir: str,
+    quiet: bool,
+    count: &mut u64
+) -> bool {
+    var prog = Prog { units: Vec.new(), order: Vec.new(), syntax_errors: 0 }
+    if !load_program(a, &mut prog, path, bytes, dir) { return false }
+    let r = match resolved(a, &prog) {
+        Some(x) => x
+        None => { return false }
+    }
+    let clean_names = prog.syntax_errors == 0 && r.errors == 0
+    var c = Checker.new(a, r)
+    c.run(a, &prog)
+    if !clean_names || c.errors > 0 || c.failed { return !c.failed }
+    var l = Lowerer.new(a, c)
+    l.run(a, &prog)
+    if l.too_deep || l.errors { return true }
+    var k = Kir.new()
+    var first = true
+    for fi in 0..l.h.functions.len() {
+        if l.h.functions.get(fi).mode == M_EXEC {
+            let b = k.lower(a, &l.h, &l.c.t, fi)
+            if quiet {
+                let n = b.stmts.len() as u64
+                if *count <= u64.MAX - n { *count = *count + n }
+            } else {
+                if !first { o.text(a, "\n") }
+                KDump.body(a, o, &b, &l, &prog)
+            }
+            first = false
+        }
+    }
+    true
+}

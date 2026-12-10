@@ -224,7 +224,8 @@ lane_bench() {
     # The self-hosted front end against the C++ one (KEEL-111, KEEL-112, KEEL-113, KEEL-136,
     # KEEL-138): `keelc lex` against the lexer, `keelc parse` against lexer and parser, `keelc
     # resolve` against those and the resolver, `keelc check` against those and the checker, `keelc
-    # hir` against `keel check --dump-hir`, each at most 2x the time on the same corpus.
+    # hir` against `keel check --dump-hir`, `keelc kir` against `keel check --dump-kir` (KEEL-137),
+    # each at most 2x the time on the same corpus.
     local tools="${SELFHOST_TOOLS:-build/release/tests/tools}" self stage
     [[ -x "$tools/keel_lexdump" && -x "$tools/keel_frontdump" && -x "$tools/keel_namedump" &&
         -x "$tools/keel_typedump" ]] ||
@@ -233,13 +234,13 @@ lane_bench() {
     cp -R keelc/keel.toml keelc/src "$self/"
     if "$keel" -C "$self" build -q; then
         : > build/bench-selfhost.json
-        for stage in lex parse resolve check hir; do
+        for stage in lex parse resolve check hir kir; do
             log "bench: keelc $stage against the C++ front end (limit ${SELFHOST_MAX_RATIO:-2})"
             local ref="$tools/keel_lexdump"
             [[ "$stage" == parse ]] && ref="$tools/keel_frontdump"
             [[ "$stage" == resolve ]] && ref="$tools/keel_namedump"
             [[ "$stage" == check ]] && ref="$tools/keel_typedump"
-            [[ "$stage" == hir ]] && ref="$keel"
+            [[ "$stage" == hir || "$stage" == kir ]] && ref="$keel"
             python3 tools/selfhost/lexdiff.py --ref "$ref" --new "$self/.keel/build/keelc" \
                 --stage "$stage" bench --max-ratio "${SELFHOST_MAX_RATIO:-2}" --keel "$keel" |
                 tee -a build/bench-selfhost.json || status=1
