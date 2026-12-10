@@ -138,7 +138,7 @@ lane_format() {
     echo "format OK ($(wc -w <<<"$files") files)"
 }
 
-# Needs a release keel (KEEL-101). Two workflows run this lane: ci.yml's site job and pages.yml,
+# Needs a release keel (KEEL-101). Two workflows run this lane: full.yml's site job and pages.yml,
 # which publishes; a change to what it needs must reach both (BUG-0056).
 lane_site() {
     local keel="${KEEL:-build/release/bin/keel}"

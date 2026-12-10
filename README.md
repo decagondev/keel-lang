@@ -28,7 +28,7 @@ fn add(a: u32, b: u32) -> u32
 | [`examples/`](examples/README.md) | Example programs, from hello world to a bootable kernel |
 | [`compiler/`](compiler/README.md) | Stage-0 C++20 compiler: one library per stage, layering enforced by the build |
 | `std/`, `rt/`, `tests/` | Standard library, C runtime and tests. Fill in from Wave 0 onwards |
-| `site/` | Generated HTML docs and devlog site. Open `site/index.html` |
+| `site/` | Generated HTML docs and devlog site: not committed. Build it locally (below), or read it at [decagondev.github.io/keel-lang](https://decagondev.github.io/keel-lang/), rebuilt on every merge to `main` |
 | `tools/site/`, `tools/ci/` | The site generator, and the CI lanes plus branch-protection script |
 
 ## Read in this order

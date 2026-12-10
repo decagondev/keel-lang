@@ -33,7 +33,7 @@ RC_PARAMS="reproduce=..." ctest --preset dev -R <LAW-ID>   # replay a failing Ra
 - **Slow tests:** `selfhost/build-keelc` proves 4,500+ obligations and takes about 15 minutes, or over an hour when sanitized. The `selfhost/*-diff` tests depend on it through a fixture, and `proofs/` and `run/` take minutes. During iteration, run only the relevant labels or regexes.
 - **Reproduce CI:** run `tools/ci/lane.sh build <preset> && tools/ci/lane.sh test <preset>`, plus `tools/ci/lane.sh format` (clang-format) and `tools/ci/lane.sh living`. Other lanes are `site`, `fuzz <target> [s]`, `cross`, `bench` and `boot`.
 - **What CI runs:** PRs and pushes run only `format` and `living` (`ci.yml`, gated by `ci-ok`). The build, test, proof and site jobs are in `full.yml` and run only when started by hand (ADR-0014), so run the suite locally in WSL before pushing.
-- **Docs site:** `python3 tools/site/build.py` writes `site/`.
+- **Docs site:** `python3 tools/site/build.py` writes `site/`, which is git-ignored. `pages.yml` rebuilds and publishes it on every merge to `main`.
 - **Golden files:** update them with `ktest --update ...`, then **read every changed golden line by line** before committing (BUG-0007).
 
 ## Architecture
