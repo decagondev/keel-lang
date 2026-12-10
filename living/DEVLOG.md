@@ -8,6 +8,17 @@ summary: The running story of Keel's design and development. Newest first.
 
 Newest entries first. The format is described in [Living Documents](../docs/05-living-documents.md#devlog-entry-format). **Every PR touching compiler/, std/, manual/ or docs/ adds an entry.**
 
+## 2026-12-10: site/ is build output, not committed
+**Wave/slice:** none (repository hygiene) · **Author:** Tom Tarpey · **PR:** untrack-site
+
+**What:**
+- **`site/` untracked:** its 271 generated pages leave the index and `/site/` joins `.gitignore`. They were last committed with the import, so by the next day 44 pages differed from a fresh build and ADR-0014's page was missing. Nothing read them: `pages.yml` builds its own copy on every merge to `main` and publishes that.
+- **Docs:** README.md and tools/site/README.md say where the site comes from; CLAUDE.md says it is ignored.
+- **lane.sh:** the site lane's comment named ci.yml's site job, which moved to full.yml in ADR-0014.
+
+**Learned:**
+- **Generated files in git need an owner or a gate.** Nothing rebuilt `site/` on a doc change and nothing compared it with a fresh build, so it drifted on the first day of new docs. Build output that a workflow already regenerates has no reason to be committed.
+
 ## 2026-12-10: heavy CI lanes run on demand
 **Wave/slice:** none (CI) · **Author:** Tom Tarpey · **PR:** ci-on-demand
 
