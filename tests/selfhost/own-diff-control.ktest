@@ -2,6 +2,6 @@
 # differs on every program, and lexdiff.py says so and fails; owndump itself, behind a wrapper that
 # drops the stage's argument, differs on none. Over the corpus's first 300 files and every edge.
 # RUN: L=%S/../../tools/selfhost/lexdiff.py; printf '#!/bin/sh\nshift\nexec "$0.real" "$@"\n' > %t/owndump; ln -s %{owndump} %t/owndump.real; chmod +x %t/owndump; %{python} $L --ref %{owndump} --new /bin/true --stage own diff --files 300 --mutations 3 > %t/out; s=$?; head -1 %t/out | sed 's/^[0-9]* files/N files/; s/: [0-9]* differ/: M differ/'; echo "own exit $s"; %{python} $L --ref %{owndump} --new %t/owndump --stage own diff --files 300 --mutations 3 | sed 's/^[0-9]* files/N files/'
-# EXPECT-OUT: N files, 81 edges and 3 mutations (seed 1): M differ
+# EXPECT-OUT: N files, 84 edges and 3 mutations (seed 1): M differ
 # EXPECT-OUT: own exit 1
-# EXPECT-OUT: N files, 81 edges and 3 mutations (seed 1): 0 differ
+# EXPECT-OUT: N files, 84 edges and 3 mutations (seed 1): 0 differ

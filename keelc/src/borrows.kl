@@ -1,0 +1,1069 @@
+// keelc's borrow check (KEEL-137): compiler/own/src/borrows.cpp in Keel (keel-ownership(7)
+// BORROWS, docs/architecture/06-ownership.md section 9).
+//
+//  1. Loans: each `&p` / `&mut p` (and slicing) lends a place. Which locals carry which loans is
+//     found once per body, flow-insensitively.
+//  2. Liveness: a backward dataflow of locals. A loan is live where a local that carries it is.
+//  3. Conflicts: each access of a place against the live loans of overlapping places: O0002,
+//     O0003, O0004.
+//  4. The second-class rules: O0005 (a reference stored) and O0006 (a returned reference not from
+//     the first reference parameter).
+//
+// The C++ keeps its sets ordered (std::set); here each is a bitset, read in ascending order, so
+// what is reported first is the same. A local's origins are its loans (bit k for loan k) and the
+// parameters it borrows from (bit loans + p for parameter p), as borrows.cpp's kParam + p sorts
+// after every loan. Diagnostics are written as owndump prints them, after the move check's.
+use std.alloc.{SysAlloc}
+use std.vec.{Vec}
+use out.{Out}
+use resolve.{Prog, getu}
+use check.{Checker, module_name, Span, no_span, B_NONE, Line}
+use types.{T_PARAM, T_REF, T_STR, T_ARRAY, T_SLICE, T_REFINED, T_ADT}
+use hir.{NONE, NOSYM, put_type}
+use lower.{Lowerer}
+use moves.{is_copy}
+use kir.{
+    Body,
+    Place,
+    Operand,
+    KStmt,
+    KBlock,
+    at_local,
+    PK_DEREF,
+    PK_FIELD,
+    PK_INDEX,
+    PK_VARIANT_FIELD,
+    OK_PLACE,
+    RK_USE,
+    RK_CAST,
+    RK_REF,
+    RK_SLICE,
+    RK_LEN,
+    RK_AGGREGATE,
+    RK_REPEAT,
+    RK_MATCHES,
+    SK_ASSIGN,
+    SK_CALL,
+    SK_DROP,
+    TK_GOTO,
+    TK_BRANCH,
+    TK_RETURN
+}
+
+const FUEL: usize = 1000000
+
+// borrows.cpp's path steps: a field 1 << 62 | index, a payload 2 << 62 | variant << 32 | index,
+// a deref 3 << 62, an element 4 << 60 (which is a field's tag: no place has both at one step).
+const K_FIELD: u64 = 4611686018427387904
+
+const K_VARIANT: u64 = 9223372036854775808
+
+const K_DEREF: u64 = 13835058055282163712
+
+const K_ANY_ELEMENT: u64 = 4611686018427387904
+
+const LOW32: u64 = 4294967295
+
+// An access.
+const A_READ: u8 = 0
+
+const A_MOVE: u8 = 1
+
+const A_WRITE: u8 = 2
+
+const A_SHARE: u8 = 3
+
+const A_LEND: u8 = 4
+
+fn add(x: usize, y: usize) -> usize = if x <= usize.MAX - y { x + y } else { usize.MAX }
+
+fn mul(x: usize, y: usize) -> usize = if y == 0 || x <= usize.MAX / y { x * y } else { usize.MAX }
+
+fn contains(v: &Vec<usize>, x: usize) -> bool {
+    for i in 0..v.len() { if *v.get(i) == x { return true } }
+    false
+}
+
+// ---- Bitsets: rows of 64-bit words in one vector, each row starting at a base word
+
+fn words(n: usize) -> usize = add(n, 63) / 64
+
+fn zeros(a: &mut SysAlloc, n: usize) -> Vec<u64> {
+    var v: Vec<u64> = Vec.new()
+    for _i in 0..n { let _ = v.push(a, 0) }
+    v
+}
+
+fn wget(v: &Vec<u64>, i: usize) -> u64 = if i < v.len() { *v.get(i) } else { 0 }
+
+fn has(v: &Vec<u64>, base: usize, k: usize) -> bool =
+    ((wget(v, add(base, k / 64)) >> ((k % 64) as u64)) & 1) == 1
+
+fn put(v: &mut Vec<u64>, base: usize, k: usize) {
+    let i = add(base, k / 64)
+    if i < v.len() {
+        let w = *v.get(i)
+        v.set(i, w | (1u64 << ((k % 64) as u64)))
+    }
+}
+
+fn clear(v: &mut Vec<u64>, base: usize, k: usize) {
+    let i = add(base, k / 64)
+    if i < v.len() {
+        let w = *v.get(i)
+        let m = 1u64 << ((k % 64) as u64)
+        if (w & m) != 0 { v.set(i, w ^ m) }
+    }
+}
+
+/// Row d of v gets row s of v's bits too (n words): true when it grew.
+fn or_within(v: &mut Vec<u64>, d: usize, s: usize, n: usize) -> bool {
+    var grew = false
+    for i in 0..n {
+        let x = wget(v, add(s, i))
+        let j = add(d, i)
+        if j < v.len() {
+            let w = *v.get(j)
+            if (w | x) != w {
+                v.set(j, w | x)
+                grew = true
+            }
+        }
+    }
+    grew
+}
+
+/// Row d of v gets row s of u's bits too (n words): true when it grew.
+fn or_from(v: &mut Vec<u64>, d: usize, u: &Vec<u64>, s: usize, n: usize) -> bool {
+    var grew = false
+    for i in 0..n {
+        let x = wget(u, add(s, i))
+        let j = add(d, i)
+        if j < v.len() {
+            let w = *v.get(j)
+            if (w | x) != w {
+                v.set(j, w | x)
+                grew = true
+            }
+        }
+    }
+    grew
+}
+
+fn empty_row(v: &Vec<u64>, s: usize, n: usize) -> bool {
+    for i in 0..n { if wget(v, add(s, i)) != 0 { return false } }
+    true
+}
+
+// ---- Second-class types
+
+/// Does t contain a reference (`&T`, `&mut T`, `str`, ...)? Then it is second-class: it may not be
+/// stored in a field, a payload or an array element.
+pub fn is_second_class(a: &mut SysAlloc, c: &Checker, t: usize) -> bool {
+    var seen: Vec<usize> = Vec.new()
+    second(a, c, t, &mut seen, FUEL)
+}
+
+fn second(a: &mut SysAlloc, c: &Checker, t: usize, seen: &mut Vec<usize>, dp: usize) -> bool
+    decreases dp
+{
+    if dp == 0 { return false }
+    let x = c.t.get(t)
+    let k = x.kind
+    if k == T_REF || k == T_STR { return true }
+    if k == T_ARRAY ||
+        k == T_SLICE ||
+        k == T_REFINED { return second(a, c, c.t.part(t, 0), seen, dp - 1) }
+    if k != T_ADT { return false } // a raw pointer is a plain value: storable (keel-trusted(7))
+    if !c.is_adt(x.def) || contains(seen, x.def) { return false }
+    let _ = seen.push(a, x.def)
+    let info = c.adt(x.def)
+    var any = false
+    for i in 0..info.fields.n { if !any { any = part(a, c, t, c.field_at(add(info.fields.lo, i)).ty, seen, dp - 1) } }
+    for i in 0..info.variants.n {
+        let v = c.variant_at(add(info.variants.lo, i))
+        for j in 0..v.payload.n { if !any { any = part(a, c, t, c.payload_at(v, j), seen, dp - 1) } }
+    }
+    let _ = seen.pop()
+    any
+}
+
+/// A field's or payload's type p of the ADT t: a parameter of t's taken as t's argument.
+fn part(a: &mut SysAlloc, c: &Checker, t: usize, p: usize, seen: &mut Vec<usize>, dp: usize) -> bool
+    decreases dp
+{
+    if dp == 0 { return false }
+    let pt = c.t.get(p)
+    let n = c.t.get(t).n
+    let concrete = if pt.kind == T_PARAM &&
+        (pt.len as usize) < n { c.t.part(t, pt.len as usize) } else { p }
+    second(a, c, concrete, seen, dp - 1)
+}
+
+/// An array, a Vec or a Box whose elements are second-class, anywhere inside t (O0005): each
+/// stores what it holds (keel-ownership(7) rule 4, KEEL-074).
+fn stored_array(a: &mut SysAlloc, c: &Checker, t: usize, dp: usize) -> bool
+    decreases dp
+{
+    if dp == 0 { return false }
+    let x = c.t.get(t)
+    let known = x.kind == T_ADT && c.is_adt(x.def)
+    if x.kind == T_ARRAY || (known && c.adt(x.def).builtin != B_NONE && x.n > 0) {
+        let e = c.t.part(t, 0)
+        return is_second_class(a, c, e) || stored_array(a, c, e, dp - 1)
+    }
+    if x.kind == T_REF ||
+        x.kind == T_SLICE ||
+        x.kind == T_REFINED { return stored_array(a, c, c.t.part(t, 0), dp - 1) }
+    if x.kind == T_ADT { for i in 0..x.n { if stored_array(a, c, c.t.part(t, i), dp - 1) { return true } } }
+    false
+}
+
+// ---- Places
+
+/// A place, perhaps with one more `*` after it (`*r` for an `r: &mut T` passed on), of type ty.
+struct View {
+    place: Place
+    deref: bool
+    ty: usize // when deref: what it points at
+}
+
+fn view(p: Place) -> View = View { place: p, deref: false, ty: NONE }
+
+fn view_len(v: View) -> usize = add(add(1, v.place.projs.n), if v.deref { 1 } else { 0 })
+
+/// Step i of v as borrows.cpp's path_of() writes it: the local first.
+fn code(b: &Body, v: View, i: usize) -> u64 {
+    if i == 0 { return v.place.local as u64 }
+    let j = i - 1
+    if j >= v.place.projs.n { return K_DEREF }
+    let pr = b.proj(add(v.place.projs.lo, j))
+    if pr.kind == PK_DEREF { return K_DEREF }
+    if pr.kind == PK_INDEX { return K_ANY_ELEMENT }
+    if pr.kind == PK_FIELD { return K_FIELD | pr.index }
+    K_VARIANT | ((pr.variant & LOW32) << 32) | pr.index
+}
+
+/// Do two places share memory: one contains the other (elements are all one place)?
+fn overlap(b: &Body, x: View, y: View) -> bool {
+    let nx = view_len(x)
+    let ny = view_len(y)
+    let n = if nx < ny { nx } else { ny }
+    for i in 0..n { if code(b, x, i) != code(b, y, i) { return false } }
+    true
+}
+
+fn type_of(b: &Body, p: Place) -> usize =
+    if p.projs.n == 0 { b.local(p.local).ty } else { b.proj(add(p.projs.lo, p.projs.n - 1)).ty }
+
+fn stmt_id(b: &Body, k: KBlock, i: usize) -> usize = getu(&b.order, add(k.stmts.lo, i))
+
+struct Loan {
+    place: Place
+    is_mut: bool
+    sp: Span
+}
+
+fn no_loan() -> Loan = Loan { place: at_local(NONE), is_mut: false, sp: no_span() }
+
+/// Reported already: where, and which code (2 to 6). Not `Reported`, as moves.kl calls its own:
+/// two instances of `Vec` over types of one name would get one C name (BUG-0085).
+struct Conflict {
+    lo: usize
+    code: u8
+}
+
+/// O0005 reported already: where, in which module.
+struct Said {
+    lo: usize
+    m: usize
+}
+
+fn same_bytes(x: &Out, y: &Out) -> bool {
+    if x.bytes.len() != y.bytes.len() { return false }
+    for i in 0..x.bytes.len() { if i < y.bytes.len() { if *x.bytes.get(i) != *y.bytes.get(i) { return false } } }
+    true
+}
+
+/// The borrow check of a program: the declarations, then each body.
+pub struct Borrows {
+    pub d: Out // the diagnostics
+    pub starts: Vec<Line> // each diagnostic's primary span, and where in d it starts
+    said: Vec<Said>
+    sc: Vec<u8> // second-class, per type: 0 not known yet, 1 no, 2 yes
+    // One body's:
+    loans: Vec<Loan>
+    loan_of: Vec<usize> // per statement (Body.stmts): its loan; NONE
+    nl: usize
+    wc: usize // words of a carry row: loans, then parameters
+    carry: Vec<u64> // per local: the loans (and parameters) it carries
+    wl: usize // words of a row of locals
+    live_out: Vec<u64> // per block: the locals live after it
+    conflicted: Vec<bool> // per loan: reported already
+    reported: Vec<Conflict>
+    said_o0006: bool
+}
+
+impl Borrows {
+    pub fn new() -> Borrows = Borrows {
+        d: Out.new(),
+        starts: Vec.new(),
+        said: Vec.new(),
+        sc: Vec.new(),
+        loans: Vec.new(),
+        loan_of: Vec.new(),
+        nl: 0,
+        wc: 0,
+        carry: Vec.new(),
+        wl: 0,
+        live_out: Vec.new(),
+        conflicted: Vec.new(),
+        reported: Vec.new(),
+        said_o0006: false
+    }
+
+    fn second_class(&mut self, a: &mut SysAlloc, c: &Checker, t: usize) -> bool {
+        let known = if t < self.sc.len() { *self.sc.get(t) } else { 0 }
+        if known != 0 { return known == 2 }
+        let r = is_second_class(a, c, t)
+        if t < 1000000000 {
+            let need = if self.sc.len() <= t { t + 1 - self.sc.len() } else { 0 }
+            for _i in 0..need { let _ = self.sc.push(a, 0) }
+            if t < self.sc.len() { self.sc.set(t, if r { 2 } else { 1 }) }
+        }
+        r
+    }
+
+    /// A diagnostic's first line, `diag <code> <span> `, its message to follow.
+    fn start(&mut self, a: &mut SysAlloc, p: &Prog, code: str, sp: Span) {
+        let _ = self.starts.push(
+            a,
+            Line { m: sp.m, lo: sp.lo, hi: sp.hi, tlo: self.d.bytes.len(), thi: 0 }
+        )
+        begin(a, &mut self.d, p, code, sp)
+    }
+
+    // ---- O0005 in the declarations: a field or payload whose type is second-class
+
+    pub fn declarations(&mut self, a: &mut SysAlloc, p: &Prog, l: &Lowerer) {
+        let nd = l.c.r.defs.len()
+        for d in 0..nd {
+            if l.c.is_adt(d) {
+                let info = l.c.adt(d)
+                let m = l.c.def(d).module
+                for i in 0..info.fields.n {
+                    let f = l.c.field_at(add(info.fields.lo, i))
+                    if is_second_class(a, &l.c, f.ty) ||
+                        stored_array(
+                            a,
+                            &l.c,
+                            f.ty,
+                            FUEL
+                        ) { self.o0005(a, p, l, Span { m: m, lo: f.lo, hi: f.hi }, 0, f.ty) }
+                }
+                for vi in 0..info.variants.n {
+                    let v = l.c.variant_at(add(info.variants.lo, vi))
+                    for i in 0..v.payload.n {
+                        let sp = l.c.payload_span(v, i, m) // none for the prelude's
+                        let t = l.c.payload_at(v, i)
+                        if sp.m != NONE &&
+                            (
+                                is_second_class(a, &l.c, t) || stored_array(a, &l.c, t, FUEL)
+                            ) { self.o0005(a, p, l, sp, 1, t) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// O0005, once per place in the source: what is a field (0), a payload (1) or a local's
+    /// array (2).
+    fn o0005(&mut self, a: &mut SysAlloc, p: &Prog, l: &Lowerer, sp: Span, what: u8, t: usize) {
+        for i in 0..self.said.len() {
+            let s = *self.said.get(i)
+            if s.lo == sp.lo && s.m == sp.m { return }
+        }
+        let _ = self.said.push(a, Said { lo: sp.lo, m: sp.m })
+        self.start(a, p, "O0005", sp)
+        if what == 0 { self.d.text(a, "a field of a struct cannot hold `") } else if what == 1 { self.d.text(a, "a payload of an enum cannot hold `") } else { self.d.text(a, "an array, a Vec or a Box cannot hold a reference: `") }
+        put_type(a, &mut self.d, &l.c.t, &l.c.r, t, FUEL)
+        self.d.text(a, "`\n")
+        label(a, &mut self.d, p, sp, "a type with a reference in it")
+        help(
+            a,
+            &mut self.d,
+            "references are second-class: store an index or an owned value instead (keel-ownership(7) PATTERNS FOR WHAT YOU CANNOT STORE)"
+        )
+    }
+
+    // ---- One body
+
+    pub fn run(&mut self, a: &mut SysAlloc, p: &Prog, l: &Lowerer, drops: &Vec<usize>, b: &Body) {
+        self.arrays(a, p, l, b)
+        self.find_loans(a, b)
+        self.carriers(a, l, b)
+        self.liveness(a, b)
+        for i in 0..b.blocks.len() { self.conflicts(a, p, l, drops, b, i) }
+        self.first_source(a, p, l, b)
+    }
+
+    /// O0005 in a body: an array type with second-class elements, once per type, where it first is.
+    fn arrays(&mut self, a: &mut SysAlloc, p: &Prog, l: &Lowerer, b: &Body) {
+        var seen: Vec<usize> = Vec.new()
+        for i in 1..b.locals.len() {
+            let k = b.local(i)
+            if stored_array(a, &l.c, k.ty, FUEL) && !contains(&seen, k.ty) {
+                let _ = seen.push(a, k.ty)
+                self.o0005(a, p, l, k.sp, 2, k.ty)
+            }
+        }
+    }
+
+    // ---- 1. Loans and what carries them
+
+    fn find_loans(&mut self, a: &mut SysAlloc, b: &Body) {
+        self.loans = Vec.new()
+        self.loan_of = Vec.new()
+        self.conflicted = Vec.new()
+        self.reported = Vec.new()
+        self.said_o0006 = false
+        for _i in 0..b.stmts.len() { let _ = self.loan_of.push(a, NONE) }
+        for bi in 0..b.blocks.len() {
+            let k = b.block(bi)
+            for i in 0..k.stmts.n {
+                let id = stmt_id(b, k, i)
+                let s = b.stmt(id)
+                if s.kind == SK_ASSIGN && (s.rv.kind == RK_REF || s.rv.kind == RK_SLICE) {
+                    if id < self.loan_of.len() { self.loan_of.set(id, self.loans.len()) }
+                    let _ = self.loans.push(
+                        a,
+                        Loan { place: s.rv.place, is_mut: s.rv.is_mut, sp: s.sp }
+                    )
+                    let _ = self.conflicted.push(a, false)
+                }
+            }
+        }
+        self.nl = self.loans.len()
+    }
+
+    fn loan(&self, k: usize) -> Loan =
+        if k < self.loans.len() { *self.loans.get(k) } else { no_loan() }
+
+    fn row(&self, local: usize) -> usize = mul(local, self.wc)
+
+    /// What dest gets from operand o: the origins of a second-class place read into it.
+    fn flow(&mut self, a: &mut SysAlloc, l: &Lowerer, b: &Body, dest: usize, o: Operand) -> bool {
+        if o.kind != OK_PLACE || !self.second_class(a, &l.c, type_of(b, o.place)) { return false }
+        let d = self.row(dest)
+        let s = self.row(o.place.local)
+        or_within(&mut self.carry, d, s, self.wc)
+    }
+
+    /// The origins statement s gives its destination: the loan it makes (and, for a reborrow
+    /// through a reference, what that reference carries), or what the second-class values it reads
+    /// carry. True when the destination's grew.
+    fn origins(&mut self, a: &mut SysAlloc, l: &Lowerer, b: &Body, id: usize, s: KStmt) -> bool {
+        var grew = false
+        let dest = s.dest.local
+        if s.kind == SK_ASSIGN {
+            let r = s.rv
+            let k = getu(&self.loan_of, id)
+            if k != NONE {
+                let d = self.row(dest)
+                if !has(&self.carry, d, k) {
+                    put(&mut self.carry, d, k)
+                    grew = true
+                }
+                let str = l.c.t.kind(b.local(r.place.local).ty) == T_STR // a str is a reference (KEEL-093)
+                var deref = false
+                for i in 0..r.place.projs.n { if b.proj(add(r.place.projs.lo, i)).kind == PK_DEREF { deref = true } }
+                if str || deref {
+                    let o = self.row(r.place.local)
+                    if or_within(&mut self.carry, d, o, self.wc) { grew = true }
+                }
+            } else if r.kind == RK_USE ||
+                r.kind == RK_AGGREGATE ||
+                r.kind == RK_CAST ||
+                r.kind == RK_REPEAT { for i in 0..r.ops.n { if self.flow(a, l, b, dest, b.op(add(r.ops.lo, i))) { grew = true } } }
+        } else if s.kind == SK_CALL &&
+            s.has_dest &&
+            self.second_class(a, &l.c, type_of(b, s.dest)) {
+            // keel-ownership(7) rule 5: from the first reference argument
+            var done = false
+            for i in 0..s.args.n {
+                let o = b.op(add(s.args.lo, i))
+                if !done && o.kind == OK_PLACE && self.second_class(a, &l.c, type_of(b, o.place)) {
+                    if self.flow(a, l, b, dest, o) { grew = true }
+                    done = true
+                }
+            }
+        }
+        grew
+    }
+
+    fn carriers(&mut self, a: &mut SysAlloc, l: &Lowerer, b: &Body) {
+        let nloc = b.locals.len()
+        self.wc = words(add(self.nl, nloc))
+        self.carry = zeros(a, mul(nloc, self.wc))
+        for i in 0..b.params.len() {
+            let q = *b.params.get(i)
+            if self.second_class(a, &l.c, b.local(q).ty) {
+                let r = self.row(q)
+                put(&mut self.carry, r, add(self.nl, q))
+            }
+        }
+        var changed = true
+        var budget = add(mul(nloc, add(self.nl, nloc)), 2) // each round that changes adds an origin
+        while changed && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            changed = false
+            for bi in 0..b.blocks.len() {
+                let k = b.block(bi)
+                for i in 0..k.stmts.n {
+                    let id = stmt_id(b, k, i)
+                    let s = b.stmt(id)
+                    if s.kind == SK_ASSIGN ||
+                        (
+                            s.kind == SK_CALL && s.has_dest
+                        ) { if self.origins(a, l, b, id, s) { changed = true } }
+                }
+            }
+        }
+    }
+
+    // ---- 2. Liveness of locals
+
+    fn liveness(&mut self, a: &mut SysAlloc, b: &Body) {
+        let nb = b.blocks.len()
+        self.wl = words(b.locals.len())
+        let wl = self.wl
+        self.live_out = zeros(a, mul(nb, wl))
+        var live_in = zeros(a, mul(nb, wl))
+        var changed = true
+        var budget = add(mul(nb, b.locals.len()), 2) // each round that changes adds a live local
+        while changed && budget > 0
+            decreases budget
+        {
+            budget = budget - 1
+            changed = false
+            var i = nb
+            while i > 0
+                decreases i
+            {
+                i = i - 1
+                var out = zeros(a, wl)
+                let k = b.block(i)
+                let t = k.term
+                if t.kind == TK_GOTO ||
+                    t.kind == TK_BRANCH { let _ = or_from(&mut out, 0, &live_in, mul(t.target, wl), wl) }
+                if t.kind == TK_BRANCH { let _ = or_from(&mut out, 0, &live_in, mul(t.other, wl), wl) }
+                let base = mul(i, wl)
+                for w in 0..wl {
+                    let j = add(base, w)
+                    if j < self.live_out.len() { self.live_out.set(j, wget(&out, w)) }
+                }
+                before_term(k, &mut out, 0)
+                var s = k.stmts.n
+                while s > 0
+                    decreases s
+                {
+                    s = s - 1
+                    step_back(b, b.stmt_of(k, s), &mut out, 0)
+                }
+                for w in 0..wl {
+                    let j = add(base, w)
+                    if j < live_in.len() && *live_in.get(j) != wget(&out, w) {
+                        live_in.set(j, wget(&out, w))
+                        changed = true
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- 3. Conflicts
+
+    fn conflicts(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        drops: &Vec<usize>,
+        b: &Body,
+        bi: usize
+    ) {
+        let k = b.block(bi)
+        let n = k.stmts.n
+        let wl = self.wl
+        // live before each statement, from the end of the block backwards
+        var before = zeros(a, mul(add(n, 1), wl))
+        let last = mul(n, wl)
+        let _ = or_from(&mut before, last, &self.live_out, mul(bi, wl), wl)
+        before_term(k, &mut before, last)
+        var i = n
+        while i > 0
+            decreases i
+        {
+            i = i - 1
+            let _ = or_within(&mut before, mul(i, wl), mul(add(i, 1), wl), wl)
+            step_back(b, b.stmt_of(k, i), &mut before, mul(i, wl))
+        }
+        for j in 0..n {
+            let live = self.live_loans(a, &before, mul(j, wl), b.locals.len())
+            self.stmt(a, p, l, drops, b, b.stmt_of(k, j), &live)
+        }
+        let t = k.term
+        if t.kind == TK_BRANCH && t.cond.kind == OK_PLACE {
+            let live = self.live_loans(a, &before, last, b.locals.len())
+            let at = if t.cond.sp.m != NONE { t.cond.sp } else { t.sp }
+            self.access(a, p, l, b, view(t.cond.place), A_READ, &live, at)
+        }
+    }
+
+    /// The loans the live locals (row base of v) carry.
+    fn live_loans(&self, a: &mut SysAlloc, v: &Vec<u64>, base: usize, nloc: usize) -> Vec<u64> {
+        let wn = words(self.nl)
+        var out = zeros(a, wn)
+        for x in 0..nloc { if has(v, base, x) { let _ = or_from(&mut out, 0, &self.carry, self.row(x), wn) } }
+        let tail = self.nl % 64 // the parameters' bits after the loans' in the last word: not loans
+        if tail != 0 && wn > 0 && wn - 1 < out.len() {
+            let w = *out.get(wn - 1)
+            out.set(wn - 1, w & (u64.MAX >> ((64 - tail) as u64)))
+        }
+        out
+    }
+
+    fn stmt(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        drops: &Vec<usize>,
+        b: &Body,
+        s: KStmt,
+        live: &Vec<u64>
+    ) {
+        if s.kind == SK_ASSIGN {
+            let r = s.rv
+            let may_move = r.kind == RK_USE || r.kind == RK_AGGREGATE || r.kind == RK_REPEAT
+            for i in 0..r.ops.n { self.operand(a, p, l, drops, b, b.op(add(r.ops.lo, i)), may_move, live, s.sp) }
+            if r.kind == RK_REF ||
+                r.kind == RK_SLICE { self.access(a, p, l, b, view(r.place), if r.is_mut { A_LEND } else { A_SHARE }, live, s.sp) } else if r.kind == RK_LEN ||
+                r.kind == RK_MATCHES { self.access(a, p, l, b, view(r.place), A_READ, live, s.sp) }
+            self.access(a, p, l, b, view(s.dest), A_WRITE, live, s.sp)
+        } else if s.kind == SK_CALL {
+            for i in 0..s.args.n { self.operand(a, p, l, drops, b, b.op(add(s.args.lo, i)), true, live, s.sp) }
+            if s.has_dest { self.access(a, p, l, b, view(s.dest), A_WRITE, live, s.sp) }
+        } else if s.kind == SK_DROP { // elaborated code (KEEL-073): `drop` takes it `&mut`
+            self.access(a, p, l, b, view(s.dest), A_LEND, live, s.sp)
+        }
+    }
+
+    fn operand(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        drops: &Vec<usize>,
+        b: &Body,
+        o: Operand,
+        may_move: bool,
+        live: &Vec<u64>,
+        sp: Span
+    ) {
+        if o.kind != OK_PLACE { return }
+        let at = if o.sp.m != NONE { o.sp } else { sp }
+        let ty = type_of(b, o.place)
+        let bt = l.c.t.base(ty)
+        let x = l.c.t.get(bt)
+        if may_move && x.kind == T_REF && x.is_mut {
+            // passing or copying `r: &mut T` lends `*r` again (BUG-0037): not under `&*r`
+            let v = View { place: o.place, deref: true, ty: l.c.t.part(bt, 0) }
+            self.access(a, p, l, b, v, A_LEND, live, at)
+            return
+        }
+        let moves = may_move && !is_copy(a, &l.c, drops, ty) && x.kind != T_REF
+        self.access(a, p, l, b, view(o.place), if moves { A_MOVE } else { A_READ }, live, at)
+    }
+
+    /// An access of v against the live loans of overlapping places. A reference's own loans are
+    /// on what it points into, a path rooted elsewhere, so using the reference never overlaps them.
+    fn access(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        v: View,
+        kind: u8,
+        live: &Vec<u64>,
+        sp: Span
+    ) {
+        for i in 0..v.place.projs.n {
+            let pr = b.proj(add(v.place.projs.lo, i))
+            if pr.kind == PK_INDEX { // the index is read too
+                self.against(a, p, l, b, view(at_local(pr.index_local)), A_READ, live, sp)
+            }
+        }
+        self.against(a, p, l, b, v, kind, live, sp)
+    }
+
+    fn against(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        v: View,
+        kind: u8,
+        live: &Vec<u64>,
+        sp: Span
+    ) {
+        for k in 0..self.nl {
+            if has(live, 0, k) {
+                let loan = self.loan(k)
+                if overlap(b, v, view(loan.place)) &&
+                    (loan.is_mut || (kind != A_READ && kind != A_SHARE)) {
+                    self.report(a, p, l, b, v, kind, k, sp)
+                    return
+                }
+            }
+        }
+    }
+
+    /// Each loan's first conflict only: the ones after it are the same mistake.
+    fn report(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        v: View,
+        kind: u8,
+        k: usize,
+        sp: Span
+    ) {
+        if k >= self.conflicted.len() || *self.conflicted.get(k) { return }
+        self.conflicted.set(k, true)
+        let loan = self.loan(k)
+        var name = Out.new()
+        shown(a, &mut name, l, b, v)
+        var loaned = Out.new()
+        shown(a, &mut loaned, l, b, view(loan.place))
+        let same = same_bytes(&name, &loaned)
+        let code: u8 = if kind == A_SHARE ||
+            kind == A_LEND { 2 } else if loan.is_mut { 3 } else { 4 }
+        for i in 0..self.reported.len() {
+            let r = *self.reported.get(i)
+            if r.lo == sp.lo && r.code == code { return }
+        }
+        let _ = self.reported.push(a, Conflict { lo: sp.lo, code: code })
+        self.start(
+            a,
+            p,
+            if code == 2 { "O0002" } else if code == 3 { "O0003" } else { "O0004" },
+            sp
+        )
+        if code == 2 {
+            self.d.text(a, "cannot borrow `")
+            self.d.slice(a, name.bytes.as_slice())
+            self.d.text(a, if kind == A_LEND { "` as `&mut`: " } else { "`: " })
+            other(a, &mut self.d, same, &loaned)
+            self.d.text(a, if loan.is_mut { " is mutably borrowed\n" } else { " is borrowed\n" })
+        } else if code == 3 {
+            self.d.text(a, "`")
+            self.d.slice(a, name.bytes.as_slice())
+            self.d.text(a, "` is used while ")
+            other(a, &mut self.d, same, &loaned)
+            self.d.text(a, " is mutably borrowed\n")
+        } else {
+            self.d.text(a, "`")
+            self.d.slice(a, name.bytes.as_slice())
+            self.d.text(
+                a,
+                if kind == A_MOVE { "` is moved while " } else { "` is assigned to while " }
+            )
+            other(a, &mut self.d, same, &loaned)
+            self.d.text(a, " is borrowed\n")
+        }
+        label(a, &mut self.d, p, sp, verb(kind))
+        self.d.text(a, "  label")
+        put_where(a, &mut self.d, p, loan.sp)
+        self.d.text(a, if loan.is_mut { " `&mut` loan of `" } else { " `&` loan of `" })
+        self.d.slice(a, loaned.bytes.as_slice())
+        self.d.text(a, "` here, still in use\n")
+        note_instance(a, &mut self.d, l, b)
+        help(
+            a,
+            &mut self.d,
+            "a loan lasts until the last use of its reference: finish with it first, or use it instead (keel-ownership(7) BORROWS)"
+        )
+    }
+
+    // ---- 4. Rule 5: a second-class result borrows from the first reference parameter only
+
+    fn first_source(&mut self, a: &mut SysAlloc, p: &Prog, l: &Lowerer, b: &Body) {
+        if !self.second_class(a, &l.c, b.local(0).ty) { return }
+        var first = NONE
+        for i in 0..b.params.len() {
+            let q = *b.params.get(i)
+            if first == NONE && self.second_class(a, &l.c, b.local(q).ty) { first = q }
+        }
+        let at = if b.fn_ < l.h.functions.len() { l.h.functions.get(b.fn_).sp } else { no_span() }
+        let n = add(self.nl, b.locals.len())
+        for o in 0..n {
+            if has(&self.carry, 0, o) {
+                if o >= self.nl {
+                    let q = o - self.nl
+                    if first == NONE || q != first { self.o0006_param(a, p, l, b, at, q, first) }
+                } else {
+                    let loan = self.loan(o)
+                    let deref = through(l, b, loan)
+                    // through the first parameter itself, or through a local reference that
+                    // borrows only from it (`let rest = s[a..s.len]; rest[0..b]`)
+                    let via = self.row(loan.place.local)
+                    var from_first = first != NONE && !empty_row(&self.carry, via, self.wc)
+                    if from_first {
+                        for c in 0..n {
+                            if has(&self.carry, via, c) {
+                                let ok = if c >= self.nl { c - self.nl == first } else {
+                                    let x = self.loan(c)
+                                    x.place.local == first && through(l, b, x)
+                                }
+                                if !ok { from_first = false }
+                            }
+                        }
+                    }
+                    let through_first = first != NONE &&
+                        deref &&
+                        (loan.place.local == first || from_first)
+                    if !through_first { self.o0006_loan(a, p, l, b, loan, deref) }
+                }
+            }
+        }
+    }
+
+    fn o0006_param(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        at: Span,
+        q: usize,
+        first: usize
+    ) {
+        if self.said_o0006 { return } // one per function: the rest are the same mistake
+        self.said_o0006 = true
+        self.start(a, p, "O0006", at)
+        self.d.text(a, "this function returns what `")
+        local_name(a, &mut self.d, l, b, q)
+        if first != NONE {
+            self.d.text(a, "` borrows, not `")
+            local_name(a, &mut self.d, l, b, first)
+            self.d.text(a, "`, the first reference parameter\n")
+        } else { self.d.text(a, "` borrows, but the function has no reference parameter\n") }
+        self.o0006_rest(a, p, l, b, at)
+    }
+
+    fn o0006_loan(
+        &mut self,
+        a: &mut SysAlloc,
+        p: &Prog,
+        l: &Lowerer,
+        b: &Body,
+        loan: Loan,
+        deref: bool
+    ) {
+        if self.said_o0006 { return }
+        self.said_o0006 = true
+        self.start(a, p, "O0006", loan.sp)
+        self.d.text(a, "this function returns a reference to `")
+        shown(a, &mut self.d, l, b, view(loan.place))
+        // through another reference parameter, or the memory of this call (a local, a value)
+        self.d.text(
+            a,
+            if deref { "`, which does not come from the first reference parameter\n" } else { "`, which lives only as long as this call\n" }
+        )
+        self.o0006_rest(a, p, l, b, loan.sp)
+    }
+
+    fn o0006_rest(&mut self, a: &mut SysAlloc, p: &Prog, l: &Lowerer, b: &Body, at: Span) {
+        label(a, &mut self.d, p, at, "the result borrows from here")
+        note_instance(a, &mut self.d, l, b)
+        help(
+            a,
+            &mut self.d,
+            "a returned reference must borrow from the first reference parameter (keel-ownership(7) BORROWS): reorder the parameters, or return an index or an owned value"
+        )
+    }
+}
+
+/// A loan of what a reference points at, not of the reference itself: through `*`, or of a str,
+/// which is itself a reference (KEEL-093).
+fn through(l: &Lowerer, b: &Body, loan: Loan) -> bool =
+    l.c.t.kind(b.local(loan.place.local).ty) == T_STR ||
+    (loan.place.projs.n > 0 && b.proj(loan.place.projs.lo).kind == PK_DEREF)
+
+// ---- Liveness steps
+
+fn reads(b: &Body, pl: Place, v: &mut Vec<u64>, base: usize) {
+    put(v, base, pl.local)
+    for i in 0..pl.projs.n {
+        let pr = b.proj(add(pl.projs.lo, i))
+        if pr.kind == PK_INDEX { put(v, base, pr.index_local) }
+    }
+}
+
+fn read_op(b: &Body, o: Operand, v: &mut Vec<u64>, base: usize) {
+    if o.kind == OK_PLACE { reads(b, o.place, v, base) }
+}
+
+/// Live before s, from live after it (row base of v): what it defines as a whole out, what it
+/// reads in.
+fn step_back(b: &Body, s: KStmt, v: &mut Vec<u64>, base: usize) {
+    let writes = s.kind == SK_ASSIGN || (s.kind == SK_CALL && s.has_dest)
+    if writes && s.dest.projs.n == 0 { clear(v, base, s.dest.local) }
+    if s.kind == SK_ASSIGN {
+        for i in 0..s.rv.ops.n { read_op(b, b.op(add(s.rv.ops.lo, i)), v, base) }
+        let k = s.rv.kind
+        if k == RK_REF ||
+            k == RK_SLICE ||
+            k == RK_LEN ||
+            k == RK_MATCHES { reads(b, s.rv.place, v, base) }
+    } else if s.kind == SK_CALL {
+        read_op(b, s.callee, v, base)
+        for i in 0..s.args.n { read_op(b, b.op(add(s.args.lo, i)), v, base) }
+    }
+    if writes && s.dest.projs.n > 0 { reads(b, s.dest, v, base) } // a write into part of a local keeps it
+}
+
+fn before_term(k: KBlock, v: &mut Vec<u64>, base: usize) {
+    if k.term.kind == TK_BRANCH &&
+        k.term.cond.kind == OK_PLACE { put(v, base, k.term.cond.place.local) }
+    if k.term.kind == TK_RETURN { put(v, base, 0) } // the result is read by the caller
+}
+
+// ---- Reporting
+
+fn verb(
+    kind: u8
+) -> str = if kind == A_MOVE { "moved here" } else if kind == A_WRITE { "assigned here" } else if kind == A_READ { "used here" } else { "borrowed here" }
+
+fn other(a: &mut SysAlloc, d: &mut Out, same: bool, loaned: &Out) {
+    if same {
+        d.text(a, "it")
+        return
+    }
+    d.text(a, "`")
+    d.slice(a, loaned.bytes.as_slice())
+    d.text(a, "`")
+}
+
+/// ` <module> <lo> <hi>`, or ` -` for none.
+fn put_where(a: &mut SysAlloc, d: &mut Out, p: &Prog, sp: Span) {
+    if sp.m == NONE {
+        d.text(a, " -")
+        return
+    }
+    d.text(a, " ")
+    let n = module_name(p, sp.m)
+    if n.len == 0 { d.text(a, "(root)") } else { d.slice(a, n) }
+    d.text(a, " ")
+    d.number(a, sp.lo as u64)
+    d.text(a, " ")
+    d.number(a, sp.hi as u64)
+}
+
+/// `diag <code> <span> `: the message follows.
+fn begin(a: &mut SysAlloc, d: &mut Out, p: &Prog, code: str, sp: Span) {
+    d.text(a, "diag ")
+    d.text(a, code)
+    put_where(a, d, p, sp)
+    d.text(a, " ")
+}
+
+fn label(a: &mut SysAlloc, d: &mut Out, p: &Prog, sp: Span, text: str) {
+    d.text(a, "  label")
+    put_where(a, d, p, sp)
+    d.text(a, " ")
+    d.text(a, text)
+    d.text(a, "\n")
+}
+
+fn help(a: &mut SysAlloc, d: &mut Out, text: str) {
+    d.text(a, "  help ")
+    d.text(a, text)
+    d.text(a, "\n")
+}
+
+/// An error found in an instance of a generic says which instance (keel-generics(7)).
+fn note_instance(a: &mut SysAlloc, d: &mut Out, l: &Lowerer, b: &Body) {
+    if b.fn_ >= l.h.functions.len() { return }
+    let f = *l.h.functions.get(b.fn_)
+    if l.source_of(f.def) == f.def { return }
+    let args = l.instance_args(f.def)
+    d.text(a, "  note in the instance `")
+    if f.name != NOSYM { d.text(a, l.c.r.text(f.name)) }
+    d.text(a, "<")
+    for i in 0..args.n {
+        if i > 0 { d.text(a, ", ") }
+        put_type(a, d, &l.c.t, &l.c.r, l.arg_at(add(args.lo, i)), FUEL)
+    }
+    d.text(a, ">`\n")
+}
+
+fn local_name(a: &mut SysAlloc, d: &mut Out, l: &Lowerer, b: &Body, k: usize) {
+    if k == 0 {
+        d.text(a, "the result")
+        return
+    }
+    let x = b.local(k)
+    if x.name != NOSYM { d.text(a, l.c.r.text(x.name)) } else { d.text(a, "a temporary") }
+}
+
+/// Projection i of v: its kind, with the extra `*` last.
+fn kind_at(b: &Body, v: View, i: usize) -> u8 =
+    if i < v.place.projs.n { b.proj(add(v.place.projs.lo, i)).kind } else { PK_DEREF }
+
+/// How a place reads in a message: `r.buf`, `*p`, `a[..]`. A `*` before a field or an element is
+/// not shown (`(*b).a` is written `b.a`); the others go in front, as borrows.cpp inserts them.
+fn shown(a: &mut SysAlloc, d: &mut Out, l: &Lowerer, b: &Body, v: View) {
+    let n = add(v.place.projs.n, if v.deref { 1 } else { 0 })
+    var stars: usize = 0
+    var deref = false
+    for i in 0..n {
+        let k = kind_at(b, v, i)
+        if deref && k != PK_FIELD && k != PK_INDEX {
+            stars = add(stars, 1)
+            deref = false
+        }
+        if k == PK_DEREF { deref = true } else if k == PK_FIELD || k == PK_INDEX { deref = false }
+    }
+    if deref { stars = add(stars, 1) }
+    for _i in 0..stars { d.text(a, "*") }
+    local_name(a, d, l, b, v.place.local)
+    var t = b.local(v.place.local).ty
+    for i in 0..v.place.projs.n {
+        let pr = b.proj(add(v.place.projs.lo, i))
+        if pr.kind == PK_FIELD {
+            d.text(a, ".")
+            field_name(a, d, l, t, pr.index)
+        } else if pr.kind == PK_VARIANT_FIELD { d.text(a, "'s payload") } else if pr.kind == PK_INDEX { d.text(a, "[..]") }
+        t = pr.ty
+    }
+}
+
+fn field_name(a: &mut SysAlloc, d: &mut Out, l: &Lowerer, t: usize, i: u64) {
+    let x = l.c.t.get(l.c.t.base(t))
+    if x.kind == T_ADT && l.c.is_adt(x.def) {
+        let info = l.c.adt(x.def)
+        if i < info.fields.n as u64 {
+            d.text(a, l.c.r.text(l.c.field_at(add(info.fields.lo, i as usize)).name))
+            return
+        }
+    }
+    d.number(a, i)
+}

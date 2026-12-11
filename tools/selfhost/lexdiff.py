@@ -43,7 +43,7 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SKIP = {"build", "site", ".keel", ".git", "node_modules"}
+SKIP = {"build", "site", ".keel", ".git", "node_modules", ".claude"}  # .claude: other worktrees
 CORPORA = ["tests/fuzz/lex/corpus", "tests/fuzz/parse/corpus"]
 
 # Pieces the random edits insert: the starts of every literal and comment, escapes, suffixes,
@@ -148,6 +148,16 @@ KIR_EDGES = [
 MOVE_EDGES = [
     b"struct N { id: u8 }\nimpl Drop for N { fn drop(&mut self) {} }\nstruct P { a: N, b: N }\nenum E { One(N), Two }\nfn keep(n: N) {}\nfn again(n: N, k: u8) {\n    var i: u8 = 0\n    while i < k { keep(n); i = i + 1 }\n}\nfn part(p: P) {\n    var q = p\n    keep(q.b)\n    keep(q.a)\n    keep(q.a)\n    let w = q\n}\nfn into_part(p: P, n: N) {\n    var q = p\n    let w = q\n    q.a = n\n}\nfn payload(e: E) {\n    match e {\n        One(n) => { keep(n) }\n        Two => {}\n    }\n    let f = e\n}",
     b"struct N { id: u8 }\nimpl Drop for N { fn drop(&mut self) {} }\nfn twice<T>(x: T) -> T {\n    let y = x\n    x\n}\nfn main() -> u8 {\n    let n = twice(N { id: 1 })\n    twice(3u8)\n}",
+]
+
+# What the borrow check reports (KEEL-137, `--stage own`): O0002 to O0004 on a field, a whole value,
+# through a reference passed on, and on an element, with "it" for the loaned place and its own name;
+# O0005 in a field, a payload and a local array; O0006 from the second reference parameter, from a
+# local, from a value, through an element of another parameter, and in a generic's instance.
+BORROW_EDGES = [
+    b'struct P { a: u8, b: u8 }\nfn take(p: P) {}\nfn bump(r: &mut u8) { *r = *r + 1 }\nfn shared_then_mut(p: P) -> u8 {\n    var q = p\n    let r = &q.a\n    let m = &mut q\n    *r\n}\nfn use_under_mut(p: P) -> u8 {\n    var q = p\n    let m = &mut q.a\n    let x = q.a\n    *m = 1\n    x\n}\nfn move_under_shared(p: P) -> u8 {\n    let r = &p\n    take(p)\n    (*r).a\n}\nfn write_under_shared(x: u8) -> u8 {\n    var y = x\n    let r = &y\n    y = 2\n    *r\n}\nfn passed_on(r: &mut u8) -> u8 {\n    let s = &*r\n    bump(r)\n    *s\n}\nfn element(a: [u8; 4], i: usize) -> u8 {\n    var b = a\n    let r = &mut b[0]\n    let x = b[i]\n    *r = x\n    x\n}\n',
+    b'struct Holds { r: &u8 }\nenum E { One(&u8), Two }\nfn local_array(x: &u8) -> u8 {\n    let a = [x, x]\n    *a[0]\n}\nfn second(a: &u8, b: &u8) -> &u8 = b\nfn none() -> &u8 {\n    let x: u8 = 1\n    &x\n}\nfn from_local(a: &u8) -> &u8 {\n    let x: u8 = 1\n    &x\n}\nfn str_rest(s: str) -> str = s\nfn keep<T>(a: &T, b: &T) -> &T = b\nfn main() -> u8 {\n    let x: u8 = 1\n    let y: u8 = 2\n    *keep(&x, &y)\n}\n',
+    b'struct N { id: u8 }\nimpl Drop for N { fn drop(&mut self) {} }\nfn take(n: N) {}\nfn move_under_shared(n: N) -> u8 {\n    let r = &n\n    take(n)\n    (*r).id\n}\nfn borrow_under_mut(x: u8) -> u8 {\n    var y = x\n    let m = &mut y\n    let s = &y\n    *m = 1\n    *s\n}\nfn other_param(a: &u8, b: &[u8]) -> &u8 = &b[0]\nfn no_param(n: u8) -> &u8 = &n\nfn temp_borrow(a: &[u8; 2]) -> u8 {\n    var c = *a\n    let r = &mut c[1]\n    let t = c[0] + 1\n    *r = t\n    t\n}\n',
 ]
 
 # The checker's diagnostics and rules (KEEL-136), beyond what the repository's programs reach.
@@ -276,7 +286,7 @@ def diff(a):
     edges = EDGES + (RESOLVE_EDGES if a.stage in ("resolve", "check", "hir", "kir", "own") else []) + \
         (CHECK_EDGES if a.stage in ("check", "hir", "kir", "own") else []) + \
         (HIR_EDGES if a.stage in ("hir", "kir", "own") else []) + \
-        (KIR_EDGES if a.stage in ("kir", "own") else []) + (MOVE_EDGES if a.stage == "own" else [])
+        (KIR_EDGES if a.stage in ("kir", "own") else []) + (MOVE_EDGES + BORROW_EDGES if a.stage == "own" else [])
     items = []
     for n, src in enumerate(edges):
         path = os.path.join(kept, f"edge{n}.kl")

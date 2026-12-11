@@ -11,8 +11,8 @@
 //   stmt <kind> <span> [<operand span>...]   each statement: an assignment's operands, a call's
 //                                            callee then arguments
 //   term <kind> <span> [<cond span>]         its terminator: a branch's condition
-// then what the move check reports (O0001, O0007; compiler/own/src/moves.cpp), as typedump prints
-// diagnostics:
+// then what the move check (O0001, O0007; compiler/own/src/moves.cpp) and the borrow check (O0002
+// to O0006; borrows.cpp) report, sorted as `keel check` shows them, as typedump prints diagnostics:
 //   diag <code> <span> <message>, then label, note and help lines
 // A span is `<module> <lo> <hi>`, the module `(root)` for the file given; `-` is none (an operand
 // that lowering made, such as `()` or a junction's flag). Spans are what ownership diagnostics
@@ -175,8 +175,10 @@ std::size_t run(const std::string& path, const std::string& text, const fs::path
             n += bb.stmts.size();
         }
     }
-    keel::CollectingSink moves;
-    keel::own::check_moves(kir, hir, p.names, moves);
+    // the move check's and the borrow check's, sorted as `keel check` shows them
+    keel::CollectingSink found;
+    keel::own::check_moves(kir, hir, p.names, found);
+    keel::own::check_borrows(kir, hir, p.names, found);
     if (out == nullptr) {
         return n;
     }
@@ -210,7 +212,7 @@ std::size_t run(const std::string& path, const std::string& text, const fs::path
             o << '\n';
         }
     }
-    for (const keel::Diagnostic& d : moves.reported()) {
+    for (const keel::Diagnostic& d : found.sorted()) {
         o << "diag " << keel::code_name(d.code) << ' ' << (d.primary ? where(p, *d.primary) : "-")
           << ' ' << d.message << '\n';
         for (const keel::Label& l : d.labels) {

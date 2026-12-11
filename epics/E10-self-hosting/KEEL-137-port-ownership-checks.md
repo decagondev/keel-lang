@@ -27,7 +27,7 @@ Internal component with no user-facing manual page. Update docs/architecture/13-
 
 - [x] The KIR: own.cpp's lowering and dump, diffed (`selfhost/kir-diff.ktest`)
 - [x] Moves and initialisation: moves.cpp, and the spans its diagnostics point at, diffed (`selfhost/own-diff.ktest`)
-- [ ] Borrows and aliasing
+- [ ] Borrows and aliasing: borrows.cpp diffed (`selfhost/own-diff.ktest`); aliasing.cpp next
 - [ ] Drop checking and elaboration
 - [ ] Differential tests with mutations
 - [ ] Update `living/DEVLOG.md`, `living/ASSURANCE_LEDGER.md` and `living/CHANGELOG.md` (if user-visible)

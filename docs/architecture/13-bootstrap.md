@@ -296,7 +296,7 @@ The Checker's fields and methods are now public, so lowering calls the same quer
 3. **Borrows and aliasing:** borrows.cpp (O0002 to O0006), and aliasing.cpp, the independent second check.
 4. **Drops:** drops.cpp and dropcheck.cpp, which run on the program after erasure.
 
-This section grows with each part. The first part is the KIR; the second, moves.
+This section grows with each part. The first part is the KIR; the second, moves; the third, borrows.
 
 **The reference.** `keel check --dump-kir FILE` as it is: each exec function's KIR, in the HIR's order, then the ownership diagnostics. lexdiff's `kir` stage cuts that output at the first diagnostic, as the `hir` stage does, so the diff compares the graph alone. The ownership diagnostics are what the later parts compare.
 
@@ -329,3 +329,10 @@ The KIR passes them on as own.cpp does, on each statement, operand, terminator a
 - **Diagnostics.** They are written as owndump prints the C++ ones, after every body's spans: the message, then the labels, the notes and the help.
 
 **Outcome of moves.** About 900 lines (moves.kl), and spans through hir.kl, lower.kl and kir.kl. `keelc own` agrees with owndump on every repository and fuzz-seed program (2,352), 81 fixed inputs (2 of them for moves) and 2,000 seeded edits; 24 of the programs report 102 move errors between them. Four mutants (a `&mut` argument moved, nothing put back, a write that clears only the owners, the last path in the map's order reported) make the diff fail. A fifth, a scope's start and end keeping its moves, is equivalent: every `let` writes its whole local, which clears them anyway.
+
+**Borrows.** `keelc/src/borrows.kl` is borrows.cpp function for function: the loans, the locals that carry them, the liveness of locals, the conflicts (O0002 to O0004), and the second-class rules (O0005, O0006). The aliasing validator, aliasing.cpp, is not in this part. It reports to the driver, not through diagnostics, and only in assertion builds. It is the next part.
+
+- **Sets.** borrows.cpp keeps ordered sets: of the loans and parameters each local carries, of the live locals, of the live loans. When more than one live loan conflicts with an access, it reports the first. borrows.kl keeps bitsets and reads them in ascending order. A local's origins are bit k for loan k and bit `loans + p` for parameter p, as the C++'s `kParam + p` sorts after every loan.
+- **A `&mut` passed on.** The C++ appends a `*` to the place, a projection of its own. The body's projections are a pool that borrows.kl does not change, so an access takes a view: the place, and whether one more `*` follows it.
+- **Payload spans.** O0005 points at a payload's type as written. keelc's checker kept only fields' spans, so it now keeps each payload's too, beside it. The prelude's have none, as in C++.
+- **Order.** borrows.cpp reports the declarations' O0005 in the order of `hir::Module::adts`, an `unordered_map`: the order of its hash table, not of the source. `keel check` never shows that order, because it sorts what it renders (`CollectingSink::sorted()`): by primary span, then code, message, labels, notes and help, each once. So owndump prints the move and borrow diagnostics sorted as well. `keelc own` records each diagnostic's primary span and where its text starts, and sorts them with the check stage's stable sort: by module, lo and hi, then by text, which is in the same order as those fields.
