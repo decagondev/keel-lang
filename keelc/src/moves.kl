@@ -7,7 +7,7 @@ use std.alloc.{SysAlloc}
 use std.vec.{Vec}
 use out.{Out}
 use resolve.{Prog, getu}
-use check.{Checker, module_name, Span, no_span, B_NONE}
+use check.{Checker, module_name, Span, no_span, B_NONE, Line}
 use types.{T_PARAM, T_REF, T_PTR, T_ARRAY, T_SLICE, T_REFINED, T_ADT}
 use hir.{NONE, NOSYM, E_INT, put_type}
 use lower.{Lowerer}
@@ -254,6 +254,7 @@ pub struct Moves {
     in_lo: Vec<usize> // block i's run: pool[in_lo[i]..in_lo[i] + in_n[i]]; NONE: not reached yet
     in_n: Vec<usize>
     pub d: Out // the diagnostics
+    pub starts: Vec<Line> // each diagnostic's primary span, and where in d it starts
 }
 
 impl Moves {
@@ -266,7 +267,8 @@ impl Moves {
         pool: Vec.new(),
         in_lo: Vec.new(),
         in_n: Vec.new(),
-        d: Out.new()
+        d: Out.new(),
+        starts: Vec.new()
     }
 
     /// To a fixpoint, quietly; then once more, reporting.
@@ -802,6 +804,10 @@ impl Moves {
 
     /// `diag <code> <span> `: the message follows.
     fn begin(&mut self, a: &mut SysAlloc, p: &Prog, code: str, sp: Span) {
+        let _ = self.starts.push(
+            a,
+            Line { m: sp.m, lo: sp.lo, hi: sp.hi, tlo: self.d.bytes.len(), thi: 0 }
+        )
         self.d.text(a, "diag ")
         self.d.text(a, code)
         self.where_(a, p, sp)

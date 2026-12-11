@@ -1,15 +1,16 @@
 // keelc's ownership checks (KEEL-137): compiler/own's passes over the KIR, in Keel. `keelc own`
 // prints what tests/tools/owndump.cpp prints: where each KIR statement, operand and terminator
 // comes from in the source (the spans its diagnostics point at), body by body, then what the move
-// check reports (moves.kl).
+// check (moves.kl) and the borrow check (borrows.kl) report.
 use std.alloc.{SysAlloc}
 use std.vec.{Vec}
 use out.{Out}
 use resolve.{Prog, load_program, resolved}
-use check.{Checker, module_name, Span}
+use check.{Checker, module_name, Span, Line, line_at, sort_lines}
 use hir.{NONE, M_EXEC, Span2}
 use lower.{Lowerer}
 use moves.{Moves, drop_defs}
+use borrows.{Borrows}
 use kir.{
     Kir,
     Body,
@@ -116,7 +117,9 @@ pub fn own_file(
     if l.too_deep || l.errors { return true }
     var k = Kir.new()
     var mv = Moves.new()
+    var bw = Borrows.new()
     let drops = drop_defs(a, &l.c)
+    bw.declarations(a, &prog, &l)
     var n: usize = 0
     for fi in 0..l.h.functions.len() {
         if l.h.functions.get(fi).mode == M_EXEC {
@@ -126,9 +129,56 @@ pub fn own_file(
                 if *count <= u64.MAX - m { *count = *count + m }
             } else { put_body(a, o, &prog, &b, n) }
             mv.run(a, &prog, &l, &drops, &b)
+            bw.run(a, &prog, &l, &drops, &b)
             n = add(n, 1)
         }
     }
-    if !quiet { o.slice(a, mv.d.bytes.as_slice()) }
+    if !quiet {
+        var all = Out.new()
+        var lines: Vec<Line> = Vec.new()
+        gather(a, &mut all, &mut lines, &mv.d, &mv.starts)
+        gather(a, &mut all, &mut lines, &bw.d, &bw.starts)
+        put_sorted(a, o, &all, lines)
+    }
+    true
+}
+
+/// Each diagnostic of d, as a line of all: its primary span, and its text from its start to the
+/// next one's.
+fn gather(a: &mut SysAlloc, all: &mut Out, lines: &mut Vec<Line>, d: &Out, starts: &Vec<Line>) {
+    let base = all.bytes.len()
+    for i in 0..starts.len() {
+        let x = line_at(starts, i)
+        let end = if add(
+            i,
+            1
+        ) < starts.len() { line_at(starts, add(i, 1)).tlo } else { d.bytes.len() }
+        let _ = lines.push(
+            a,
+            Line { m: x.m, lo: x.lo, hi: x.hi, tlo: add(base, x.tlo), thi: add(base, end) }
+        )
+    }
+    all.slice(a, d.bytes.as_slice())
+}
+
+/// The diagnostics as `keel check` shows them (CollectingSink::sorted()): by primary span, then
+/// code, message, labels, notes and help, which is the order of their text; each once.
+fn put_sorted(a: &mut SysAlloc, o: &mut Out, all: &Out, lines: Vec<Line>) {
+    let b = all.bytes.as_slice()
+    let sorted = sort_lines(a, b, lines)
+    var prev = Line { m: NONE, lo: 0, hi: 0, tlo: 1, thi: 0 } // none yet
+    for i in 0..sorted.len() {
+        let x = line_at(&sorted, i)
+        if x.tlo <= x.thi && x.thi <= b.len && !same_line(b, prev, x) {
+            o.slice(a, &b[x.tlo..x.thi])
+            prev = x
+        }
+    }
+}
+
+fn same_line(b: &[u8], x: Line, y: Line) -> bool {
+    if x.m != y.m || x.lo != y.lo || x.hi != y.hi || x.tlo > x.thi || y.tlo > y.thi { return false }
+    if x.thi > b.len || y.thi > b.len || x.thi - x.tlo != y.thi - y.tlo { return false }
+    for i in 0..x.thi - x.tlo { if add(x.tlo, i) < b.len && add(y.tlo, i) < b.len && b[add(x.tlo, i)] != b[add(y.tlo, i)] { return false } }
     true
 }

@@ -8,6 +8,23 @@ summary: The running story of Keel's design and development. Newest first.
 
 Newest entries first. The format is described in [Living Documents](../docs/05-living-documents.md#devlog-entry-format). **Every PR touching compiler/, std/, manual/ or docs/ adds an entry.**
 
+## 2026-12-11: KEEL-137 borrows in Keel
+**Wave/slice:** W7 S7.2 · **Author:** Tom Tarpey · **PR:** KEEL-137-borrows
+
+**What:**
+- **The third part of KEEL-137** (docs/architecture/13-bootstrap.md section 12): borrows.cpp in Keel, `keelc/src/borrows.kl`, function for function. It covers loans, the locals that carry them, liveness, conflicts (O0002 to O0004) and the second-class rules (O0005, O0006). About 1,000 lines, all proven, nothing trusted. The aliasing validator is the next part.
+- **Sets as bitsets:** borrows.cpp's ordered sets of loans, parameters and live locals are bitsets read in ascending order, so the first conflicting loan is the same one.
+- **Payload spans in keelc's checker:** O0005 points at a payload's type as written, which keelc did not keep.
+- **Diagnostics sorted as `keel check` shows them.** borrows.cpp reports the declarations' O0005 in an `unordered_map`'s order. owndump now prints `CollectingSink::sorted()`, and `keelc own` sorts its move and borrow diagnostics the same way, each once.
+- **The differential** (`selfhost/own-diff.ktest`): 0 differences on 2,353 programs, 84 fixed inputs (3 new for borrows) and 2,000 seeded edits.
+- **Mutations:** B1 (shared conflicts with shared), B2 (a reborrow drops the outer loan), B4 (a write into part of a local does not read it), B5 (any local reference counts as from the first parameter) and B6 (a `str` is not second-class) are caught. B3 (the result not live at `return`) survives, and is equivalent: lowering writes `_0` last, and only `dead` statements and the jump to the return block follow it, so no access can meet its loans.
+- **BUG-0085 found:** two private structs named `Reported`, in moves.kl and borrows.kl, gave two `Vec` instances one C name, and keelc did not build (C0001). borrows.kl's is `Conflict`; the cgen fix is its own PR.
+- **lexdiff skips `.claude/`:** another session's worktree there doubled the corpus with another branch's files.
+
+**Learned:**
+- **A dump should show what users see.** The move check reports in program order, and that was fine. The borrow check's declarations come out of a hash table, so the raw report order depends on the standard library. `keel check` sorts before rendering, so the dump should sort too, and the port then has no reason to copy a hash table's order.
+- **A name unique in its module is not unique in the C.** Instances of generic functions are named after their arguments' bare names, so the first module to reuse a private type's name broke the build. Only building the whole program found it.
+
 ## 2026-12-10: KEEL-137 moves in Keel
 **Wave/slice:** W7 S7.2 · **Author:** Tom Tarpey · **PR:** KEEL-137-moves
 

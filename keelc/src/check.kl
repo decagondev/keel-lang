@@ -338,6 +338,8 @@ pub struct Checker {
     pub fields: Vec<Field>
     pub variants: Vec<Variant>
     pub payloads: Vec<usize>
+    pub payload_lo: Vec<usize> // each payload's type, as written: its span in its enum's module; NONE for the prelude's
+    pub payload_hi: Vec<usize>
     pub methods: Vec<Method>
     pub impls: Vec<TraitImpl>
     pub impl_methods: Vec<usize> // pairs: name, def
@@ -532,6 +534,8 @@ impl Checker {
             fields: Vec.new(),
             variants: Vec.new(),
             payloads: Vec.new(),
+            payload_lo: Vec.new(),
+            payload_hi: Vec.new(),
             methods: Vec.new(),
             impls: Vec.new(),
             impl_methods: Vec.new(),
@@ -1481,10 +1485,14 @@ impl Checker {
                             let sym = self.intern(a, "T")
                             let t = self.t.param(a, 0, sym)
                             let _ = self.payloads.push(a, t)
+                            let _ = self.payload_lo.push(a, NONE)
+                            let _ = self.payload_hi.push(a, 0)
                         } else if self.sym_is(v.name, "Err") {
                             let sym = self.intern(a, "E")
                             let t = self.t.param(a, 1, sym)
                             let _ = self.payloads.push(a, t)
+                            let _ = self.payload_lo.push(a, NONE)
+                            let _ = self.payload_hi.push(a, 0)
                         }
                         let run = Run { lo: plo, n: sub(self.payloads.len(), plo) }
                         let r = self.variants.push(
@@ -2002,13 +2010,22 @@ impl Checker {
             let v = at(s, k)
             if v.tag == Tag.Variant && k < id {
                 var ps: Vec<usize> = Vec.new()
+                var plo: Vec<usize> = Vec.new()
+                var phi: Vec<usize> = Vec.new()
                 for i in 0..v.kids_n {
                     let pk = kid(s, &v, i)
                     let pt = if pk < k { self.lower(a, p, s, pk, DEPTH) } else { self.t.error }
                     let _ = ps.push(a, pt)
+                    let pn = at(s, pk)
+                    let _ = plo.push(a, pn.lo)
+                    let _ = phi.push(a, pn.hi)
                 }
                 let lo = self.payloads.len()
-                for i in 0..ps.len() { let _ = self.payloads.push(a, *ps.get(i)) }
+                for i in 0..ps.len() {
+                    let _ = self.payloads.push(a, *ps.get(i))
+                    let _ = self.payload_lo.push(a, getu(&plo, i))
+                    let _ = self.payload_hi.push(a, getu(&phi, i))
+                }
                 let name = self.tsym(a, s, v.name)
                 let _ = vs.push(
                     a,
@@ -2042,6 +2059,13 @@ impl Checker {
 
     pub fn payload_at(&self, v: Variant, i: usize) -> usize =
         if i < v.payload.n { getu(&self.payloads, add(v.payload.lo, i)) } else { 0 }
+
+    /// Payload i of v's type as written, in the module of its enum m: none for the prelude's.
+    pub fn payload_span(&self, v: Variant, i: usize, m: usize) -> Span {
+        let lo = if i < v.payload.n { getu(&self.payload_lo, add(v.payload.lo, i)) } else { NONE }
+        if lo == NONE { return no_span() }
+        Span { m: m, lo: lo, hi: getu(&self.payload_hi, add(v.payload.lo, i)) }
+    }
 
     // ---- Traits
 
@@ -8285,12 +8309,12 @@ impl Checker {
 }
 
 /// A dump line: its module, span, and its text in the line buffer.
-struct Line {
-    m: usize
-    lo: usize
-    hi: usize
-    tlo: usize
-    thi: usize
+pub struct Line {
+    pub m: usize
+    pub lo: usize
+    pub hi: usize
+    pub tlo: usize
+    pub thi: usize
 }
 
 pub fn line_before(buf: &[u8], x: Line, y: Line) -> bool {

@@ -12,6 +12,13 @@ Format and severity scale are in [Living Documents](../docs/05-living-documents.
 
 ## Open
 
+### BUG-0085: two generic instances over same-named types from different modules get one C name
+- **Found:** 2026-12-10, in KEEL-137, building keelc with borrows.kl · **Severity:** S2 (a valid program does not build: C0001, the C compiler rejects the generated C; nothing wrong is ever run)
+- **Symptom:** keelc has a private `struct Reported` in moves.kl and another in borrows.kl, each in a `Vec`. `keel build` fails with C0001: `conflicting types for keel_keelc_std__vec__Vec__push___Reported__SysAlloc_`, once for each of `push`, `get`, `len` and `new`.
+- **Root cause:** cgen's `mangled()` appends a function's `instance`, which spells its type arguments as the type table names them: a struct by its bare name, without its module. The struct types themselves are mangled with their module (`Vec_moves__Reported`, `Vec_borrows__Reported`), so the two instances have different C types and one C name.
+- **Mitigation:** give such types different names. borrows.kl's is `Conflict`.
+- **Next step:** mangle an instance from its type arguments' own C names, which carry the module, not from the displayed `instance`. Regression test: two modules of one package, each with a struct of one name in a `Vec`. compiler/cgen is in the trusted base, so the fix needs two reviewers.
+
 ### BUG-0074: a contract that calls an exec function gives the caller nothing about that call
 - **Found:** 2026-11-29, in KEEL-128, proving std.intern · **Severity:** S3 (a true contract cannot be used; nothing false is proven; present before KEEL-128)
 - **Symptom:** after `match b.push_str(a, s) { Ok(_) => ... }`, nothing is known of `b.view()`, though push_str ensures `result.is_ok() ==> self.view() == old(self.view()) + seq.of(s)`. The same holds for `Vec.push` and every contract that uses `is_ok()` or `is_err()`.
